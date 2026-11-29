@@ -62,7 +62,6 @@ export class WorldEngine {
         wasm.worldengine_cull_props(this.__wbg_ptr, player_x, player_z, tree_max, rock_max, detail_max, density_limit);
     }
     /**
-     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
      * @param {number} cam_x
      * @param {number} cam_z
      * @param {Float32Array | number[]} frustum_planes
@@ -170,6 +169,23 @@ export class WorldEngine {
     prop_chunk_grid() {
         const ret = wasm.worldengine_prop_chunk_grid(this.__wbg_ptr);
         return ret >>> 0;
+    }
+    /**
+     * Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
+     * @param {number} x
+     * @param {number} z
+     * @param {number} radius
+     * @param {number} step_height
+     * @param {Float64Array} out_xyz
+     */
+    resolve_entity_pos_3d(x, z, radius, step_height, out_xyz) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +radius;
+        const val5 = +step_height;
+        var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_resolve_entity_pos_3d(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0, out_xyz);
     }
     /**
      * @param {number} x

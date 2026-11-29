@@ -18,6 +18,7 @@ export const worldengine_is_near_water: (a: number, b: number, c: number) => num
 export const worldengine_layer_capacity: (a: number, b: number) => number;
 export const worldengine_new: () => [number, number, number];
 export const worldengine_prop_chunk_grid: (a: number) => number;
+export const worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
 export const worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
 export const worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
 export const worldengine_take_opt_indices: (a: number) => [number, number];

@@ -10,9 +10,6 @@ export class WorldEngine {
     calc_growth_visual_scale(growth: number): number;
     chunk_layer_count(cx: number, cz: number, layer_id: number): number;
     cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
-    /**
-     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
-     */
     cull_props_frustum(cam_x: number, cam_z: number, frustum_planes: Float32Array | number[], tree_near: number, tree_far: number, rock_near: number, rock_far: number, detail_max: number, density_limit: number): void;
     get_chunk_layer_bounds(cx: number, cz: number, layer_id: number, out_bounds: Float32Array): boolean;
     get_entity_ground_height(x: number, z: number): number;
@@ -23,6 +20,10 @@ export class WorldEngine {
     layer_capacity(layer_id: number): number;
     constructor();
     prop_chunk_grid(): number;
+    /**
+     * Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
+     */
+    resolve_entity_pos_3d(x: number, z: number, radius: number, step_height: number, out_xyz: Float64Array): void;
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
     take_opt_indices(): Uint32Array;
@@ -61,6 +62,7 @@ export interface InitOutput {
     readonly worldengine_layer_capacity: (a: number, b: number) => number;
     readonly worldengine_new: () => [number, number, number];
     readonly worldengine_prop_chunk_grid: (a: number) => number;
+    readonly worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
