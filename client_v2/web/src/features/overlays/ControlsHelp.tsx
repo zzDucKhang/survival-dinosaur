@@ -53,7 +53,7 @@ export const ControlsHelp: React.FC = () => {
           • <b>W / A / S / D (↑ ← ↓ →):</b> Di chuyển &amp; Rẽ
         </div>
         <div>
-          • <b>Giữ Alt / Phím C:</b> Chạy nhanh / Rón rén ẩn nấp
+          • <b>Giữ Shift / Phím C:</b> Chạy nhanh / Rón rén ẩn nấp
         </div>
         <div>
           • <b>Chuột Phải + Kéo / Lăn:</b> Xoay 360° ngắm trời &amp; Zoom

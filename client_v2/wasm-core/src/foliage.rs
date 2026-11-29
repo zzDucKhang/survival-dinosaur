@@ -100,16 +100,17 @@ impl WorldProps {
             phase: f64,
             min_y: f64,
             max_y: f64,
-            base_scale: f32,
-            scale_step: f32,
-            scale_mod: usize,
+            scales: &'static [f32],
             sink_y: f32,
             center_y_mult: f32,
             cull_r_mult: f32,
+            solid_threshold: f32,
+            trunk_radius_mult: f64,
             tier: CullTier,
         }
 
         let specs = [
+            // Cây lớn spruce_tree: có cây bé (~8m) lẫn cây cổ thụ to (~36m), cây to chặn va chạm thân cây
             LayerSpec {
                 layer_idx: 2,
                 count: 135,
@@ -119,14 +120,15 @@ impl WorldProps {
                 phase: 0.0,
                 min_y: -14.0,
                 max_y: 23.0,
-                base_scale: 1.05,
-                scale_step: 0.16,
-                scale_mod: 5,
+                scales: &[0.95, 1.45, 2.25, 3.20, 4.25],
                 sink_y: 0.25,
                 center_y_mult: 5.5,
                 cull_r_mult: 9.2,
+                solid_threshold: 2.0,
+                trunk_radius_mult: 0.52,
                 tier: CullTier::Tree,
             },
+            // Cây thông non -> phóng to x3..x10 thành cây bé (~3.7m) đến cây thông cao lớn (~15m)
             LayerSpec {
                 layer_idx: 3,
                 count: 95,
@@ -136,14 +138,15 @@ impl WorldProps {
                 phase: 0.85,
                 min_y: -14.0,
                 max_y: 22.0,
-                base_scale: 1.45,
-                scale_step: 0.28,
-                scale_mod: 4,
+                scales: &[3.2, 5.8, 9.4, 13.0],
                 sink_y: 0.14,
-                center_y_mult: 2.0,
-                cull_r_mult: 4.2,
+                center_y_mult: 0.65,
+                cull_r_mult: 1.45,
+                solid_threshold: 8.0,
+                trunk_radius_mult: 0.14,
                 tier: CullTier::Tree,
             },
+            // Dương xỉ tiền sử: kích thước đa dạng từ bụi nhỏ đến khổng lồ
             LayerSpec {
                 layer_idx: 4,
                 count: 180,
@@ -153,14 +156,15 @@ impl WorldProps {
                 phase: 0.55,
                 min_y: -14.0,
                 max_y: 18.0,
-                base_scale: 1.35,
-                scale_step: 0.32,
-                scale_mod: 4,
+                scales: &[2.2, 3.4, 4.8, 6.6],
                 sink_y: 0.05,
                 center_y_mult: 0.6,
                 cull_r_mult: 2.2,
+                solid_threshold: f32::MAX,
+                trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
             },
+            // Bụi cỏ dại cao lớn
             LayerSpec {
                 layer_idx: 5,
                 count: 190,
@@ -170,12 +174,12 @@ impl WorldProps {
                 phase: 2.1,
                 min_y: -14.0,
                 max_y: 16.0,
-                base_scale: 1.15,
-                scale_step: 0.25,
-                scale_mod: 5,
+                scales: &[2.0, 3.1, 4.4, 5.8, 7.2],
                 sink_y: 0.04,
                 center_y_mult: 0.6,
                 cull_r_mult: 2.2,
+                solid_threshold: f32::MAX,
+                trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
             },
         ];
@@ -194,7 +198,14 @@ impl WorldProps {
                 if y < sp.min_y || y > sp.max_y {
                     continue;
                 }
-                let s = sp.base_scale + (i % sp.scale_mod) as f32 * sp.scale_step;
+                let s = sp.scales[i % sp.scales.len()];
+                if s >= sp.solid_threshold && sp.trunk_radius_mult > 0.0 {
+                    rocks.push(RockObstacle {
+                        x,
+                        z,
+                        radius: (s as f64) * sp.trunk_radius_mult,
+                    });
+                }
                 let tilt_x = ((i % 5) as f32 - 2.0) * 0.015;
                 let tilt_z = ((i % 3) as f32 - 1.0) * 0.015;
                 let yaw = (i as f32) * 1.43;
@@ -216,9 +227,9 @@ impl WorldProps {
                     cull_radius: sp.cull_r_mult * s,
                     tier: sp.tier,
                     extra_radius: if matches!(sp.tier, CullTier::Tree) {
-                        8.0
+                        16.0
                     } else {
-                        2.0
+                        5.0
                     },
                     density_rank: ((i * 37) % 100) as f32 / 100.0,
                     matrix: mat,

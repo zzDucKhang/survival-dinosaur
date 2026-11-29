@@ -111,7 +111,7 @@ export class PlayerInputController {
       return;
     }
 
-    // Di chuyển WASD / Mũi tên + Alt chạy nhanh
+    // Di chuyển WASD / Mũi tên + Shift chạy nhanh (tránh xung đột phím Alt+D mở thanh URL trình duyệt)
     switch (e.code) {
       case "KeyW":
       case "ArrowUp":
@@ -129,10 +129,13 @@ export class PlayerInputController {
       case "ArrowRight":
         this.right = true;
         break;
+      case "ShiftLeft":
+      case "ShiftRight":
+        this.sprint = true;
+        break;
       case "AltLeft":
       case "AltRight":
         e.preventDefault();
-        this.sprint = true;
         break;
     }
 
@@ -195,10 +198,13 @@ export class PlayerInputController {
       case "ArrowRight":
         this.right = false;
         break;
+      case "ShiftLeft":
+      case "ShiftRight":
+        this.sprint = false;
+        break;
       case "AltLeft":
       case "AltRight":
         e.preventDefault();
-        this.sprint = false;
         break;
     }
   };

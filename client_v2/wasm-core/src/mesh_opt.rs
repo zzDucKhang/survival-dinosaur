@@ -383,7 +383,9 @@ fn run_clustering_pass(
 
     let mut sum_pos: Vec<[f64; 3]> = Vec::new();
     let mut sum_norm: Vec<[f32; 3]> = Vec::new();
+    let mut anchor_uv: Vec<[f32; 2]> = Vec::new();
     let mut sum_uv: Vec<[f64; 2]> = Vec::new();
+    let mut uv_counts: Vec<u32> = Vec::new();
     let mut counts: Vec<u32> = Vec::new();
 
     for i in 0..vert_count {
@@ -395,17 +397,8 @@ fn run_clustering_pass(
         let gy = (((py - min_p[1]) * sy) as i32).clamp(0, max_g) as u64;
         let gz = (((pz - min_p[2]) * sz) as i32).clamp(0, max_g) as u64;
 
-        let (uq, vq, u, v) = if has_uvs {
-            let uu = uvs[i * 2];
-            let vv = uvs[i * 2 + 1];
-            let su = (uu.rem_euclid(1.0) * 4.0).floor().clamp(0.0, 3.0) as u64;
-            let sv = (vv.rem_euclid(1.0) * 4.0).floor().clamp(0.0, 3.0) as u64;
-            (su, sv, uu, vv)
-        } else {
-            (0, 0, 0.0, 0.0)
-        };
-
-        let key = (gx << 40) | (gy << 24) | (gz << 8) | (uq << 4) | vq;
+        // Gom đỉnh thuần theo ô không gian 3D để bề mặt đá kín tuyệt đối, không bị xé lỗ tại đường cắt UV
+        let key = (gx << 32) | (gy << 16) | gz;
         let cid = match cluster_map.get(&key) {
             Some(&id) => id,
             None => {
@@ -413,7 +406,11 @@ fn run_clustering_pass(
                 cluster_map.insert(key, id);
                 sum_pos.push([0.0; 3]);
                 sum_norm.push([0.0; 3]);
+                let au = if has_uvs { uvs[i * 2] } else { 0.0 };
+                let av = if has_uvs { uvs[i * 2 + 1] } else { 0.0 };
+                anchor_uv.push([au, av]);
                 sum_uv.push([0.0; 2]);
+                uv_counts.push(0);
                 counts.push(0);
                 id
             }
@@ -432,8 +429,15 @@ fn run_clustering_pass(
         } else {
             sum_norm[idx][1] += 1.0;
         }
-        sum_uv[idx][0] += u as f64;
-        sum_uv[idx][1] += v as f64;
+        if has_uvs {
+            let u = uvs[i * 2];
+            let v = uvs[i * 2 + 1];
+            if (u - anchor_uv[idx][0]).abs() < 0.35 && (v - anchor_uv[idx][1]).abs() < 0.35 {
+                sum_uv[idx][0] += u as f64;
+                sum_uv[idx][1] += v as f64;
+                uv_counts[idx] += 1;
+            }
+        }
     }
 
     let c_len = counts.len();
@@ -459,8 +463,14 @@ fn run_clustering_pass(
             out_norm.extend_from_slice(&[0.0, 1.0, 0.0]);
         }
 
-        out_uv.push((sum_uv[i][0] * inv) as f32);
-        out_uv.push((sum_uv[i][1] * inv) as f32);
+        if uv_counts[i] > 0 {
+            let u_inv = 1.0 / uv_counts[i] as f64;
+            out_uv.push((sum_uv[i][0] * u_inv) as f32);
+            out_uv.push((sum_uv[i][1] * u_inv) as f32);
+        } else {
+            out_uv.push(anchor_uv[i][0]);
+            out_uv.push(anchor_uv[i][1]);
+        }
     }
 
     let mut seen_tris: HashSet<u128> = HashSet::with_capacity(tri_count / 8 + 32);

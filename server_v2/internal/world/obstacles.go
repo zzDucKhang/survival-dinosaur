@@ -35,6 +35,52 @@ func (w *World) buildRocks() []RockObstacle {
 		radius := math.Max(sx, sz) * 1.15
 		rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: radius})
 	}
+
+	// Đồng bộ thân cây cổ thụ không đi xuyên qua được khớp với client_v2/wasm-core/src/foliage.rs
+	type treeSpec struct {
+		count     int
+		minDist   float64
+		distSpan  float64
+		distStep  float64
+		phase     float64
+		minY      float64
+		maxY      float64
+		scales    []float64
+		solidMin  float64
+		trunkMult float64
+	}
+	treeSpecs := []treeSpec{
+		{
+			count: 135, minDist: 34.0, distSpan: 355.0, distStep: 27.3, phase: 0.0,
+			minY: -14.0, maxY: 23.0, scales: []float64{0.95, 1.45, 2.25, 3.20, 4.25},
+			solidMin: 2.0, trunkMult: 0.52,
+		},
+		{
+			count: 95, minDist: 28.0, distSpan: 345.0, distStep: 23.7, phase: 0.85,
+			minY: -14.0, maxY: 22.0, scales: []float64{3.2, 5.8, 9.4, 13.0},
+			solidMin: 8.0, trunkMult: 0.14,
+		},
+	}
+	for _, sp := range treeSpecs {
+		for i := 0; i < sp.count; i++ {
+			fi := float64(i)
+			angle := fi*2.3999632 + sp.phase + float64(i%7)*0.13
+			dist := sp.minDist + math.Mod(fi*sp.distStep, sp.distSpan)
+			x := math.Cos(angle) * dist
+			z := math.Sin(angle) * dist
+			if w.IsNearWater(x, z) {
+				continue
+			}
+			y := w.GetTerrainHeight(x, z)
+			if y < sp.minY || y > sp.maxY {
+				continue
+			}
+			s := sp.scales[i%len(sp.scales)]
+			if s >= sp.solidMin {
+				rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: s * sp.trunkMult})
+			}
+		}
+	}
 	return rocks
 }
 

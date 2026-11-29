@@ -169,9 +169,9 @@ export class PlayerMovementController {
       this.stamina > 5;
 
     const nearWater = this.math.is_near_water(this.pos.x, this.pos.z);
-    const regenRate = isResting ? 38 : nearWater ? 26 : 14;
+    const regenRate = isResting ? 40 : nearWater ? 28 : 16;
     if (isSprinting) {
-      this.stamina = Math.max(0, this.stamina - dt * 20);
+      this.stamina = Math.max(0, this.stamina - dt * 8.0);
     } else {
       this.stamina = Math.min(100, this.stamina + dt * regenRate);
     }

@@ -128,8 +128,8 @@ export class PropInstancer {
       alphaMask: false,
       alphaCutoff: 0,
       stageDelayMs: 30,
-      nearTargetTris: 3000,
-      farTargetTris: 600,
+      nearTargetTris: 4500,
+      farTargetTris: 900,
       maxSubMeshes: 1,
     },
     {
@@ -138,8 +138,8 @@ export class PropInstancer {
       alphaMask: false,
       alphaCutoff: 0,
       stageDelayMs: 90,
-      nearTargetTris: 2600,
-      farTargetTris: 550,
+      nearTargetTris: 4200,
+      farTargetTris: 850,
       maxSubMeshes: 1,
     },
     {
@@ -244,10 +244,11 @@ export class PropInstancer {
         const useLeafMask =
           cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
 
+        const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
         const mat = new THREE.MeshLambertMaterial({
           color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
           map,
-          side: useLeafMask ? THREE.DoubleSide : THREE.FrontSide,
+          side: useLeafMask || isRockLayer ? THREE.DoubleSide : THREE.FrontSide,
         });
         if (useLeafMask && map) {
           mat.alphaTest = cfg.alphaCutoff;
