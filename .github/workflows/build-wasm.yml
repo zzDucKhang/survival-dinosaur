@@ -1,0 +1,56 @@
+name: Build Rust WASM Core
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "client_v2/wasm-core/**"
+      - "client_v2/shared/**"
+      - ".github/workflows/build-wasm.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Setup Rust + wasm32 target
+        uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: wasm32-unknown-unknown
+
+      - name: Cache Cargo dependencies
+        uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: client_v2/wasm-core
+
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@v0.4.0
+
+      - name: Build WASM package
+        working-directory: client_v2/wasm-core
+        run: |
+          wasm-pack build --target web --release --out-dir ../web/src/wasm-pkg
+          rm -f ../web/src/wasm-pkg/.gitignore
+
+      - name: Upload WASM Artifact (du phong)
+        uses: actions/upload-artifact@v4
+        with:
+          name: dino-wasm-pkg
+          path: client_v2/web/src/wasm-pkg
+
+      - name: Auto-commit wasm-pkg to main
+        continue-on-error: true
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -f client_v2/web/src/wasm-pkg
+          if ! git diff --cached --quiet; then
+            git commit -m "build(wasm): update dino_wasm_core [skip ci]"
+            git push
+          fi

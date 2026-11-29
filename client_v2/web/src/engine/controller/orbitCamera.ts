@@ -1,0 +1,117 @@
+import * as THREE from "three";
+import { getDinoSpec } from "../../config/species";
+import type { AnimState } from "../../types";
+import type { IWorldMathEngine } from "../wasmBridge";
+import type { PlayerInputController } from "./playerInput";
+
+export class OrbitCameraController {
+  private readonly math: IWorldMathEngine;
+  private readonly targetPos = new THREE.Vector3();
+
+  private yaw = 0;
+  private pitch = 0.28;
+  private zoomDist = 10.5;
+  private lobbyAngle = 0;
+  private smoothPivotY = 0;
+  private currentFov = 45;
+
+  constructor(math: IWorldMathEngine) {
+    this.math = math;
+  }
+
+  public resetForSpecies(modelId: string): void {
+    const spec = getDinoSpec(modelId);
+    this.zoomDist = spec.client.camDistance;
+  }
+
+  public updateLobby(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    input: PlayerInputController,
+  ): void {
+    input.consumeCameraDeltas();
+    this.lobbyAngle += dt * 0.08;
+    const r = 68;
+    const cx = Math.cos(this.lobbyAngle) * r;
+    const cz = Math.sin(this.lobbyAngle) * r;
+    const cy = this.math.get_mesh_terrain_height(cx, cz) + 24;
+    camera.position.set(cx, cy, cz);
+    camera.lookAt(15, 2, -15);
+    if (Math.abs(camera.fov - 45) > 0.1) {
+      camera.fov = 45;
+      camera.updateProjectionMatrix();
+    }
+  }
+
+  public updateInGame(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    input: PlayerInputController,
+    playerPos: THREE.Vector3,
+    playerRot: number,
+    modelId: string,
+    growth: number,
+    restBlend: number,
+    anim: AnimState,
+    dinoScaleMultiplier: number,
+  ): void {
+    const deltas = input.consumeCameraDeltas();
+    if (input.rightMouseHeld) {
+      const sens = 0.0055;
+      this.yaw -= deltas.dx * sens;
+      this.pitch = Math.max(
+        -1.35,
+        Math.min(1.32, this.pitch + deltas.dy * sens),
+      );
+    }
+    if (deltas.wheel !== 0) {
+      this.zoomDist = Math.max(
+        4,
+        Math.min(34, this.zoomDist + deltas.wheel * 1.1),
+      );
+    }
+
+    // Tự căn camera về sau lưng khi chạy thẳng và không giữ chuột phải
+    const movingFwd =
+      input.forward && !input.backward && !input.left && !input.right;
+    if (movingFwd && !input.rightMouseHeld) {
+      let diff = (playerRot - this.yaw) % (Math.PI * 2);
+      if (diff > Math.PI) diff -= Math.PI * 2;
+      if (diff < -Math.PI) diff += Math.PI * 2;
+      this.yaw += diff * Math.min(1, dt * 1.8);
+    }
+
+    // FOV mở rộng nhẹ khi chạy nhanh
+    const targetFov = anim === "run" ? 50.85 : 45;
+    this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 6);
+    if (Math.abs(camera.fov - this.currentFov) > 0.05) {
+      camera.fov = this.currentFov;
+      camera.updateProjectionMatrix();
+    }
+
+    const spec = getDinoSpec(modelId);
+    const totalMult =
+      this.math.calc_growth_visual_scale(growth) * dinoScaleMultiplier;
+    const rawPivotY =
+      playerPos.y + spec.client.lookAtY * totalMult * (1 - restBlend * 0.3) + 0.6;
+    if (Math.abs(rawPivotY - this.smoothPivotY) > 8) {
+      this.smoothPivotY = rawPivotY;
+    } else {
+      this.smoothPivotY +=
+        (rawPivotY - this.smoothPivotY) * Math.min(1, dt * 14);
+    }
+
+    const dist = this.zoomDist * (0.7 + 0.35 * totalMult);
+    const horiz = Math.cos(this.pitch) * dist;
+    const camX = playerPos.x - Math.sin(this.yaw) * horiz;
+    const camZ = playerPos.z - Math.cos(this.yaw) * horiz;
+    const desiredY = this.smoothPivotY + Math.sin(this.pitch) * dist;
+    const minY = this.math.get_mesh_terrain_height(camX, camZ) + 0.9;
+    const actualY = Math.max(desiredY, minY);
+    const skyTilt = Math.max(0, actualY - desiredY);
+
+    this.targetPos.set(camX, actualY, camZ);
+    camera.position.lerp(this.targetPos, Math.min(1, dt * 12));
+    camera.lookAt(playerPos.x, this.smoothPivotY + skyTilt, playerPos.z);
+  }
+}
