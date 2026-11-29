@@ -11,7 +11,6 @@ export interface SettingsSlice {
   graphicsQuality: GraphicsQuality;
   dinoScaleMultiplier: number;
   soundEnabled: boolean;
-
   toggleNightVision: () => void;
   setBrightness: (val: number) => void;
   setGraphicsQuality: (q: GraphicsQuality) => void;
@@ -28,41 +27,35 @@ export const createSettingsSlice: StateCreator<
 > = (set, get) => ({
   nightVision: false,
   brightness: 1.25,
-  graphicsQuality: "medium",
+  graphicsQuality: "low",
   dinoScaleMultiplier: 1.0,
   soundEnabled: true,
-
   toggleNightVision: () => {
     syncGuardsMutable.settingsIgnoreUntil = performance.now() + 400;
     set({ nightVision: !get().nightVision });
     ipcSocket.toggleNightVision();
   },
-
   setBrightness: (val) => {
     syncGuardsMutable.settingsIgnoreUntil = performance.now() + 400;
     const clamped = Math.round(Math.max(0.8, Math.min(2.2, val)) * 100) / 100;
     set({ brightness: clamped });
     ipcSocket.setBrightness(clamped);
   },
-
   setGraphicsQuality: (q) => {
     syncGuardsMutable.settingsIgnoreUntil = performance.now() + 400;
     set({ graphicsQuality: q });
     ipcSocket.setQuality(q);
   },
-
   setDinoScaleMultiplier: (val) => {
     syncGuardsMutable.settingsIgnoreUntil = performance.now() + 400;
     const clamped = Math.round(Math.max(0.3, Math.min(2.5, val)) * 10) / 10;
     set({ dinoScaleMultiplier: clamped });
     ipcSocket.setDinoScale(clamped);
   },
-
   setSoundEnabled: (enabled) => {
     soundEngine.setEnabled(enabled);
     set({ soundEnabled: enabled });
   },
-
   rotateModel90: () => {
     ipcSocket.rotateModel90();
   },

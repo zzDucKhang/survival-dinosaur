@@ -75,7 +75,6 @@ export class PlayerInputController {
     const isCrouching = Boolean(me?.isCrouching);
     const specialCd = me?.specialCd ?? 0;
 
-    // 1. Phím tiện ích dùng được cả khi đang nghỉ ngơi
     if (!e.repeat) {
       if (e.code === "KeyH") {
         if (!isResting) {
@@ -111,7 +110,7 @@ export class PlayerInputController {
       return;
     }
 
-    // 2. Di chuyển WASD / Mũi tên / Shift
+    // Di chuyển WASD / Mũi tên + Alt chạy nhanh
     switch (e.code) {
       case "KeyW":
       case "ArrowUp":
@@ -129,15 +128,16 @@ export class PlayerInputController {
       case "ArrowRight":
         this.right = true;
         break;
-      case "ShiftLeft":
-      case "ShiftRight":
+      case "AltLeft":
+      case "AltRight":
+        e.preventDefault();
         this.sprint = true;
         break;
     }
 
     if (e.repeat) return;
 
-    // 3. Chiến đấu, tương tác, đánh hơi, gầm
+    // Chiến đấu, tương tác, đánh hơi, gầm
     if (e.code === "Space" || e.code === "KeyF") {
       e.preventDefault();
       this.pendingOneShot = { anim: "bite", duration: 0.55 };
@@ -189,8 +189,9 @@ export class PlayerInputController {
       case "ArrowRight":
         this.right = false;
         break;
-      case "ShiftLeft":
-      case "ShiftRight":
+      case "AltLeft":
+      case "AltRight":
+        e.preventDefault();
         this.sprint = false;
         break;
     }
@@ -202,7 +203,7 @@ export class PlayerInputController {
       this.rightMouseHeld = true;
       this.lastMouseX = e.clientX;
       this.lastMouseY = e.clientY;
-    } else if (e.button === 0) {
+    } else if (e.button === 0 && !this.rightMouseHeld) {
       const me = this.getLocalPlayer();
       if (!me?.isResting) {
         this.pendingOneShot = { anim: "bite", duration: 0.55 };

@@ -33,7 +33,7 @@ const KEYWORD_CLIPS: Record<AnimState, string[]> = {
   idle: ["idle", "stand", "wait", "breathe", "look forward", "rest"],
   walk: ["walk", "trot", "step", "move", "locomotion"],
   run: ["sprint", "run", "gallop", "chase", "walk"],
-  bite: ["bite", "attack", "horn", "headbutt", "chomp", "strike", "eat"],
+  bite: ["bite", "chomp", "horn", "headbutt", "strike", "attack", "eat"],
   roar: ["roar", "bellow", "screech", "call", "scream", "alert"],
   tail: ["tail", "whip", "swipe", "stomp", "attack2", "attack"],
   rest: ["sleep", "rest", "sit", "lie", "crouch", "idle", "stand"],
@@ -57,6 +57,10 @@ function isExcludedName(name: string): boolean {
   return EXCLUDED_ANIM_KEYWORDS.some((bad) => name.includes(bad));
 }
 
+function isTailClip(name: string): boolean {
+  return name.includes("tail") || name.includes("whip");
+}
+
 function matchClip(
   state: AnimState,
   clips: THREE.AnimationClip[],
@@ -74,12 +78,15 @@ function matchClip(
   for (const kw of KEYWORD_CLIPS[state]) {
     const found = named.find((c) => {
       if (!c.name.includes(kw) || isExcludedName(c.name)) return false;
+      // Không bao giờ chọn nhầm clip quật đuôi cho các hành động khác
+      if (state !== "tail" && isTailClip(c.name)) return false;
       if (
         (state === "walk" || state === "run") &&
         (c.name.includes("stop") ||
           c.name.includes("back") ||
           c.name.includes("bite") ||
-          c.name.includes("butt"))
+          c.name.includes("butt") ||
+          c.name.includes("attack"))
       ) {
         return false;
       }
@@ -94,11 +101,10 @@ function matchClip(
     if (found) return found.clip;
   }
 
-  const safe = named.find((c) => !isExcludedName(c.name));
-  if (safe) return safe.clip;
-  return state === "walk" || state === "run"
-    ? clips[1] || clips[0]
-    : clips[0];
+  const safe = named.find(
+    (c) => !isExcludedName(c.name) && (state === "tail" || !isTailClip(c.name)),
+  );
+  return safe ? safe.clip : clips[0];
 }
 
 export class DinoAssetCache {
@@ -106,6 +112,9 @@ export class DinoAssetCache {
   private readonly cache = new Map<string, Promise<GLTF>>();
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
+  public readonly hpBgGeom: THREE.PlaneGeometry;
+  public readonly hpBgMat: THREE.MeshBasicMaterial;
+  public readonly hpFillGeom: THREE.PlaneGeometry;
 
   constructor(loader: GLTFLoader) {
     this.loader = loader;
@@ -116,6 +125,15 @@ export class DinoAssetCache {
       opacity: 0.34,
       depthWrite: false,
     });
+    this.hpBgGeom = new THREE.PlaneGeometry(2.6, 0.28);
+    this.hpBgMat = new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
   }
 
   public loadSpecies(speciesId: string): Promise<GLTF> {
@@ -132,6 +150,9 @@ export class DinoAssetCache {
   public dispose(): void {
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
+    this.hpBgGeom.dispose();
+    this.hpBgMat.dispose();
+    this.hpFillGeom.dispose();
   }
 }
 
@@ -141,6 +162,12 @@ export class DinoRig {
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
   private readonly shadow: THREE.Mesh;
+
+  // Thanh máu 3D trên đầu (ẩn mặc định, chỉ hiện khi đang đánh nhau)
+  private readonly hpGroup = new THREE.Group();
+  private readonly hpFillMesh: THREE.Mesh;
+  private readonly hpFillMat: THREE.MeshBasicMaterial;
+  private readonly nametagHeight: number;
 
   private readonly targetSize: number;
   private readonly explicitYaw: number;
@@ -159,14 +186,28 @@ export class DinoRig {
     this.speciesId = spec.id.toLowerCase();
     this.targetSize = spec.client.targetSize;
     this.explicitYaw = spec.client.rotationOffset;
+    this.nametagHeight = spec.client.nametagHeight || 3.2;
 
     this.shadow = new THREE.Mesh(cache.shadowGeom, cache.shadowMat);
     this.shadow.rotation.x = -Math.PI / 2;
     this.shadow.position.y = 0.06;
 
+    const hpBg = new THREE.Mesh(cache.hpBgGeom, cache.hpBgMat);
+    hpBg.renderOrder = 20;
+    this.hpFillMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    this.hpFillMesh = new THREE.Mesh(cache.hpFillGeom, this.hpFillMat);
+    this.hpFillMesh.position.z = 0.01;
+    this.hpFillMesh.renderOrder = 21;
+    this.hpGroup.add(hpBg, this.hpFillMesh);
+    this.hpGroup.visible = false;
+
     this.holder.visible = false;
     this.slopePivot.add(this.holder, this.shadow);
-    this.root.add(this.slopePivot);
+    this.root.add(this.slopePivot, this.hpGroup);
 
     void cache
       .loadSpecies(this.speciesId)
@@ -246,6 +287,32 @@ export class DinoRig {
     }
   }
 
+  public updateHealthBar(
+    visible: boolean,
+    hpRatio: number,
+    visualMult: number,
+    camera: THREE.Camera,
+  ): void {
+    this.hpGroup.visible = visible;
+    if (!visible) return;
+
+    const r = Math.max(0, Math.min(1, hpRatio));
+    this.hpGroup.position.set(0, this.nametagHeight * visualMult + 0.85, 0);
+    this.hpGroup.quaternion.copy(camera.quaternion);
+    // Bù góc xoay Y của root để thanh máu luôn quay thẳng mặt về camera
+    this.hpGroup.rotateY(-this.root.rotation.y);
+
+    this.hpFillMesh.scale.x = Math.max(0.001, r);
+    this.hpFillMesh.position.x = -(1 - r) * 1.24;
+    if (r > 0.5) {
+      this.hpFillMat.color.setHex(0x22c55e);
+    } else if (r > 0.25) {
+      this.hpFillMat.color.setHex(0xfacc15);
+    } else {
+      this.hpFillMat.color.setHex(0xef4444);
+    }
+  }
+
   public updateVisual(
     dt: number,
     visualMult: number,
@@ -276,6 +343,7 @@ export class DinoRig {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();
+    this.hpFillMat.dispose();
     parent.remove(this.root);
   }
 }

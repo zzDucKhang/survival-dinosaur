@@ -13,17 +13,25 @@ import { CombatFxManager } from "./vfx/combatFx";
 import { ScentFxManager } from "./vfx/scentFx";
 import { WeatherFxManager } from "./vfx/weatherFx";
 import { loadWorldMathEngine } from "./wasmBridge";
-import { WorldScene } from "./worldScene";
+import { WorldManager } from "./world/worldManager";
 
 function targetPixelRatio(quality: GraphicsQuality): number {
   const dpr = window.devicePixelRatio || 1;
-  if (quality === "low") return Math.min(dpr, 0.85);
+  if (quality === "low") return Math.min(dpr, 0.75);
   if (quality === "medium") return Math.min(dpr, 1.0);
-  return Math.min(dpr, 1.5);
+  return Math.min(dpr, 1.25);
+}
+
+function detectGpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
+  const ext = gl.getExtension("WEBGL_debug_renderer_info");
+  if (!ext) return "WebGL GPU";
+  const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "WebGL GPU");
+  return raw.length > 46 ? `${raw.slice(0, 46)}...` : raw;
 }
 
 export const GameCanvas3D: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
+  const perfRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     const container = containerRef.current;
@@ -37,18 +45,18 @@ export const GameCanvas3D: React.FC = () => {
       const math = await loadWorldMathEngine();
       if (disposed) return;
 
-      // 1. Khởi tạo WebGLRenderer tối ưu iGPU (tắt MSAA, giới hạn pixelRatio)
       const renderer = new THREE.WebGLRenderer({
         antialias: false,
         powerPreference: "high-performance",
+        stencil: false,
       });
       renderer.outputColorSpace = THREE.SRGBColorSpace;
       renderer.toneMapping = THREE.ACESFilmicToneMapping;
       renderer.toneMappingExposure = 1.25;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.type = THREE.PCFShadowMap;
 
       let appliedQuality = useGameStore.getState().graphicsQuality;
+      renderer.shadowMap.enabled = appliedQuality === "high";
+      renderer.shadowMap.type = THREE.BasicShadowMap;
       renderer.setPixelRatio(targetPixelRatio(appliedQuality));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.domElement.style.display = "block";
@@ -56,17 +64,19 @@ export const GameCanvas3D: React.FC = () => {
       renderer.domElement.style.height = "100%";
       container.appendChild(renderer.domElement);
 
-      // 2. Scene, Camera & các Manager độc lập
+      const gpuName = detectGpuName(renderer.getContext());
+      const wasmLabel = math.isWasm ? "WASM" : "TS";
+
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(
         45,
         window.innerWidth / Math.max(1, window.innerHeight),
-        0.3,
+        0.35,
         480,
       );
       const loader = new GLTFLoader();
 
-      const worldScene = new WorldScene(scene, math, loader);
+      const world = new WorldManager(scene, math, loader, appliedQuality);
       const dinoEntities = new DinoEntityManager(scene, math, loader);
       const worldItems = new WorldItemsManager(scene, math, loader);
       const weatherFx = new WeatherFxManager(scene);
@@ -86,7 +96,6 @@ export const GameCanvas3D: React.FC = () => {
       };
       window.addEventListener("resize", onResize);
 
-      // 3. Vòng lặp 60 FPS (không đụng React state trừ khi FPS đổi mỗi 500ms)
       let prevTime = performance.now();
       let elapsed = 0;
       let prevJoined = false;
@@ -98,19 +107,22 @@ export const GameCanvas3D: React.FC = () => {
         if (disposed) return;
         rafId = requestAnimationFrame(loop);
 
+        if (document.hidden) {
+          prevTime = now;
+          return;
+        }
+
         const dt = Math.min(0.1, Math.max(0.001, (now - prevTime) / 1000));
         prevTime = now;
         elapsed += dt;
 
         const st = useGameStore.getState();
 
-        // Cập nhật PixelRatio khi người chơi đổi mức Đồ họa trong Settings
         if (st.graphicsQuality !== appliedQuality) {
           appliedQuality = st.graphicsQuality;
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
 
-        // Xử lý chuyển trạng thái Lobby <-> InGame hoặc đổi loài
         if (st.isJoined && !prevJoined) {
           movement.resetSpawn();
           orbitCam.resetForSpecies(st.selectedModel);
@@ -145,10 +157,11 @@ export const GameCanvas3D: React.FC = () => {
 
         const focusPos = st.isJoined ? movement.pos : camera.position;
 
-        worldScene.update(
+        world.update(
           dt,
           elapsed,
           focusPos,
+          camera,
           worldTimeMutable.value,
           st.weather,
           st.graphicsQuality,
@@ -163,23 +176,18 @@ export const GameCanvas3D: React.FC = () => {
           st.myId,
           st.packId,
           focusPos,
+          camera,
+          st.graphicsQuality,
           st.dinoScaleMultiplier,
         );
 
-        worldItems.update(
-          dt,
-          focusPos,
-          worldScene.effectiveFogEnd,
-          st.mapWaypoint,
-        );
-
+        worldItems.update(dt, focusPos, world.effectiveFogEnd, st.mapWaypoint);
         weatherFx.update(dt, elapsed, focusPos, st.weather, st.graphicsQuality);
         scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
 
         renderer.render(scene, camera);
 
-        // Đo FPS mượt (cập nhật TopStatusBar mỗi 500ms)
         frameCount++;
         const fpsElapsed = now - fpsWindowStart;
         if (fpsElapsed >= 500) {
@@ -188,6 +196,11 @@ export const GameCanvas3D: React.FC = () => {
           fpsWindowStart = now;
           if (st.fps !== nextFps) {
             useGameStore.setState({ fps: nextFps });
+          }
+          if (perfRef.current) {
+            const info = renderer.info.render;
+            const kTris = (info.triangles / 1000).toFixed(1);
+            perfRef.current.textContent = `${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${gpuName}`;
           }
         }
       };
@@ -198,6 +211,7 @@ export const GameCanvas3D: React.FC = () => {
         cancelAnimationFrame(rafId);
         window.removeEventListener("resize", onResize);
         input.detach();
+        world.dispose();
         dinoEntities.dispose();
         worldItems.dispose();
         weatherFx.dispose();
@@ -219,14 +233,32 @@ export const GameCanvas3D: React.FC = () => {
   }, []);
 
   return (
-    <div
-      ref={containerRef}
-      style={{
-        position: "fixed",
-        inset: 0,
-        zIndex: 0,
-        pointerEvents: "auto",
-      }}
-    />
+    <>
+      <div
+        ref={containerRef}
+        style={{
+          position: "fixed",
+          inset: 0,
+          zIndex: 0,
+          pointerEvents: "auto",
+        }}
+      />
+      <div
+        ref={perfRef}
+        style={{
+          position: "fixed",
+          left: "12px",
+          bottom: "4px",
+          zIndex: 25,
+          pointerEvents: "none",
+          fontSize: "10.5px",
+          fontFamily: "ui-monospace, Consolas, monospace",
+          color: "#a7f3d0",
+          background: "rgba(2, 6, 23, 0.72)",
+          padding: "2px 8px",
+          borderRadius: "6px",
+        }}
+      />
+    </>
   );
 };

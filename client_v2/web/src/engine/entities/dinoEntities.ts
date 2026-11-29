@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { localEngineMutable, playersMutable } from "../../store/mutableCache";
-import type { AnimState } from "../../types";
+import type { AnimState, GraphicsQuality } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { DinoAssetCache, DinoRig } from "./dinoRig";
 
@@ -14,6 +14,9 @@ interface RemoteEntry {
   rot: number;
   restBlend: number;
   crouchBlend: number;
+  animAccum: number;
+  lastHp: number;
+  combatShowUntil: number;
 }
 
 function parseAnimState(raw?: string): AnimState {
@@ -51,6 +54,10 @@ export class DinoEntityManager {
   private localSpecies = "";
   private readonly remotes = new Map<string, RemoteEntry>();
 
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreenMat = new THREE.Matrix4();
+  private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
+
   constructor(
     scene: THREE.Scene,
     math: IWorldMathEngine,
@@ -86,9 +93,12 @@ export class DinoEntityManager {
     myId: string | null,
     myPackId: string,
     playerPos: THREE.Vector3,
+    camera: THREE.PerspectiveCamera,
+    quality: GraphicsQuality,
     dinoScaleMultiplier: number,
   ): void {
-    // 1. Gỡ các entity đã rời phòng hoặc đổi loài
+    const now = performance.now();
+
     for (const [id, entry] of this.remotes) {
       const p = playersMutable[id];
       const nextSpecies = (p?.model || "trex").toLowerCase();
@@ -98,11 +108,18 @@ export class DinoEntityManager {
       }
     }
 
-    // 2. Spawn các Bot AI & Người chơi mới
+    const baseCull = quality === "low" ? 95 : quality === "medium" ? 125 : 155;
+    const spawnDistSq = (baseCull + 25) * (baseCull + 25);
+
     for (const id in playersMutable) {
       if (id === myId || this.remotes.has(id)) continue;
       const p = playersMutable[id];
       if (!p) continue;
+      const dx = p.x - playerPos.x;
+      const dz = p.z - playerPos.z;
+      const isPackmate = Boolean(!p.isAi && myPackId && p.packId === myPackId);
+      if (!isPackmate && dx * dx + dz * dz > spawnDistSq) continue;
+
       const speciesId = (p.model || "trex").toLowerCase();
       const rig = new DinoRig(speciesId, this.cache);
       const y = this.math.get_entity_ground_height(p.x, p.z);
@@ -119,10 +136,19 @@ export class DinoEntityManager {
         rot: p.rot,
         restBlend: 0,
         crouchBlend: 0,
+        animAccum: 0,
+        lastHp: p.hp ?? p.maxHp ?? 100,
+        combatShowUntil: 0,
       });
     }
 
-    // 3. Nội suy chuyển động + Distance Culling (150m thường / 280m đồng đội)
+    camera.updateMatrixWorld();
+    this.projScreenMat.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    );
+    this.frustum.setFromProjectionMatrix(this.projScreenMat);
+
     const posLerp = Math.min(1, dt * 12);
     const rotLerp = Math.min(1, dt * 10);
 
@@ -130,20 +156,33 @@ export class DinoEntityManager {
       const p = playersMutable[id];
       if (!p) continue;
 
+      const curHp = p.hp ?? entry.lastHp;
+      const maxHp = Math.max(1, p.maxHp ?? 100);
+      if (curHp < entry.lastHp) {
+        entry.combatShowUntil = now + 6000;
+      }
+      entry.lastHp = curHp;
+
+      if (
+        p.aiState === "ATTACK" ||
+        p.anim === "bite" ||
+        p.anim === "tail"
+      ) {
+        entry.combatShowUntil = Math.max(entry.combatShowUntil, now + 6000);
+      }
+
       const dx = p.x - playerPos.x;
       const dz = p.z - playerPos.z;
-      const isPackmate = Boolean(
-        !p.isAi && myPackId && p.packId === myPackId,
-      );
-      const cullDist = isPackmate ? 280 : 150;
+      const distSq = dx * dx + dz * dz;
+      const isPackmate = Boolean(!p.isAi && myPackId && p.packId === myPackId);
+      const cullDist = isPackmate ? 220 : baseCull;
 
-      if (dx * dx + dz * dz > cullDist * cullDist) {
+      if (distSq > cullDist * cullDist) {
         entry.rig.root.visible = false;
         entry.wasCulled = true;
         continue;
       }
 
-      entry.rig.root.visible = true;
       if (entry.wasCulled) {
         entry.wasCulled = false;
         entry.x = p.x;
@@ -159,6 +198,15 @@ export class DinoEntityManager {
       entry.rig.root.position.set(entry.x, ny, entry.z);
       entry.rig.root.rotation.y = entry.rot;
 
+      this.testSphere.center.set(entry.x, ny + 2.5, entry.z);
+      this.testSphere.radius = 7.5;
+      if (!this.frustum.intersectsSphere(this.testSphere)) {
+        entry.rig.root.visible = false;
+        continue;
+      }
+
+      entry.rig.root.visible = true;
+
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
       const visualMult =
         this.math.calc_growth_visual_scale(growth) * dinoScaleMultiplier;
@@ -173,13 +221,31 @@ export class DinoEntityManager {
         localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
       const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
       entry.rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
+
+      let animDt = dt;
+      if (distSq > 45 * 45) {
+        entry.animAccum += dt;
+        if (entry.animAccum < 0.066) {
+          animDt = 0;
+        } else {
+          animDt = entry.animAccum;
+          entry.animAccum = 0;
+        }
+      } else {
+        entry.animAccum = 0;
+      }
+
       entry.rig.updateVisual(
-        dt,
+        animDt,
         visualMult,
         entry.restBlend,
         entry.crouchBlend,
         extraYaw,
       );
+
+      // Chỉ hiện thanh máu trên đầu khi đang giao chiến (trong vòng 6s)
+      const showHp = now < entry.combatShowUntil && curHp > 0;
+      entry.rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
     }
   }
 
