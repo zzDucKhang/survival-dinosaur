@@ -36,16 +36,15 @@ func (c *Controller) steerAndMove(bot *domain.Entity, targetX, targetZ, speed, t
 	dz := targetZ - bot.Z
 	desiredYaw := math.Atan2(dx, dz)
 	bot.Rotation = lerpAngle(bot.Rotation, desiredYaw, math.Min(1.0, dt*turnRate))
-
 	nextX := bot.X + math.Sin(bot.Rotation)*speed*dt
 	nextZ := bot.Z + math.Cos(bot.Rotation)*speed*dt
 	if c.world.GetEntityGroundHeight(nextX, nextZ) > 26.0 {
 		c.pickRandomWaypoint(bot)
 		return
 	}
-
-	bot.X, bot.Z = c.world.ResolveObstacleCollision(nextX, nextZ, 2.0)
-	bot.Y = c.world.GetEntityGroundHeight(bot.X, bot.Z)
+	spec := c.reg.GetSpecies(bot.Model)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
+	bot.X, bot.Z, bot.Y = c.world.ResolveObstacleCollision3D(nextX, nextZ, radius, stepH)
 	if math.Abs(bot.X) >= 380.0 || math.Abs(bot.Z) >= 380.0 {
 		c.pickRandomWaypoint(bot)
 	}

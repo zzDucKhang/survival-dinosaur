@@ -2,9 +2,9 @@
 
 **Root:** `C:\Programing\Game\KhungLong\server_v2`
 
-**Generated:** 2026-11-29 19:25:23.866680
+**Generated:** 2026-11-30 00:50:43.444277
 
-**Files:** 27 | **Total size:** 80,054 bytes
+**Files:** 27 | **Total size:** 86,731 bytes
 
 ---
 
@@ -414,7 +414,7 @@ func (c *Controller) executeState(
 }
 ```
 
-### File: `internal\ai\perception.go` | Size: 927 bytes | Ext: `.go` | Mod: 2026-11-26 23:22:44
+### File: `internal\ai\perception.go` | Size: 962 bytes | Ext: `.go` | Mod: 2026-11-29 23:35:59
 ```go
 package ai
 import (
@@ -425,6 +425,9 @@ func findNearestHuman(bot *domain.Entity, humans []*domain.Entity) (*domain.Enti
 	var closest *domain.Entity
 	minDistSq := math.MaxFloat64
 	for _, p := range humans {
+		if p.IsDead {
+			continue
+		}
 		dx := p.X - bot.X
 		dz := p.Z - bot.Z
 		dSq := dx*dx + dz*dz
@@ -727,7 +730,7 @@ func defaultSpeciesList() []domain.SpeciesSpec {
 }
 ```
 
-### File: `internal\domain\entity.go` | Size: 1959 bytes | Ext: `.go` | Mod: 2026-11-26 23:07:19
+### File: `internal\domain\entity.go` | Size: 1979 bytes | Ext: `.go` | Mod: 2026-11-29 23:35:52
 ```go
 package domain
 import "time"
@@ -783,6 +786,7 @@ type Entity struct {
 	PackInviteName string
 	RespawnSeq   int
 	LastKilledBy string
+	IsDead       bool
 	Timers Timers
 	AI     AIControl
 }
@@ -918,7 +922,7 @@ type ChatMessage struct {
 }
 ```
 
-### File: `internal\engine\combat.go` | Size: 5853 bytes | Ext: `.go` | Mod: 2026-11-26 23:17:19
+### File: `internal\engine\combat.go` | Size: 6014 bytes | Ext: `.go` | Mod: 2026-11-29 23:42:17
 ```go
 package engine
 import (
@@ -931,10 +935,13 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	attacker, exists := e.store.Entities[attackerID]
-	if !exists || attacker.IsResting {
+	if !exists || attacker.IsDead || attacker.IsResting {
 		return
 	}
 	now := time.Now()
+	if attackType != "tail" {
+		attackType = "bite"
+	}
 	cooldown := 750 * time.Millisecond
 	if attackType == "tail" {
 		cooldown = 1100 * time.Millisecond
@@ -943,6 +950,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		return
 	}
 	attacker.Timers.LastAttack = now
+	attacker.AnimState = attackType
 	spec := e.reg.GetSpecies(attacker.Model)
 	baseDamage := float64(spec.BiteDamage)
 	attackRange := 7.2 + attacker.Growth*1.5
@@ -957,7 +965,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	forwardX := math.Sin(attacker.Rotation)
 	forwardZ := math.Cos(attacker.Rotation)
 	for id, target := range e.store.Entities {
-		if id == attackerID || IsSamePack(attacker, target) {
+		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
 			continue
 		}
 		dx := target.X - attacker.X
@@ -1015,7 +1023,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	attacker, exists := e.store.Entities[attackerID]
-	if !exists || attacker.IsResting {
+	if !exists || attacker.IsDead || attacker.IsResting {
 		return
 	}
 	spec := e.reg.GetSpecies(attacker.Model)
@@ -1048,7 +1056,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	baseFinalDamage := sp.Damage * growthScale
 	rangeSq := attackRange * attackRange
 	for id, target := range e.store.Entities {
-		if id == attackerID || IsSamePack(attacker, target) {
+		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
 			continue
 		}
 		dx := target.X - attacker.X
@@ -1120,7 +1128,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 }
 ```
 
-### File: `internal\engine\interact.go` | Size: 2806 bytes | Ext: `.go` | Mod: 2026-11-26 23:17:09
+### File: `internal\engine\interact.go` | Size: 2830 bytes | Ext: `.go` | Mod: 2026-11-29 23:42:17
 ```go
 package engine
 import (
@@ -1133,7 +1141,7 @@ func (e *GameEngine) ProcessRoar(playerID string, callType int) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, ok := e.store.Entities[playerID]
-	if !ok || p.IsResting {
+	if !ok || p.IsDead || p.IsResting {
 		return
 	}
 	now := time.Now()
@@ -1182,7 +1190,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, exists := e.store.Entities[playerID]
-	if !exists || p.IsResting {
+	if !exists || p.IsDead || p.IsResting {
 		return
 	}
 	now := time.Now()
@@ -1237,7 +1245,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 }
 ```
 
-### File: `internal\engine\lifecycle.go` | Size: 4172 bytes | Ext: `.go` | Mod: 2026-11-26 23:16:44
+### File: `internal\engine\lifecycle.go` | Size: 4619 bytes | Ext: `.go` | Mod: 2026-11-29 23:42:17
 ```go
 package engine
 import (
@@ -1326,7 +1334,7 @@ func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string)
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, exists := e.store.Entities[id]
-	if !exists {
+	if !exists || p.IsDead {
 		return
 	}
 	if p.IsResting {
@@ -1373,17 +1381,34 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 	}
 	if target.IsAI {
 		target.HP = target.MaxHP
+		target.ResetCombatAndStatus()
+		target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
 	} else {
-		target.Growth = 0.45
-		target.MaxHP = domain.ScaleMaxHP(target.BaseMaxHP, target.Growth)
-		target.HP = target.MaxHP
-		target.Hunger = 85.0
-		target.Thirst = 85.0
+		// Người chơi chờ bấm "Tiếp tục sinh tồn" mới hồi sinh
+		target.IsDead = true
+		target.HP = 0
 		target.RespawnSeq++
 		target.LastKilledBy = killerName
+		target.ResetCombatAndStatus()
+		target.AnimState = "rest"
 	}
-	target.ResetCombatAndStatus()
-	target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
+}
+func (e *GameEngine) RespawnPlayer(id string) {
+	e.store.Lock()
+	defer e.store.Unlock()
+	p, ok := e.store.Entities[id]
+	if !ok || p.IsAI || !p.IsDead {
+		return
+	}
+	p.IsDead = false
+	p.Growth = 0.45
+	p.MaxHP = domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)
+	p.HP = p.MaxHP
+	p.Hunger = 85.0
+	p.Thirst = 85.0
+	p.RespawnSeq++
+	p.ResetCombatAndStatus()
+	p.X, p.Y, p.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
 }
 ```
 
@@ -1638,7 +1663,7 @@ func (e *GameEngine) LeavePack(playerID string) {
 }
 ```
 
-### File: `internal\engine\survival.go` | Size: 7367 bytes | Ext: `.go` | Mod: 2026-11-26 23:16:57
+### File: `internal\engine\survival.go` | Size: 7540 bytes | Ext: `.go` | Mod: 2026-11-29 23:42:17
 ```go
 package engine
 import (
@@ -1657,7 +1682,7 @@ func (e *GameEngine) ToggleRest(playerID string) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, ok := e.store.Entities[playerID]
-	if !ok {
+	if !ok || p.IsDead {
 		return
 	}
 	now := time.Now()
@@ -1682,7 +1707,7 @@ func (e *GameEngine) SetCrouch(playerID string, crouching bool) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, ok := e.store.Entities[playerID]
-	if !ok || p.IsResting {
+	if !ok || p.IsDead || p.IsResting {
 		return
 	}
 	p.IsCrouching = crouching
@@ -1752,6 +1777,9 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 	}
 }
 func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now time.Time, isRaining bool) {
+	if p.IsDead {
+		return
+	}
 	// Cooldown chiêu đặc trưng [V]
 	if !p.Timers.LastSpecial.IsZero() {
 		cd := e.reg.GetSpecies(p.Model).Special.Cooldown
@@ -1798,8 +1826,10 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	if isRaining {
 		thirstWeatherMult = 0.45
 	}
-	p.Hunger = math.Max(0, p.Hunger-dt*0.34*drainMult)
-	p.Thirst = math.Max(0, p.Thirst-dt*0.44*drainMult*thirstWeatherMult)
+	// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
+	const baseDrainPerSec = 0.01 / 60.0
+	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult)
+	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
 	// Tăng trưởng tự nhiên tới Apex Titan (125%)
 	if p.Growth < 1.25 && p.Hunger > 20 && p.Thirst > 20 {
 		growRate := 0.0065
@@ -1978,7 +2008,7 @@ func (e *GameEngine) stepWeatherLocked(dt float64) {
 }
 ```
 
-### File: `internal\protocol\mapper.go` | Size: 3166 bytes | Ext: `.go` | Mod: 2026-11-26 23:13:17
+### File: `internal\protocol\mapper.go` | Size: 3198 bytes | Ext: `.go` | Mod: 2026-11-29 23:35:56
 ```go
 package protocol
 import (
@@ -2017,6 +2047,7 @@ func EntityToDTO(src *domain.Entity) *PlayerDTO {
 		PackInviteName:  src.PackInviteName,
 		RespawnSeq:      src.RespawnSeq,
 		LastKilledBy:    src.LastKilledBy,
+		IsDead:          src.IsDead,
 		IsAI:            src.IsAI,
 		AIState:         src.AI.State,
 	}
@@ -2095,7 +2126,7 @@ func MapChatsToDTO(chats []domain.ChatMessage) []ChatMessageDTO {
 }
 ```
 
-### File: `internal\protocol\messages.go` | Size: 3795 bytes | Ext: `.go` | Mod: 2026-11-26 23:13:08
+### File: `internal\protocol\messages.go` | Size: 3847 bytes | Ext: `.go` | Mod: 2026-11-29 23:35:54
 ```go
 package protocol
 import "encoding/json"
@@ -2128,6 +2159,7 @@ type PlayerDTO struct {
 	PackInviteName  string  `json:"packInviteName,omitempty"`
 	RespawnSeq      int     `json:"respawnSeq"`
 	LastKilledBy    string  `json:"lastKilledBy,omitempty"`
+	IsDead          bool    `json:"isDead,omitempty"`
 	IsAI            bool    `json:"isAi"`
 	AIState         string  `json:"aiState,omitempty"`
 }
@@ -2560,7 +2592,7 @@ func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request) {
 }
 ```
 
-### File: `internal\transport\router.go` | Size: 3127 bytes | Ext: `.go` | Mod: 2026-11-27 22:14:15
+### File: `internal\transport\router.go` | Size: 3183 bytes | Ext: `.go` | Mod: 2026-11-29 23:35:57
 ```go
 package transport
 import (
@@ -2618,6 +2650,8 @@ func (r *WSRouter) HandleMessage(
 		log.Printf("[Router] Player joined: %s (%s) model=%s", name, clientID, modelType)
 	case "LEAVE":
 		r.engine.RemovePlayer(clientID)
+	case "RESPAWN":
+		r.engine.RespawnPlayer(clientID)
 	case "MOVE":
 		var payload protocol.MovePayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err == nil {
@@ -2669,21 +2703,35 @@ func (r *WSRouter) HandleDisconnect(clientID string) {
 }
 ```
 
-### File: `internal\world\obstacles.go` | Size: 1624 bytes | Ext: `.go` | Mod: 2026-11-26 23:13:36
+### File: `internal\world\obstacles.go` | Size: 5745 bytes | Ext: `.go` | Mod: 2026-11-30 00:21:08
 ```go
 package world
 import "math"
+const collisionGridDim = 30
 type RockObstacle struct {
 	X      float64
 	Z      float64
 	Radius float64
+}
+func (w *World) footprintRelief(x, z, r float64) float64 {
+	if r < 0.6 {
+		r = 0.6
+	}
+	hc := w.GetMeshTerrainHeight(x, z)
+	hl := w.GetMeshTerrainHeight(x-r, z)
+	hr := w.GetMeshTerrainHeight(x+r, z)
+	hd := w.GetMeshTerrainHeight(x, z-r)
+	hu := w.GetMeshTerrainHeight(x, z+r)
+	minH := math.Min(hc, math.Min(math.Min(hl, hr), math.Min(hd, hu)))
+	maxH := math.Max(hc, math.Max(math.Max(hl, hr), math.Max(hd, hu)))
+	return maxH - minH
 }
 func (w *World) buildRocks() []RockObstacle {
 	count := w.Cfg.RockCount
 	if count <= 0 {
 		count = 140
 	}
-	rocks := make([]RockObstacle, 0, count)
+	rocks := make([]RockObstacle, 0, count*2)
 	for i := 0; i < count; i++ {
 		angle := float64(i)*2.3999632 + float64(i%5)*0.11
 		dist := 30.0 + math.Mod(float64(i)*19.37, 360.0)
@@ -2695,39 +2743,162 @@ func (w *World) buildRocks() []RockObstacle {
 		if math.Hypot(x-w.Cfg.HighlandLakeX, z-w.Cfg.HighlandLakeZ) < w.Cfg.HighlandLakeRadius+10.0 {
 			continue
 		}
-		if w.GetTerrainHeight(x, z) > 24.0 {
+		if w.GetMeshTerrainHeight(x, z) > 24.0 {
 			continue
 		}
 		sx := 1.6 + float64(i%4)*1.35
+		sy := 1.6 + float64(i%5)*1.15
 		sz := 1.6 + float64(i%3)*1.45
 		radius := math.Max(sx, sz) * 1.15
+		if w.footprintRelief(x, z, radius*0.55) > sy*0.9+2.4 {
+			continue
+		}
 		rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: radius})
+	}
+	// Đồng bộ thân cây cổ thụ không đi xuyên qua được khớp với client_v2/wasm-core/src/foliage.rs
+	type treeSpec struct {
+		count          int
+		minDist        float64
+		distSpan       float64
+		distStep       float64
+		phase          float64
+		minY           float64
+		maxY           float64
+		scales         []float64
+		footprintMult  float64
+		maxReliefBase  float64
+		maxReliefScale float64
+		solidMin       float64
+		trunkMult      float64
+	}
+	treeSpecs := []treeSpec{
+		{
+			count: 135, minDist: 34.0, distSpan: 355.0, distStep: 27.3, phase: 0.0,
+			minY: -14.0, maxY: 23.0, scales: []float64{0.95, 1.45, 2.25, 3.20, 4.25},
+			footprintMult: 0.6, maxReliefBase: 2.8, maxReliefScale: 0.15,
+			solidMin: 2.0, trunkMult: 0.52,
+		},
+		{
+			count: 95, minDist: 28.0, distSpan: 345.0, distStep: 23.7, phase: 0.85,
+			minY: -14.0, maxY: 22.0, scales: []float64{3.2, 5.8, 9.4, 13.0},
+			footprintMult: 0.18, maxReliefBase: 2.6, maxReliefScale: 0.05,
+			solidMin: 8.0, trunkMult: 0.14,
+		},
+	}
+	for _, sp := range treeSpecs {
+		for i := 0; i < sp.count; i++ {
+			fi := float64(i)
+			angle := fi*2.3999632 + sp.phase + float64(i%7)*0.13
+			dist := sp.minDist + math.Mod(fi*sp.distStep, sp.distSpan)
+			x := math.Cos(angle) * dist
+			z := math.Sin(angle) * dist
+			if w.IsNearWater(x, z) {
+				continue
+			}
+			y := w.GetMeshTerrainHeight(x, z)
+			if y < sp.minY || y > sp.maxY {
+				continue
+			}
+			s := sp.scales[i%len(sp.scales)]
+			if w.footprintRelief(x, z, s*sp.footprintMult) > sp.maxReliefBase+s*sp.maxReliefScale {
+				continue
+			}
+			if s >= sp.solidMin {
+				rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: s * sp.trunkMult})
+			}
+		}
 	}
 	return rocks
 }
-// ResolveObstacleCollision dùng bình phương khoảng cách để loại bỏ sqrt ở đa số tảng đá.
+func clampCell(v float64, limit, invCell float64, maxIdx int) int {
+	c := int(math.Floor((v + limit) * invCell))
+	if c < 0 {
+		return 0
+	}
+	if c > maxIdx {
+		return maxIdx
+	}
+	return c
+}
+func (w *World) buildRockGrid() {
+	dim := collisionGridDim
+	limit := w.Cfg.IslandLimit
+	if limit <= 0 {
+		limit = 450.0
+	}
+	invCell := float64(dim) / (2.0 * limit)
+	maxIdx := dim - 1
+	cells := make([][]uint16, dim*dim)
+	maxR := 0.0
+	for idx, rock := range w.Rocks {
+		if rock.Radius > maxR {
+			maxR = rock.Radius
+		}
+		gx0 := clampCell(rock.X-rock.Radius, limit, invCell, maxIdx)
+		gx1 := clampCell(rock.X+rock.Radius, limit, invCell, maxIdx)
+		gz0 := clampCell(rock.Z-rock.Radius, limit, invCell, maxIdx)
+		gz1 := clampCell(rock.Z+rock.Radius, limit, invCell, maxIdx)
+		idx16 := uint16(idx)
+		for gz := gz0; gz <= gz1; gz++ {
+			rowOff := gz * dim
+			for gx := gx0; gx <= gx1; gx++ {
+				cells[rowOff+gx] = append(cells[rowOff+gx], idx16)
+			}
+		}
+	}
+	w.rockGrid = cells
+	w.rockGridDim = dim
+	w.rockGridLimit = limit
+	w.rockGridInvCell = invCell
+	w.maxRockRadius = maxR
+}
+// ResolveObstacleCollision dùng Uniform Spatial Hash Grid O(1) thay vì duyệt toàn bộ slice w.Rocks.
 func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, float64) {
-	for i := range w.Rocks {
-		rock := &w.Rocks[i]
-		dx := x - rock.X
-		dz := z - rock.Z
-		minDist := rock.Radius + entityRadius
-		distSq := dx*dx + dz*dz
-		if distSq < minDist*minDist {
-			if distSq < 0.000001 {
-				x += minDist
-			} else {
-				dist := math.Sqrt(distSq)
-				push := minDist - dist
-				x += (dx / dist) * push
-				z += (dz / dist) * push
+	if len(w.rockGrid) == 0 || w.rockGridDim == 0 {
+		limit := w.Cfg.IslandLimit
+		return clamp(x, -limit, limit), clamp(z, -limit, limit)
+	}
+	dim := w.rockGridDim
+	maxIdx := dim - 1
+	searchR := entityRadius + w.maxRockRadius
+	gx0 := clampCell(x-searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gx1 := clampCell(x+searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gz0 := clampCell(z-searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gz1 := clampCell(z+searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	var visited [16]uint64
+	for gz := gz0; gz <= gz1; gz++ {
+		rowOff := gz * dim
+		for gx := gx0; gx <= gx1; gx++ {
+			for _, idx16 := range w.rockGrid[rowOff+gx] {
+				idx := int(idx16)
+				if idx < 1024 {
+					word := idx >> 6
+					mask := uint64(1) << (idx & 63)
+					if (visited[word] & mask) != 0 {
+						continue
+					}
+					visited[word] |= mask
+				}
+				rock := &w.Rocks[idx]
+				dx := x - rock.X
+				dz := z - rock.Z
+				minDist := rock.Radius + entityRadius
+				distSq := dx*dx + dz*dz
+				if distSq < minDist*minDist {
+					if distSq < 0.000001 {
+						x += minDist
+					} else {
+						dist := math.Sqrt(distSq)
+						push := minDist - dist
+						x += (dx / dist) * push
+						z += (dz / dist) * push
+					}
+				}
 			}
 		}
 	}
 	limit := w.Cfg.IslandLimit
-	x = clamp(x, -limit, limit)
-	z = clamp(z, -limit, limit)
-	return x, z
+	return clamp(x, -limit, limit), clamp(z, -limit, limit)
 }
 ```
 
@@ -2800,7 +2971,7 @@ func (w *World) PickSafeRespawn(minR, maxR, entityRadius float64) (float64, floa
 }
 ```
 
-### File: `internal\world\terrain.go` | Size: 2786 bytes | Ext: `.go` | Mod: 2026-11-26 23:13:28
+### File: `internal\world\terrain.go` | Size: 4342 bytes | Ext: `.go` | Mod: 2026-11-30 00:21:09
 ```go
 package world
 import (
@@ -2810,10 +2981,21 @@ import (
 type World struct {
 	Cfg   domain.WorldConfig
 	Rocks []RockObstacle
+	heightGrid  []float64
+	gridSegs    int
+	gridHalf    float64
+	gridInvCell float64
+	rockGrid        [][]uint16
+	rockGridDim     int
+	rockGridLimit   float64
+	rockGridInvCell float64
+	maxRockRadius   float64
 }
 func NewWorld(cfg domain.WorldConfig) *World {
 	w := &World{Cfg: cfg}
+	w.buildHeightGrid()
 	w.Rocks = w.buildRocks()
+	w.buildRockGrid()
 	return w
 }
 func clamp(v, minV, maxV float64) float64 {
@@ -2824,6 +3006,60 @@ func clamp(v, minV, maxV float64) float64 {
 		return maxV
 	}
 	return v
+}
+func (w *World) buildHeightGrid() {
+	segs := w.Cfg.TerrainSegments
+	if segs < 1 {
+		segs = 128
+	}
+	size := w.Cfg.TerrainSize
+	if size <= 0 {
+		size = 1200.0
+	}
+	half := size * 0.5
+	cell := size / float64(segs)
+	w.gridSegs = segs
+	w.gridHalf = half
+	w.gridInvCell = 1.0 / cell
+	row := segs + 1
+	w.heightGrid = make([]float64, row*row)
+	for iz := 0; iz <= segs; iz++ {
+		z := float64(iz)*cell - half
+		for ix := 0; ix <= segs; ix++ {
+			x := float64(ix)*cell - half
+			w.heightGrid[iz*row+ix] = w.GetTerrainHeight(x, z)
+		}
+	}
+}
+// GetMeshTerrainHeight tra cứu độ cao O(1) từ heightGrid trong RAM, khớp 100% đường chéo u+v<=1 của Rust WASM.
+func (w *World) GetMeshTerrainHeight(x, z float64) float64 {
+	if len(w.heightGrid) == 0 {
+		return w.GetTerrainHeight(x, z)
+	}
+	maxG := float64(w.gridSegs) - 0.0001
+	gx := clamp((x+w.gridHalf)*w.gridInvCell, 0.0, maxG)
+	gz := clamp((z+w.gridHalf)*w.gridInvCell, 0.0, maxG)
+	ix := int(math.Floor(gx))
+	iz := int(math.Floor(gz))
+	ix1 := ix + 1
+	if ix1 > w.gridSegs {
+		ix1 = w.gridSegs
+	}
+	iz1 := iz + 1
+	if iz1 > w.gridSegs {
+		iz1 = w.gridSegs
+	}
+	u := gx - float64(ix)
+	v := gz - float64(iz)
+	row := w.gridSegs + 1
+	hD := w.heightGrid[iz*row+ix1]
+	hB := w.heightGrid[iz1*row+ix]
+	if u+v <= 1.0 {
+		hA := w.heightGrid[iz*row+ix]
+		return hA + u*(hD-hA) + v*(hB-hA)
+	}
+	hC := w.heightGrid[iz1*row+ix1]
+	return hC + (1.0-u)*(hB-hC) + (1.0-v)*(hD-hC)
 }
 // GetTerrainHeight khớp 100% với công thức mặt đất ở Client Native (Rust) & HUD Map.
 func (w *World) GetTerrainHeight(x, z float64) float64 {
@@ -2888,9 +3124,9 @@ func (w *World) IsNearWater(x, z float64) bool {
 	r2 := w.Cfg.HighlandLakeRadius + 6.0
 	return dx2*dx2+dz2*dz2 <= r2*r2
 }
-// GetEntityGroundHeight trả về độ cao chân chạm đất (giữ mực lội nước khi đi vào lòng hồ).
+// GetEntityGroundHeight trả về độ cao chân chạm đất từ Heightfield Cache (khớp 100% với Client WASM).
 func (w *World) GetEntityGroundHeight(x, z float64) float64 {
-	h := w.GetTerrainHeight(x, z)
+	h := w.GetMeshTerrainHeight(x, z)
 	if w.IsInsideLake(x, z) {
 		return math.Max(w.Cfg.WaterLevel-0.85, h)
 	}

@@ -11,7 +11,6 @@ func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth fl
 	spec := e.reg.GetSpecies(model)
 	scaledHP := domain.ScaleMaxHP(spec.BaseMaxHP, growth)
 	y := e.world.GetEntityGroundHeight(x, z)
-
 	e.store.Entities[id] = &domain.Entity{
 		ID:        id,
 		Name:      name,
@@ -38,11 +37,9 @@ func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth fl
 func (e *GameEngine) AddPlayer(id, name, model string) {
 	e.store.Lock()
 	defer e.store.Unlock()
-
 	spec := e.reg.GetSpecies(model)
 	const startGrowth = 0.45
 	maxHP := domain.ScaleMaxHP(spec.BaseMaxHP, startGrowth)
-
 	p := &domain.Entity{
 		ID:        id,
 		Name:      name,
@@ -61,7 +58,6 @@ func (e *GameEngine) AddPlayer(id, name, model string) {
 		Thirst:    90.0,
 		Growth:    startGrowth,
 	}
-
 	e.store.Entities[p.ID] = p
 	e.store.AppendChatLocked(domain.ChatMessage{
 		ID:        fmt.Sprintf("join-%d-%s", time.Now().UnixNano(), p.ID),
@@ -75,7 +71,6 @@ func (e *GameEngine) AddPlayer(id, name, model string) {
 func (e *GameEngine) RemovePlayer(id string) {
 	e.store.Lock()
 	defer e.store.Unlock()
-
 	p, ok := e.store.Entities[id]
 	if !ok {
 		return
@@ -95,7 +90,6 @@ func (e *GameEngine) RemovePlayer(id string) {
 func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string) {
 	e.store.Lock()
 	defer e.store.Unlock()
-
 	p, exists := e.store.Entities[id]
 	if !exists || p.IsDead {
 		return
@@ -104,10 +98,12 @@ func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string)
 		p.AnimState = "rest"
 		return
 	}
-	cx, cz := e.world.ResolveObstacleCollision(x, z, 1.4)
+	spec := e.reg.GetSpecies(p.Model)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, p.Growth)
+	cx, cz, cy := e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
 	p.X = cx
 	p.Z = cz
-	p.Y = e.world.GetEntityGroundHeight(cx, cz)
+	p.Y = cy
 	p.Rotation = rot
 	p.AnimState = anim
 }
@@ -117,7 +113,6 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 	carcass := e.world.CreateCarcass(target.ID, target.X, target.Z, now)
 	e.store.Foods[carcass.ID] = carcass
 	e.store.FoodsDirty = true
-
 	killerName := cause
 	if attacker != nil {
 		attacker.Kills++
@@ -144,7 +139,6 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 			Timestamp: now.UnixMilli(),
 		})
 	}
-
 	if target.IsAI {
 		target.HP = target.MaxHP
 		target.ResetCombatAndStatus()
@@ -163,7 +157,6 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 func (e *GameEngine) RespawnPlayer(id string) {
 	e.store.Lock()
 	defer e.store.Unlock()
-
 	p, ok := e.store.Entities[id]
 	if !ok || p.IsAI || !p.IsDead {
 		return

@@ -28,6 +28,10 @@ type BotBehaviorSpec struct {
 	BaseDamage  float64 `json:"baseDamage"`
 }
 
+type ClientRenderSpec struct {
+	TargetSize float64 `json:"targetSize"`
+}
+
 type SpeciesSpec struct {
 	ID         string           `json:"id"`
 	Name       string           `json:"name"`
@@ -39,6 +43,7 @@ type SpeciesSpec struct {
 	TailMult   float64          `json:"tailMult"`
 	Special    SpecialSkillSpec `json:"special"`
 	Bot        BotBehaviorSpec  `json:"bot"`
+	Client     ClientRenderSpec `json:"client"`
 }
 
 func ScaleMaxHP(baseHP int, growth float64) int {
@@ -46,4 +51,17 @@ func ScaleMaxHP(baseHP int, growth float64) int {
 		baseHP = 100
 	}
 	return int(math.Round(float64(baseHP) * (0.45 + 0.65*growth)))
+}
+
+// CalcEntityBody tính bán kính va chạm và chiều cao bước lên đá (stepHeight) khớp 100% với Client.
+func CalcEntityBody(targetSize, growth float64) (radius, stepHeight float64) {
+	if targetSize <= 0 {
+		targetSize = 4.2
+	}
+	g := math.Max(0.3, math.Min(1.35, growth))
+	visualScale := 0.17 + 1.15*g
+	sizeFactor := math.Max(0.72, math.Min(1.25, targetSize/4.2))
+	radius = 0.85 * visualScale * sizeFactor
+	stepHeight = 1.15 * visualScale * sizeFactor
+	return radius, stepHeight
 }

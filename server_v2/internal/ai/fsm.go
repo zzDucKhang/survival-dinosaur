@@ -41,14 +41,12 @@ func (c *Controller) Step(
 ) []domain.CombatEvent {
 	var events []domain.CombatEvent
 	now := time.Now()
-
 	humans := make([]*domain.Entity, 0, 8)
 	for _, e := range entities {
 		if !e.IsAI {
 			humans = append(humans, e)
 		}
 	}
-
 	for _, bot := range entities {
 		if !bot.IsAI {
 			continue
@@ -61,7 +59,6 @@ func (c *Controller) Step(
 			bot.MaxHP = 120
 			bot.HP = 120
 		}
-
 		spec := c.reg.GetSpecies(bot.Model)
 		bot.AI.StateTimer -= dt
 		if bot.AI.ProvokedTimer > 0 {
@@ -70,14 +67,11 @@ func (c *Controller) Step(
 				bot.AI.ProvokedByID = ""
 			}
 		}
-
 		nearestPlayer, nearestDist := findNearestHuman(bot, humans)
 		c.evaluateTransitions(bot, spec, entities, nearestPlayer, nearestDist)
-
 		if evt := c.executeState(bot, spec, entities, foods, nearestPlayer, dt, now, onDeath); evt != nil {
 			events = append(events, *evt)
 		}
-
 		// Bot tự hồi +5 HP/s sau 30s ngoài giao chiến khi không truy đuổi
 		if (bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze) &&
 			bot.HP < bot.MaxHP &&
@@ -91,7 +85,6 @@ func (c *Controller) Step(
 			bot.Timers.RegenTickAccum = 0
 		}
 	}
-
 	return events
 }
 
@@ -104,7 +97,6 @@ func (c *Controller) evaluateTransitions(
 ) {
 	hpRatio := float64(bot.HP) / float64(bot.MaxHP)
 	isBaby := bot.Growth < 0.50
-
 	if (hpRatio < 0.25 || (isBaby && nearestPlayer != nil && nearestPlayer.Growth > bot.Growth+0.2)) &&
 		nearestPlayer != nil && nearestDist < 28.0 {
 		if bot.AI.State != StateFlee {
@@ -113,10 +105,9 @@ func (c *Controller) evaluateTransitions(
 		}
 		return
 	}
-
 	if bot.Diet == domain.DietHerbivore {
 		if bot.AI.ProvokedByID != "" {
-			if aggressor, ok := entities[bot.AI.ProvokedByID]; ok {
+			if aggressor, ok := entities[bot.AI.ProvokedByID]; ok && !aggressor.IsDead {
 				d := math.Hypot(aggressor.X-bot.X, aggressor.Z-bot.Z)
 				if d <= 7.2 {
 					bot.AI.State = StateAttack
@@ -126,30 +117,30 @@ func (c *Controller) evaluateTransitions(
 					bot.AI.TargetPlayerID = aggressor.ID
 				} else {
 					bot.AI.ProvokedByID = ""
+					bot.AI.TargetPlayerID = ""
 					bot.AI.State = StateWander
 					c.pickRandomWaypoint(bot)
 				}
 			} else {
 				bot.AI.ProvokedByID = ""
+				bot.AI.TargetPlayerID = ""
 				bot.AI.State = StateWander
 			}
 		} else if bot.AI.State == StateChase || bot.AI.State == StateAttack {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 		}
 		return
 	}
-
 	if bot.AI.State == StateFlee {
 		return
 	}
-
 	aggroRange := spec.Bot.AggroRange
 	if nearestPlayer != nil && nearestPlayer.IsCrouching {
 		aggroRange *= 0.5
 	}
 	biteRange := 6.0 + bot.Growth*1.2
-
 	if nearestPlayer != nil && nearestDist <= biteRange {
 		bot.AI.State = StateAttack
 		bot.AI.TargetPlayerID = nearestPlayer.ID
@@ -157,6 +148,7 @@ func (c *Controller) evaluateTransitions(
 		bot.AI.State = StateChase
 		bot.AI.TargetPlayerID = nearestPlayer.ID
 	} else if bot.AI.State == StateChase || bot.AI.State == StateAttack {
+		bot.AI.TargetPlayerID = ""
 		bot.AI.State = StateWander
 		c.pickRandomWaypoint(bot)
 	}
@@ -193,7 +185,6 @@ func (c *Controller) executeState(
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 		}
-
 	case StateGraze:
 		dx, dz := bot.AI.TargetX-bot.X, bot.AI.TargetZ-bot.Z
 		if dx*dx+dz*dz < 12.25 || bot.AI.StateTimer <= 0 {
@@ -207,7 +198,6 @@ func (c *Controller) executeState(
 			c.steerAndMove(bot, bot.AI.TargetX, bot.AI.TargetZ, 4.6, 2.0, dt)
 			bot.AnimState = "walk"
 		}
-
 	case StateWander:
 		dx, dz := bot.AI.TargetX-bot.X, bot.AI.TargetZ-bot.Z
 		if dx*dx+dz*dz < 20.25 || bot.AI.StateTimer <= 0 {
@@ -218,58 +208,53 @@ func (c *Controller) executeState(
 			c.steerAndMove(bot, bot.AI.TargetX, bot.AI.TargetZ, spec.Bot.WalkSpeed, 2.1, dt)
 			bot.AnimState = "walk"
 		}
-
 	case StateChase:
 		target, ok := entities[bot.AI.TargetPlayerID]
-		if !ok {
+		if !ok || target.IsDead {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 			return nil
 		}
 		c.steerAndMove(bot, target.X, target.Z, spec.Bot.SprintSpeed, 3.5, dt)
 		bot.AnimState = "run"
-
 	case StateAttack:
 		target, ok := entities[bot.AI.TargetPlayerID]
-		if !ok {
+		if !ok || target.IsDead {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 			return nil
 		}
 		desiredYaw := math.Atan2(target.X-bot.X, target.Z-bot.Z)
 		bot.Rotation = lerpAngle(bot.Rotation, desiredYaw, math.Min(1.0, dt*5.0))
-
 		const cooldown = 1650 * time.Millisecond
 		if now.Sub(bot.Timers.LastAttack) >= cooldown {
 			bot.Timers.LastAttack = now
 			bot.AnimState = "bite"
-
 			dmgFloat := spec.Bot.BaseDamage * (0.55 + 0.55*bot.Growth)
 			if target.IsResting {
 				dmgFloat *= 1.4
 			}
 			dmg := int(math.Round(dmgFloat))
 			hitX, hitY, hitZ := target.X, target.Y, target.Z
-
 			target.Timers.LastCombat = now
 			target.CombatTimerLeft = engine.OutOfCombatSeconds
 			bot.Timers.LastCombat = now
 			target.HP -= dmg
-
 			if bot.Diet == domain.DietCarnivore {
 				target.BleedTimer = math.Max(target.BleedTimer, 5.0)
 			}
-
 			isKill := false
 			if target.HP <= 0 {
 				isKill = true
 				if onDeath != nil {
 					onDeath(target, bot, bot.Name, now)
 				}
+				bot.AI.TargetPlayerID = ""
 				bot.AI.State = StateWander
 				c.pickRandomWaypoint(bot)
 			}
-
 			return &domain.CombatEvent{
 				ID:         fmt.Sprintf("evt-%d-%s", now.UnixNano(), bot.ID),
 				AttackerID: bot.ID,
@@ -285,7 +270,6 @@ func (c *Controller) executeState(
 		} else if now.Sub(bot.Timers.LastAttack) > 550*time.Millisecond {
 			bot.AnimState = "idle"
 		}
-
 	case StateFlee:
 		if nearestPlayer != nil {
 			awayX := bot.X + (bot.X - nearestPlayer.X)
@@ -298,6 +282,5 @@ func (c *Controller) executeState(
 			c.pickRandomWaypoint(bot)
 		}
 	}
-
 	return nil
 }
