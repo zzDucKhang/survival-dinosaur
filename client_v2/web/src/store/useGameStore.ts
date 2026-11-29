@@ -242,10 +242,16 @@ export const useGameStore = create<GameStore>()((...a) => {
             patch.packInviteName = nextInviteName;
           if (nextRespawnSeq > state.respawnSeq) {
             patch.respawnSeq = nextRespawnSeq;
-            patch.deathInfo = {
-              killedBy: me.lastKilledBy || "Thiên nhiên khắc nghiệt",
-              diedAt: performance.now(),
-            };
+            if (me.isDead) {
+              patch.deathInfo = {
+                killedBy: me.lastKilledBy || "Thiên nhiên khắc nghiệt",
+                diedAt: performance.now(),
+              };
+            } else if (state.deathInfo !== null) {
+              patch.deathInfo = null;
+            }
+          } else if (!me.isDead && state.deathInfo !== null) {
+            patch.deathInfo = null;
           }
         }
 

@@ -32,9 +32,9 @@ export class AtmosphereSystem {
   private lightningFlash = 0;
   private nextLightningSec = 8;
   private skyTimer = 0;
-  private prevShadowsEnabled: boolean;
+  private appliedShadowQuality: GraphicsQuality | null = null;
 
-  public effectiveFogEnd = 240;
+  public effectiveFogEnd = 340;
   public dayFactor = 1;
   public stormBlend = 0;
   public nvStrength = 0;
@@ -46,17 +46,11 @@ export class AtmosphereSystem {
     scene.background = new THREE.Color(0x739cb3);
 
     this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.2);
-    this.prevShadowsEnabled = initialQuality === "high";
-    this.sunLight.castShadow = this.prevShadowsEnabled;
-    this.sunLight.shadow.mapSize.set(512, 512);
+    this.sunLight.castShadow = true;
     this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 150;
-    const d = 34;
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.bias = -0.001;
+    this.sunLight.shadow.camera.far = 220;
+    this.sunLight.shadow.bias = -0.0008;
+    this.applyShadowQuality(initialQuality);
     scene.add(this.sunLight, this.sunLight.target);
 
     this.hemiLight = new THREE.HemisphereLight(0xdceeff, 0x3b4d38, 0.95);
@@ -102,13 +96,30 @@ export class AtmosphereSystem {
     scene.add(this.starField);
   }
 
+  private applyShadowQuality(quality: GraphicsQuality): void {
+    if (this.appliedShadowQuality === quality) return;
+    this.appliedShadowQuality = quality;
+    const size = quality === "high" ? 2048 : quality === "medium" ? 1024 : 512;
+    const d = quality === "high" ? 74 : quality === "medium" ? 52 : 34;
+    this.sunLight.shadow.mapSize.set(size, size);
+    this.sunLight.shadow.camera.left = -d;
+    this.sunLight.shadow.camera.right = d;
+    this.sunLight.shadow.camera.top = d;
+    this.sunLight.shadow.camera.bottom = -d;
+    this.sunLight.shadow.camera.updateProjectionMatrix();
+    if (this.sunLight.shadow.map) {
+      this.sunLight.shadow.map.dispose();
+      this.sunLight.shadow.map = null;
+    }
+  }
+
   private createSkyDome(): { mesh: THREE.Mesh; heights: Float32Array } {
-    const geom = new THREE.SphereGeometry(430, 16, 10);
+    const geom = new THREE.SphereGeometry(580, 20, 12);
     const pos = geom.attributes.position as THREE.BufferAttribute;
     const colors = new Float32Array(pos.count * 3);
     const heights = new Float32Array(pos.count);
     for (let i = 0; i < pos.count; i++) {
-      heights[i] = Math.pow(Math.max(0, Math.min(1, pos.getY(i) / 370)), 0.65);
+      heights[i] = Math.pow(Math.max(0, Math.min(1, pos.getY(i) / 490)), 0.65);
       colors[i * 3] = 0.45;
       colors[i * 3 + 1] = 0.61;
       colors[i * 3 + 2] = 0.7;
@@ -138,9 +149,9 @@ export class AtmosphereSystem {
       const h2 = Math.abs(Math.sin(i * 78.233 + 3.1) * 29731.123) % 1;
       const theta = h1 * Math.PI * 2;
       const phi = 0.16 + h2 * 1.25;
-      positions[i * 3] = Math.cos(phi) * Math.cos(theta) * 405;
-      positions[i * 3 + 1] = Math.sin(phi) * 405;
-      positions[i * 3 + 2] = Math.cos(phi) * Math.sin(theta) * 405;
+      positions[i * 3] = Math.cos(phi) * Math.cos(theta) * 550;
+      positions[i * 3 + 1] = Math.sin(phi) * 550;
+      positions[i * 3 + 2] = Math.cos(phi) * Math.sin(theta) * 550;
     }
     const geom = new THREE.BufferGeometry();
     geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
@@ -229,9 +240,9 @@ export class AtmosphereSystem {
       this.scene.background.setRGB(horizon[0], horizon[1], horizon[2]);
     }
 
-    const fogCap = quality === "low" ? 190 : quality === "medium" ? 260 : 340;
+    const fogCap = quality === "low" ? 340 : quality === "medium" ? 410 : 490;
     const normalStart = (45 + 65 * day) * (1 - this.fogBlend * 0.55);
-    const normalEnd = Math.min(fogCap, (165 + 195 * day) * (1 - this.fogBlend * 0.5));
+    const normalEnd = Math.min(fogCap, (195 + 225 * day) * (1 - this.fogBlend * 0.5));
     this.fog.near = Math.max(12, normalStart + (nvRadius * 0.45 - normalStart) * nv);
     this.fog.far = Math.max(55, normalEnd + (nvRadius * 1.15 - normalEnd) * nv);
     this.effectiveFogEnd = this.fog.far;
@@ -241,13 +252,9 @@ export class AtmosphereSystem {
       Math.min(2.4, brightness * (1 + nv * 0.25 + flash * 0.55)),
     );
 
-    const enableShadows = quality === "high";
-    if (enableShadows !== this.prevShadowsEnabled) {
-      this.prevShadowsEnabled = enableShadows;
-      renderer.shadowMap.enabled = enableShadows;
-      renderer.shadowMap.needsUpdate = true;
-      this.sunLight.castShadow = enableShadows;
-    }
+    renderer.shadowMap.enabled = true;
+    this.sunLight.castShadow = true;
+    this.applyShadowQuality(quality);
 
     if (day >= 0.22) {
       this.sunLight.position.set(

@@ -31,28 +31,28 @@ interface QualityConfig {
 
 const QUALITY_SETTINGS: Record<GraphicsQuality, QualityConfig> = {
   low: {
-    density: 0.58,
-    treeNear: 48,
-    treeFar: 118,
-    rockNear: 42,
-    rockFar: 108,
-    detailDist: 0,
+    density: 1.0,
+    treeNear: 105,
+    treeFar: 250,
+    rockNear: 90,
+    rockFar: 225,
+    detailDist: 105,
   },
   medium: {
-    density: 0.82,
-    treeNear: 68,
-    treeFar: 170,
-    rockNear: 58,
-    rockFar: 155,
-    detailDist: 52,
+    density: 1.0,
+    treeNear: 155,
+    treeFar: 330,
+    rockNear: 125,
+    rockFar: 280,
+    detailDist: 150,
   },
   high: {
     density: 1.0,
-    treeNear: 95,
-    treeFar: 235,
-    rockNear: 82,
-    rockFar: 215,
-    detailDist: 88,
+    treeNear: 220,
+    treeFar: 420,
+    rockNear: 175,
+    rockFar: 360,
+    detailDist: 210,
   },
 };
 
@@ -128,8 +128,8 @@ export class PropInstancer {
       alphaMask: false,
       alphaCutoff: 0,
       stageDelayMs: 30,
-      nearTargetTris: 4500,
-      farTargetTris: 900,
+      nearTargetTris: 7000,
+      farTargetTris: 1600,
       maxSubMeshes: 1,
     },
     {
@@ -138,47 +138,45 @@ export class PropInstancer {
       alphaMask: false,
       alphaCutoff: 0,
       stageDelayMs: 90,
-      nearTargetTris: 4200,
-      farTargetTris: 850,
+      nearTargetTris: 6500,
+      farTargetTris: 1500,
       maxSubMeshes: 1,
     },
     {
       layerId: 2,
       url: `/${envManifest.spruceTree}`,
       alphaMask: true,
-      alphaCutoff: 0.3,
+      alphaCutoff: 0.28,
       stageDelayMs: 180,
-      nearTargetTris: 11000,
-      farTargetTris: 1800,
+      nearTargetTris: 15000,
+      farTargetTris: 4800,
     },
     {
       layerId: 3,
       url: `/${envManifest.pineSapling}`,
       alphaMask: true,
-      alphaCutoff: 0.3,
+      alphaCutoff: 0.28,
       stageDelayMs: 300,
-      nearTargetTris: 16000,
-      farTargetTris: 2600,
+      nearTargetTris: 26000,
+      farTargetTris: 6500,
     },
     {
       layerId: 4,
       url: `/${envManifest.fern}`,
       alphaMask: true,
-      alphaCutoff: 0.3,
-      stageDelayMs: 600,
+      alphaCutoff: 0.28,
+      stageDelayMs: 450,
       nearTargetTris: 7000,
       farTargetTris: 0,
-      skipOnLow: true,
     },
     {
       layerId: 5,
       url: `/${envManifest.weed}`,
       alphaMask: true,
-      alphaCutoff: 0.3,
-      stageDelayMs: 800,
+      alphaCutoff: 0.28,
+      stageDelayMs: 600,
       nearTargetTris: 8500,
       farTargetTris: 0,
-      skipOnLow: true,
     },
   ];
 
@@ -219,7 +217,8 @@ export class PropInstancer {
       const nears: THREE.InstancedMesh[] = [];
       const fars: THREE.InstancedMesh[] = [];
       let subCount = 0;
-      const castShadow = this.lastQuality === "high";
+      const castShadow = true;
+      const receiveShadow = this.lastQuality !== "low";
 
       // Tính tâm gốc (X, Z) và đáy (Y) để đưa mọi cây/thực vật về đúng gốc (0, 0, 0), tránh mọc lệch tâm lơ lửng trên trời
       const keptMeshes: THREE.Mesh[] = [];
@@ -292,7 +291,7 @@ export class PropInstancer {
         const nearInst = new THREE.InstancedMesh(nearGeom, mat, cap);
         nearInst.count = 0;
         nearInst.castShadow = castShadow;
-        nearInst.receiveShadow = false;
+        nearInst.receiveShadow = receiveShadow && isRockLayer;
         nearInst.frustumCulled = false;
         nearInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(nearInst);
@@ -348,10 +347,12 @@ export class PropInstancer {
 
     const qualityChanged = quality !== this.lastQuality;
     if (qualityChanged) {
-      const castShadow = quality === "high";
-      for (const meshes of this.nearMeshes.values()) {
+      const receiveShadow = quality !== "low";
+      for (const [layerId, meshes] of this.nearMeshes) {
+        const isRock = layerId === 0 || layerId === 1;
         for (const inst of meshes) {
-          inst.castShadow = castShadow;
+          inst.castShadow = true;
+          inst.receiveShadow = receiveShadow && isRock;
         }
       }
     }

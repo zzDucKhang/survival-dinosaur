@@ -10,6 +10,9 @@ func findNearestHuman(bot *domain.Entity, humans []*domain.Entity) (*domain.Enti
 	var closest *domain.Entity
 	minDistSq := math.MaxFloat64
 	for _, p := range humans {
+		if p.IsDead {
+			continue
+		}
 		dx := p.X - bot.X
 		dz := p.Z - bot.Z
 		dSq := dx*dx + dz*dz

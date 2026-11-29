@@ -31,6 +31,7 @@ type PlayerDTO struct {
 	PackInviteName  string  `json:"packInviteName,omitempty"`
 	RespawnSeq      int     `json:"respawnSeq"`
 	LastKilledBy    string  `json:"lastKilledBy,omitempty"`
+	IsDead          bool    `json:"isDead,omitempty"`
 	IsAI            bool    `json:"isAi"`
 	AIState         string  `json:"aiState,omitempty"`
 }

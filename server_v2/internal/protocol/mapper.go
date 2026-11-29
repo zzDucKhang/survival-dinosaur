@@ -39,6 +39,7 @@ func EntityToDTO(src *domain.Entity) *PlayerDTO {
 		PackInviteName:  src.PackInviteName,
 		RespawnSeq:      src.RespawnSeq,
 		LastKilledBy:    src.LastKilledBy,
+		IsDead:          src.IsDead,
 		IsAI:            src.IsAI,
 		AIState:         src.AI.State,
 	}

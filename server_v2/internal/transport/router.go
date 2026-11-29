@@ -63,6 +63,9 @@ func (r *WSRouter) HandleMessage(
 	case "LEAVE":
 		r.engine.RemovePlayer(clientID)
 
+	case "RESPAWN":
+		r.engine.RespawnPlayer(clientID)
+
 	case "MOVE":
 		var payload protocol.MovePayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err == nil {

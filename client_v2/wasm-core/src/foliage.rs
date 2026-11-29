@@ -123,7 +123,7 @@ impl WorldProps {
                 scales: &[0.95, 1.45, 2.25, 3.20, 4.25],
                 sink_y_mult: 0.22,
                 center_y_mult: 4.5,
-                cull_r_mult: 9.2,
+                cull_r_mult: 12.0,
                 solid_threshold: 2.0,
                 trunk_radius_mult: 0.52,
                 tier: CullTier::Tree,
@@ -141,7 +141,7 @@ impl WorldProps {
                 scales: &[3.2, 5.8, 9.4, 13.0],
                 sink_y_mult: 0.08,
                 center_y_mult: 0.65,
-                cull_r_mult: 1.45,
+                cull_r_mult: 2.2,
                 solid_threshold: 8.0,
                 trunk_radius_mult: 0.14,
                 tier: CullTier::Tree,
@@ -159,7 +159,7 @@ impl WorldProps {
                 scales: &[2.2, 3.6, 5.4, 7.5],
                 sink_y_mult: 0.05,
                 center_y_mult: 0.4,
-                cull_r_mult: 2.2,
+                cull_r_mult: 3.0,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
@@ -177,7 +177,7 @@ impl WorldProps {
                 scales: &[1.8, 2.8, 3.8, 5.0],
                 sink_y_mult: 0.04,
                 center_y_mult: 0.4,
-                cull_r_mult: 2.2,
+                cull_r_mult: 3.0,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
@@ -227,9 +227,9 @@ impl WorldProps {
                     cull_radius: sp.cull_r_mult * s,
                     tier: sp.tier,
                     extra_radius: if matches!(sp.tier, CullTier::Tree) {
-                        16.0
+                        26.0
                     } else {
-                        5.0
+                        14.0
                     },
                     density_rank: ((i * 37) % 100) as f32 / 100.0,
                     matrix: mat,

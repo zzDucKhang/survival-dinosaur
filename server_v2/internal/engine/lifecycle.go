@@ -97,7 +97,7 @@ func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string)
 	defer e.store.Unlock()
 
 	p, exists := e.store.Entities[id]
-	if !exists {
+	if !exists || p.IsDead {
 		return
 	}
 	if p.IsResting {
@@ -147,16 +147,34 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 
 	if target.IsAI {
 		target.HP = target.MaxHP
+		target.ResetCombatAndStatus()
+		target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
 	} else {
-		target.Growth = 0.45
-		target.MaxHP = domain.ScaleMaxHP(target.BaseMaxHP, target.Growth)
-		target.HP = target.MaxHP
-		target.Hunger = 85.0
-		target.Thirst = 85.0
+		// Người chơi chờ bấm "Tiếp tục sinh tồn" mới hồi sinh
+		target.IsDead = true
+		target.HP = 0
 		target.RespawnSeq++
 		target.LastKilledBy = killerName
+		target.ResetCombatAndStatus()
+		target.AnimState = "rest"
 	}
+}
 
-	target.ResetCombatAndStatus()
-	target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
+func (e *GameEngine) RespawnPlayer(id string) {
+	e.store.Lock()
+	defer e.store.Unlock()
+
+	p, ok := e.store.Entities[id]
+	if !ok || p.IsAI || !p.IsDead {
+		return
+	}
+	p.IsDead = false
+	p.Growth = 0.45
+	p.MaxHP = domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)
+	p.HP = p.MaxHP
+	p.Hunger = 85.0
+	p.Thirst = 85.0
+	p.RespawnSeq++
+	p.ResetCombatAndStatus()
+	p.X, p.Y, p.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
 }

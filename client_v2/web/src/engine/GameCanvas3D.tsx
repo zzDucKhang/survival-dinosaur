@@ -17,9 +17,9 @@ import { WorldManager } from "./world/worldManager";
 
 function targetPixelRatio(quality: GraphicsQuality): number {
   const dpr = window.devicePixelRatio || 1;
-  if (quality === "low") return Math.min(dpr, 0.75);
-  if (quality === "medium") return Math.min(dpr, 1.0);
-  return Math.min(dpr, 1.25);
+  if (quality === "low") return Math.min(dpr, 1.25);
+  if (quality === "medium") return Math.min(dpr, 1.5);
+  return Math.min(dpr, 2.0);
 }
 
 function detectGpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
@@ -55,8 +55,9 @@ export const GameCanvas3D: React.FC = () => {
       renderer.toneMappingExposure = 1.25;
 
       let appliedQuality = useGameStore.getState().graphicsQuality;
-      renderer.shadowMap.enabled = appliedQuality === "high";
-      renderer.shadowMap.type = THREE.BasicShadowMap;
+      renderer.shadowMap.enabled = true;
+      renderer.shadowMap.type =
+        appliedQuality === "low" ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
       renderer.setPixelRatio(targetPixelRatio(appliedQuality));
       renderer.setSize(window.innerWidth, window.innerHeight);
       renderer.domElement.style.display = "block";
@@ -72,7 +73,7 @@ export const GameCanvas3D: React.FC = () => {
         45,
         window.innerWidth / Math.max(1, window.innerHeight),
         0.35,
-        480,
+        640,
       );
       const loader = new GLTFLoader();
 
@@ -120,6 +121,10 @@ export const GameCanvas3D: React.FC = () => {
 
         if (st.graphicsQuality !== appliedQuality) {
           appliedQuality = st.graphicsQuality;
+          renderer.shadowMap.type =
+            appliedQuality === "low"
+              ? THREE.BasicShadowMap
+              : THREE.PCFSoftShadowMap;
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
 

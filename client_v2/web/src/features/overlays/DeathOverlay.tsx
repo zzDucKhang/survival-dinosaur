@@ -1,25 +1,26 @@
-import React, { useEffect } from "react";
+import React from "react";
+import { ipcSocket } from "../../services/ipcSocket";
 import { useGameStore } from "../../store/useGameStore";
 
 export const DeathOverlay: React.FC = () => {
   const deathInfo = useGameStore((s) => s.deathInfo);
   const dismissDeathOverlay = useGameStore((s) => s.dismissDeathOverlay);
 
-  useEffect(() => {
-    if (!deathInfo) return;
-    const timer = window.setTimeout(() => dismissDeathOverlay(), 5500);
-    return () => window.clearTimeout(timer);
-  }, [deathInfo, dismissDeathOverlay]);
-
   if (!deathInfo) return null;
+
+  const handleContinue = () => {
+    ipcSocket.sendRespawn();
+    dismissDeathOverlay();
+  };
 
   return (
     <div
+      onMouseDown={(e) => e.stopPropagation()}
       style={{
         position: "fixed",
         inset: 0,
         background:
-          "radial-gradient(circle, rgba(127,29,29,0.45) 0%, rgba(2,6,23,0.82) 100%)",
+          "radial-gradient(circle, rgba(127,29,29,0.45) 0%, rgba(2,6,23,0.84) 100%)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -56,11 +57,11 @@ export const DeathOverlay: React.FC = () => {
           Nguyên nhân: <b style={{ color: "#fde047" }}>{deathInfo.killedBy}</b>
         </p>
         <p style={{ margin: "0 0 18px 0", color: "#94a3b8", fontSize: "12px" }}>
-          Bạn đã được hồi sinh ở vị trí mới dưới dạng con non (45% trưởng
+          Bấm nút bên dưới để hồi sinh ở vị trí mới dưới dạng con non (45% trưởng
           thành).
         </p>
         <button
-          onClick={dismissDeathOverlay}
+          onClick={handleContinue}
           style={{
             padding: "10px 24px",
             borderRadius: "8px",

@@ -17,7 +17,7 @@ export class TerrainChunkSystem {
     this.texture.wrapT = THREE.RepeatWrapping;
     this.texture.repeat.set(88, 88);
     this.texture.colorSpace = THREE.SRGBColorSpace;
-    this.texture.anisotropy = 2;
+    this.texture.anisotropy = 4;
 
     this.material = new THREE.MeshLambertMaterial({
       color: 0xffffff,

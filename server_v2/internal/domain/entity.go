@@ -61,6 +61,7 @@ type Entity struct {
 
 	RespawnSeq   int
 	LastKilledBy string
+	IsDead       bool
 
 	Timers Timers
 	AI     AIControl

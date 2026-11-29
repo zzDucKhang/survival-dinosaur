@@ -183,7 +183,7 @@ export class DinoEntityManager {
       const isPackmate = Boolean(!p.isAi && myPackId && p.packId === myPackId);
       const cullDist = isPackmate ? 220 : baseCull;
 
-      if (distSq > cullDist * cullDist) {
+      if (distSq > cullDist * cullDist || p.isDead) {
         entry.rig.root.visible = false;
         entry.wasCulled = true;
         continue;

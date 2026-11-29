@@ -1,7 +1,7 @@
 import * as THREE from "three";
 import type { GraphicsQuality, WeatherType } from "../../types";
 
-const MAX_RAIN_DROPS = 420;
+const MAX_RAIN_DROPS = 840;
 const RAIN_AREA = 64;
 const RAIN_HEIGHT = 30;
 
@@ -74,15 +74,15 @@ export class WeatherFxManager {
     const activeDrops =
       quality === "low"
         ? isStorm
-          ? 180
-          : 120
+          ? 420
+          : 290
         : quality === "medium"
           ? isStorm
-            ? 300
-            : 200
+            ? 600
+            : 420
           : isStorm
-            ? 420
-            : 290;
+            ? 840
+            : 580;
 
     const windX = isStorm ? 5.2 : 1.6;
     const streakLen = isStorm ? 1.45 : 1.0;

@@ -13,7 +13,7 @@ func (e *GameEngine) ProcessRoar(playerID string, callType int) {
 	defer e.store.Unlock()
 
 	p, ok := e.store.Entities[playerID]
-	if !ok || p.IsResting {
+	if !ok || p.IsDead || p.IsResting {
 		return
 	}
 	now := time.Now()
@@ -66,7 +66,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 	defer e.store.Unlock()
 
 	p, exists := e.store.Entities[playerID]
-	if !exists || p.IsResting {
+	if !exists || p.IsDead || p.IsResting {
 		return
 	}
 	now := time.Now()

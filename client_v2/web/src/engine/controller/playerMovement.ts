@@ -107,6 +107,14 @@ export class PlayerMovementController {
 
     const spec = getDinoSpec(st.selectedModel);
     const me = st.myId ? playersMutable[st.myId] : undefined;
+    const isDead = Boolean(me?.isDead);
+    if (isDead) {
+      input.clearMovement();
+      rig.root.visible = false;
+      return;
+    }
+    rig.root.visible = true;
+
     const isResting = Boolean(me?.isResting);
     const restUnlockLeft = me?.restUnlockLeft ?? 0;
     const isCrouching = Boolean(me?.isCrouching);
@@ -182,7 +190,7 @@ export class PlayerMovementController {
 
     if (!isResting && !blocked) {
       const boneMult = hasBoneBreak ? 0.45 : 1.0;
-      const turnSpd = spec.client.turnSpeed * (hasBoneBreak ? 0.7 : 1.0);
+      const turnSpd = spec.client.turnSpeed * 1.25 * (hasBoneBreak ? 0.7 : 1.0);
       const turnDir = movingBack ? -1 : 1;
       if (turnLeft) this.rot += turnSpd * dt * turnDir;
       if (turnRight) this.rot -= turnSpd * dt * turnDir;

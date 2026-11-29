@@ -13,7 +13,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	defer e.store.Unlock()
 
 	attacker, exists := e.store.Entities[attackerID]
-	if !exists || attacker.IsResting {
+	if !exists || attacker.IsDead || attacker.IsResting {
 		return
 	}
 	now := time.Now()
@@ -47,7 +47,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	forwardZ := math.Cos(attacker.Rotation)
 
 	for id, target := range e.store.Entities {
-		if id == attackerID || IsSamePack(attacker, target) {
+		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
 			continue
 		}
 		dx := target.X - attacker.X
@@ -112,7 +112,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	defer e.store.Unlock()
 
 	attacker, exists := e.store.Entities[attackerID]
-	if !exists || attacker.IsResting {
+	if !exists || attacker.IsDead || attacker.IsResting {
 		return
 	}
 
@@ -150,7 +150,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	rangeSq := attackRange * attackRange
 
 	for id, target := range e.store.Entities {
-		if id == attackerID || IsSamePack(attacker, target) {
+		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
 			continue
 		}
 		dx := target.X - attacker.X

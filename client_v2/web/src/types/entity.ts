@@ -81,6 +81,7 @@ export interface PlayerData {
   packInviteName?: string;
   respawnSeq?: number;
   lastKilledBy?: string;
+  isDead?: boolean;
   isAi?: boolean;
   aiState?: string;
 }

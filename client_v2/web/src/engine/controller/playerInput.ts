@@ -63,7 +63,8 @@ export class PlayerInputController {
     const tag = (target as HTMLElement | null)?.tagName;
     if (tag === "INPUT" || tag === "TEXTAREA") return true;
     const st = useGameStore.getState();
-    return !st.isJoined || localEngineMutable.inputBlockedByUi;
+    const me = st.myId ? playersMutable[st.myId] : undefined;
+    return !st.isJoined || localEngineMutable.inputBlockedByUi || Boolean(me?.isDead);
   }
 
   private readonly onKeyDown = (e: KeyboardEvent): void => {

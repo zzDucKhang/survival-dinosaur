@@ -71,14 +71,15 @@ export class OrbitCameraController {
       );
     }
 
-    // Tự căn camera về sau lưng khi chạy thẳng và không giữ chuột phải
-    const movingFwd =
-      input.forward && !input.backward && !input.left && !input.right;
-    if (movingFwd && !input.rightMouseHeld) {
+    // Tự căn camera về sau lưng nhanh hơn khi chạy thẳng hoặc rẽ A/D (nếu không giữ chuột phải)
+    const movingFwd = input.forward && !input.backward;
+    const isTurning = input.left !== input.right;
+    if ((movingFwd || isTurning) && !input.rightMouseHeld) {
       let diff = (playerRot - this.yaw) % (Math.PI * 2);
       if (diff > Math.PI) diff -= Math.PI * 2;
       if (diff < -Math.PI) diff += Math.PI * 2;
-      this.yaw += diff * Math.min(1, dt * 1.8);
+      const followRate = movingFwd ? 4.2 : 2.6;
+      this.yaw += diff * Math.min(1, dt * followRate);
     }
 
     // FOV mở rộng nhẹ khi chạy nhanh

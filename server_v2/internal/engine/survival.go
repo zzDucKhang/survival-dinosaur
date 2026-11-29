@@ -20,7 +20,7 @@ func (e *GameEngine) ToggleRest(playerID string) {
 	defer e.store.Unlock()
 
 	p, ok := e.store.Entities[playerID]
-	if !ok {
+	if !ok || p.IsDead {
 		return
 	}
 	now := time.Now()
@@ -47,7 +47,7 @@ func (e *GameEngine) SetCrouch(playerID string, crouching bool) {
 	defer e.store.Unlock()
 
 	p, ok := e.store.Entities[playerID]
-	if !ok || p.IsResting {
+	if !ok || p.IsDead || p.IsResting {
 		return
 	}
 	p.IsCrouching = crouching
@@ -126,6 +126,9 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 }
 
 func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now time.Time, isRaining bool) {
+	if p.IsDead {
+		return
+	}
 	// Cooldown chiêu đặc trưng [V]
 	if !p.Timers.LastSpecial.IsZero() {
 		cd := e.reg.GetSpecies(p.Model).Special.Cooldown
@@ -176,7 +179,7 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		thirstWeatherMult = 0.45
 	}
 	// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
-	const baseDrainPerSec = 1.0 / 60.0
+	const baseDrainPerSec = 0.01 / 60.0
 	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult)
 	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
 

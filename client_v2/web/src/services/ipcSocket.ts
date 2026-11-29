@@ -216,6 +216,10 @@ class DirectGameSocket {
     this.sendGo("LEAVE", {});
   }
 
+  public sendRespawn(): void {
+    this.sendGo("RESPAWN", {});
+  }
+
   public sendMove(
     x: number,
     y: number,

@@ -157,8 +157,6 @@ function matchClip(
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
   private readonly cache = new Map<string, Promise<GLTF>>();
-  private readonly lambertCache = new WeakMap<THREE.Material, THREE.MeshLambertMaterial>();
-  private readonly createdLamberts: THREE.MeshLambertMaterial[] = [];
 
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
@@ -197,37 +195,18 @@ export class DinoAssetCache {
     return promise;
   }
 
-  public getLambertMaterial(srcMat: THREE.Material): THREE.MeshLambertMaterial {
-    let cached = this.lambertCache.get(srcMat);
-    if (!cached) {
-      const std = srcMat as THREE.MeshStandardMaterial;
-      cached = new THREE.MeshLambertMaterial({
-        color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-        map: std.map ?? null,
-        side: std.side ?? THREE.DoubleSide,
-        vertexColors: Boolean(std.vertexColors),
-      });
-      this.lambertCache.set(srcMat, cached);
-      this.createdLamberts.push(cached);
-    }
-    return cached;
-  }
-
   public dispose(): void {
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
     this.hpBgGeom.dispose();
     this.hpBgMat.dispose();
     this.hpFillGeom.dispose();
-    for (const m of this.createdLamberts) m.dispose();
-    this.createdLamberts.length = 0;
   }
 }
 
 export class DinoRig {
   public readonly speciesId: string;
   public readonly root = new THREE.Group();
-  private readonly cache: DinoAssetCache;
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -263,7 +242,6 @@ export class DinoRig {
     cache: DinoAssetCache,
     initialQuality: GraphicsQuality = "low",
   ) {
-    this.cache = cache;
     this.quality = initialQuality;
     const spec = getDinoSpec(speciesId);
     this.speciesId = spec.id.toLowerCase();
@@ -347,18 +325,11 @@ export class DinoRig {
   }
 
   private applyQualityToMeshes(): void {
-    const useLambert = this.quality === "low";
-    const useShadows = this.quality === "high";
+    const receiveShadows = this.quality !== "low";
     for (const entry of this.boundMeshes) {
-      entry.mesh.castShadow = useShadows;
-      entry.mesh.receiveShadow = useShadows;
-      if (useLambert) {
-        entry.mesh.material = Array.isArray(entry.origMat)
-          ? entry.origMat.map((m) => this.cache.getLambertMaterial(m))
-          : this.cache.getLambertMaterial(entry.origMat);
-      } else {
-        entry.mesh.material = entry.origMat;
-      }
+      entry.mesh.castShadow = true;
+      entry.mesh.receiveShadow = receiveShadows;
+      entry.mesh.material = entry.origMat;
     }
   }
 
