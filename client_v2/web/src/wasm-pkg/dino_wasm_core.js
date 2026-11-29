@@ -41,6 +41,16 @@ export class WorldEngine {
         return ret;
     }
     /**
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} layer_id
+     * @returns {number}
+     */
+    chunk_layer_count(cx, cz, layer_id) {
+        const ret = wasm.worldengine_chunk_layer_count(this.__wbg_ptr, cx, cz, layer_id);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} player_x
      * @param {number} player_z
      * @param {number} tree_max
@@ -75,6 +85,22 @@ export class WorldEngine {
         const ptr0 = passArrayF32ToWasm0(frustum_planes, wasm.__wbindgen_malloc);
         const len0 = WASM_VECTOR_LEN;
         wasm.worldengine_cull_props_frustum(this.__wbg_ptr, val2, val3, ptr0, len0, val4, val5, val6, val7, val8, val9);
+    }
+    /**
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} layer_id
+     * @param {Float32Array} out_bounds
+     * @returns {boolean}
+     */
+    get_chunk_layer_bounds(cx, cz, layer_id, out_bounds) {
+        const val2 = +cx;
+        const val3 = +cz;
+        const val4 = +layer_id;
+        var ptr0 = passArrayF32ToWasm0(out_bounds, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        const ret = wasm.worldengine_get_chunk_layer_bounds(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_bounds);
+        return ret !== 0;
     }
     /**
      * @param {number} x
@@ -137,6 +163,13 @@ export class WorldEngine {
         this.__wbg_ptr = ret[0];
         WorldEngineFinalization.register(this, this.__wbg_ptr, this);
         return this;
+    }
+    /**
+     * @returns {number}
+     */
+    prop_chunk_grid() {
+        const ret = wasm.worldengine_prop_chunk_grid(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * @param {number} x
@@ -264,6 +297,17 @@ export class WorldEngine {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_chunk_layer_matrices(cx, cz, layer_id, dst) {
+        const ret = wasm.worldengine_write_chunk_layer_matrices(this.__wbg_ptr, cx, cz, layer_id, dst);
+        return ret >>> 0;
     }
     /**
      * @param {number} layer_id

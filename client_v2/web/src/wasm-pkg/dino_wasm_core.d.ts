@@ -8,11 +8,13 @@ export class WorldEngine {
     build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
     calc_growth_visual_scale(growth: number): number;
+    chunk_layer_count(cx: number, cz: number, layer_id: number): number;
     cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
     /**
      * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
      */
     cull_props_frustum(cam_x: number, cam_z: number, frustum_planes: Float32Array | number[], tree_near: number, tree_far: number, rock_near: number, rock_far: number, detail_max: number, density_limit: number): void;
+    get_chunk_layer_bounds(cx: number, cz: number, layer_id: number, out_bounds: Float32Array): boolean;
     get_entity_ground_height(x: number, z: number): number;
     get_mesh_terrain_height(x: number, z: number): number;
     get_terrain_height(x: number, z: number): number;
@@ -20,6 +22,7 @@ export class WorldEngine {
     is_near_water(x: number, z: number): boolean;
     layer_capacity(layer_id: number): number;
     constructor();
+    prop_chunk_grid(): number;
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
     take_opt_indices(): Uint32Array;
@@ -31,6 +34,7 @@ export class WorldEngine {
     take_terrain_normals(): Float32Array;
     take_terrain_positions(): Float32Array;
     take_terrain_uvs(): Float32Array;
+    write_chunk_layer_matrices(cx: number, cz: number, layer_id: number, dst: Float32Array): number;
     write_layer_far_matrices(layer_id: number, dst: Float32Array): number;
     write_layer_matrices(layer_id: number, dst: Float32Array): number;
     write_layer_near_matrices(layer_id: number, dst: Float32Array): number;
@@ -45,8 +49,10 @@ export interface InitOutput {
     readonly worldengine_build_terrain: (a: number) => void;
     readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
+    readonly worldengine_chunk_layer_count: (a: number, b: number, c: number, d: number) => number;
     readonly worldengine_cull_props: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
     readonly worldengine_cull_props_frustum: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+    readonly worldengine_get_chunk_layer_bounds: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => number;
     readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
@@ -54,6 +60,7 @@ export interface InitOutput {
     readonly worldengine_is_near_water: (a: number, b: number, c: number) => number;
     readonly worldengine_layer_capacity: (a: number, b: number) => number;
     readonly worldengine_new: () => [number, number, number];
+    readonly worldengine_prop_chunk_grid: (a: number) => number;
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
@@ -65,6 +72,7 @@ export interface InitOutput {
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
+    readonly worldengine_write_chunk_layer_matrices: (a: number, b: number, c: number, d: number, e: any) => number;
     readonly worldengine_write_layer_far_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_layer_near_matrices: (a: number, b: number, c: any) => number;
