@@ -26,6 +26,87 @@ pub struct TerrainMeshBuffers {
     pub indices: Vec<u32>,
 }
 
+/// Bộ đệm độ cao địa hình trong RAM (129×129 ≈ 66 KB), tra cứu O(1) không lặp lại sin/cos/hypot.
+pub struct TerrainHeightfield {
+    pub segs: usize,
+    pub size: f64,
+    pub half: f64,
+    pub cell: f64,
+    pub inv_cell: f64,
+    pub heights: Vec<f32>,
+}
+
+impl TerrainHeightfield {
+    pub fn build(cfg: &WorldConfig) -> Self {
+        let segs = cfg.terrain_segments.max(1);
+        let size = cfg.terrain_size;
+        let half = size * 0.5;
+        let cell = size / (segs as f64);
+        let inv_cell = 1.0 / cell;
+        let verts = segs + 1;
+        let mut heights = Vec::with_capacity(verts * verts);
+
+        for iz in 0..=segs {
+            let z = (iz as f64) * cell - half;
+            for ix in 0..=segs {
+                let x = (ix as f64) * cell - half;
+                heights.push(get_terrain_height(x, z, cfg) as f32);
+            }
+        }
+
+        Self {
+            segs,
+            size,
+            half,
+            cell,
+            inv_cell,
+            heights,
+        }
+    }
+
+    #[inline]
+    pub fn vertex_height(&self, ix: usize, iz: usize) -> f64 {
+        let row = self.segs + 1;
+        let cx = ix.min(self.segs);
+        let cz = iz.min(self.segs);
+        self.heights[cz * row + cx] as f64
+    }
+
+    /// Nội suy tam giác khớp 100% đường chéo `u + v <= 1.0` của lưới địa hình ở độ phức tạp O(1).
+    pub fn sample_mesh_height(&self, x: f64, z: f64) -> f64 {
+        let max_g = (self.segs as f64) - 0.0001;
+        let gx = ((x + self.half) * self.inv_cell).clamp(0.0, max_g);
+        let gz = ((z + self.half) * self.inv_cell).clamp(0.0, max_g);
+        let ix = gx.floor() as usize;
+        let iz = gz.floor() as usize;
+        let ix1 = (ix + 1).min(self.segs);
+        let iz1 = (iz + 1).min(self.segs);
+        let u = gx - (ix as f64);
+        let v = gz - (iz as f64);
+        let row = self.segs + 1;
+
+        let h_d = self.heights[iz * row + ix1] as f64;
+        let h_b = self.heights[iz1 * row + ix] as f64;
+        if u + v <= 1.0 {
+            let h_a = self.heights[iz * row + ix] as f64;
+            h_a + u * (h_d - h_a) + v * (h_b - h_a)
+        } else {
+            let h_c = self.heights[iz1 * row + ix1] as f64;
+            h_c + (1.0 - u) * (h_b - h_c) + (1.0 - v) * (h_d - h_c)
+        }
+    }
+
+    #[inline]
+    pub fn sample_entity_ground(&self, x: f64, z: f64, cfg: &WorldConfig) -> f64 {
+        let ground_y = self.sample_mesh_height(x, z);
+        if is_inside_lake(x, z, cfg) {
+            ground_y.max(cfg.water_level - 0.85)
+        } else {
+            ground_y
+        }
+    }
+}
+
 pub fn get_terrain_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
     let dist_origin = x.hypot(z);
     let mut hills = (x * 0.011).sin() * (z * 0.011).cos() * 11.0
@@ -77,6 +158,7 @@ pub fn get_terrain_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
     h
 }
 
+#[allow(dead_code)]
 pub fn get_mesh_terrain_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
     let segs = cfg.terrain_segments.max(1) as f64;
     let half = cfg.terrain_size * 0.5;
@@ -121,6 +203,7 @@ pub fn is_near_water(x: f64, z: f64, cfg: &WorldConfig) -> bool {
     (x - cfg.highland_lake_x).powi(2) + (z - cfg.highland_lake_z).powi(2) <= r2 * r2
 }
 
+#[allow(dead_code)]
 pub fn get_entity_ground_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
     let ground_y = get_mesh_terrain_height(x, z, cfg);
     if is_inside_lake(x, z, cfg) {
@@ -130,19 +213,20 @@ pub fn get_entity_ground_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
     }
 }
 
-pub fn build_terrain_mesh(wcfg: &WorldConfig) -> TerrainMeshBuffers {
-    build_terrain_chunk(wcfg, 0, 0, 1)
+pub fn build_terrain_mesh(wcfg: &WorldConfig, hf: &TerrainHeightfield) -> TerrainMeshBuffers {
+    build_terrain_chunk(wcfg, hf, 0, 0, 1)
 }
 
-/// Dựng 1 mảnh địa hình trong lưới `grid_size x grid_size` để hỗ trợ Frustum Culling theo tầm nhìn camera.
+/// Dựng 1 mảnh địa hình trong lưới `grid_size x grid_size` bằng dữ liệu Heightfield Cache trong RAM.
 pub fn build_terrain_chunk(
     wcfg: &WorldConfig,
+    hf: &TerrainHeightfield,
     cx: usize,
     cz: usize,
     grid_size: usize,
 ) -> TerrainMeshBuffers {
     let grid = grid_size.max(1);
-    let total_segs = wcfg.terrain_segments.max(grid);
+    let total_segs = hf.segs.max(grid);
     let ix_start = (cx.min(grid - 1) * total_segs) / grid;
     let ix_end = ((cx.min(grid - 1) + 1) * total_segs) / grid;
     let iz_start = (cz.min(grid - 1) * total_segs) / grid;
@@ -154,8 +238,8 @@ pub fn build_terrain_chunk(
     let verts_z = segs_z + 1;
     let total_verts = verts_x * verts_z;
 
-    let size = wcfg.terrain_size;
-    let half = size * 0.5;
+    let size = hf.size;
+    let half = hf.half;
     let step = size / (total_segs as f64);
     let eps = step * 0.5;
 
@@ -170,7 +254,7 @@ pub fn build_terrain_chunk(
         for ix in ix_start..=ix_end {
             let x = (ix as f64) * step - half;
             let u = (ix as f32) / (total_segs as f32);
-            let y = get_terrain_height(x, z, wcfg);
+            let y = hf.vertex_height(ix, iz);
 
             positions.push(x as f32);
             positions.push(y as f32);
@@ -179,10 +263,10 @@ pub fn build_terrain_chunk(
             uvs.push(u);
             uvs.push(v);
 
-            let h_l = get_terrain_height(x - eps, z, wcfg);
-            let h_r = get_terrain_height(x + eps, z, wcfg);
-            let h_d = get_terrain_height(x, z - eps, wcfg);
-            let h_u = get_terrain_height(x, z + eps, wcfg);
+            let h_l = hf.sample_mesh_height(x - eps, z);
+            let h_r = hf.sample_mesh_height(x + eps, z);
+            let h_d = hf.sample_mesh_height(x, z - eps);
+            let h_u = hf.sample_mesh_height(x, z + eps);
             let nx = (h_l - h_r) as f32;
             let ny = (2.0 * eps) as f32;
             let nz = (h_d - h_u) as f32;

@@ -2,13 +2,12 @@ mod foliage;
 mod mesh_opt;
 mod terrain;
 
-use foliage::{CullTier, WorldProps, LAYER_COUNT};
+use foliage::{CullTier, WorldProps, LAYER_COUNT, PROP_CHUNK_GRID};
 use js_sys::Float32Array;
 use mesh_opt::{simplify_mesh_buffers, SimplifiedMeshBuffers};
 use terrain::{
-    build_minimap_rgba, build_terrain_chunk, build_terrain_mesh, get_entity_ground_height,
-    get_mesh_terrain_height, get_terrain_height, is_inside_lake, is_near_water, TerrainMeshBuffers,
-    WorldConfig,
+    build_minimap_rgba, build_terrain_chunk, build_terrain_mesh, get_terrain_height,
+    is_inside_lake, is_near_water, TerrainHeightfield, TerrainMeshBuffers, WorldConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -17,6 +16,7 @@ const EMBED_WORLD: &str = include_str!("../../shared/world_config.json");
 #[wasm_bindgen]
 pub struct WorldEngine {
     cfg: WorldConfig,
+    heightfield: TerrainHeightfield,
     props: WorldProps,
     terrain_mesh: Option<TerrainMeshBuffers>,
     opt_mesh: Option<SimplifiedMeshBuffers>,
@@ -30,7 +30,8 @@ impl WorldEngine {
     pub fn new() -> Result<WorldEngine, JsValue> {
         let cfg: WorldConfig = serde_json::from_str(EMBED_WORLD)
             .map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;
-        let props = WorldProps::build(&cfg);
+        let heightfield = TerrainHeightfield::build(&cfg);
+        let props = WorldProps::build(&cfg, &heightfield);
         let near_matrices =
             std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
         let far_matrices =
@@ -38,6 +39,7 @@ impl WorldEngine {
 
         Ok(Self {
             cfg,
+            heightfield,
             props,
             terrain_mesh: None,
             opt_mesh: None,
@@ -47,11 +49,12 @@ impl WorldEngine {
     }
 
     pub fn build_terrain(&mut self) {
-        self.terrain_mesh = Some(build_terrain_mesh(&self.cfg));
+        self.terrain_mesh = Some(build_terrain_mesh(&self.cfg, &self.heightfield));
     }
 
     pub fn build_terrain_chunk(&mut self, cx: usize, cz: usize, grid_size: usize) {
-        self.terrain_mesh = Some(build_terrain_chunk(&self.cfg, cx, cz, grid_size));
+        self.terrain_mesh =
+            Some(build_terrain_chunk(&self.cfg, &self.heightfield, cx, cz, grid_size));
     }
 
     pub fn take_terrain_positions(&mut self) -> Vec<f32> {
@@ -97,11 +100,11 @@ impl WorldEngine {
     }
 
     pub fn get_mesh_terrain_height(&self, x: f64, z: f64) -> f64 {
-        get_mesh_terrain_height(x, z, &self.cfg)
+        self.heightfield.sample_mesh_height(x, z)
     }
 
     pub fn get_entity_ground_height(&self, x: f64, z: f64) -> f64 {
-        get_entity_ground_height(x, z, &self.cfg)
+        self.heightfield.sample_entity_ground(x, z, &self.cfg)
     }
 
     pub fn is_inside_lake(&self, x: f64, z: f64) -> bool {
@@ -114,7 +117,7 @@ impl WorldEngine {
 
     pub fn resolve_player_pos(&self, x: f64, z: f64, radius: f64, out_xyz: &mut [f64]) {
         let (rx, rz) = self.props.resolve_collision(x, z, radius, self.cfg.island_limit);
-        let ry = get_entity_ground_height(rx, rz, &self.cfg);
+        let ry = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
         if out_xyz.len() >= 3 {
             out_xyz[0] = rx;
             out_xyz[1] = ry;
@@ -330,5 +333,52 @@ impl WorldEngine {
             .unwrap_or_default();
         self.opt_mesh = None;
         out
+    }
+
+    pub fn prop_chunk_grid(&self) -> u32 {
+        PROP_CHUNK_GRID as u32
+    }
+
+    pub fn chunk_layer_count(&self, cx: usize, cz: usize, layer_id: usize) -> u32 {
+        self.props
+            .chunk_layer_slice(cx, cz, layer_id)
+            .map_or(0, |s| (s.len() / 16) as u32)
+    }
+
+    pub fn write_chunk_layer_matrices(
+        &self,
+        cx: usize,
+        cz: usize,
+        layer_id: usize,
+        dst: &Float32Array,
+    ) -> u32 {
+        let Some(buf) = self.props.chunk_layer_slice(cx, cz, layer_id) else {
+            return 0;
+        };
+        let count = buf.len() / 16;
+        if count > 0 {
+            unsafe {
+                let view = Float32Array::view(buf);
+                dst.set(&view, 0);
+            }
+        }
+        count as u32
+    }
+
+    pub fn get_chunk_layer_bounds(
+        &self,
+        cx: usize,
+        cz: usize,
+        layer_id: usize,
+        out_bounds: &mut [f32],
+    ) -> bool {
+        if out_bounds.len() < 6 {
+            return false;
+        }
+        let Some(bounds) = self.props.chunk_layer_bounds(cx, cz, layer_id) else {
+            return false;
+        };
+        out_bounds[..6].copy_from_slice(&bounds);
+        true
     }
 }

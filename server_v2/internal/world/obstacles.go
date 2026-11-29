@@ -2,6 +2,8 @@ package world
 
 import "math"
 
+const collisionGridDim = 30
+
 type RockObstacle struct {
 	X      float64
 	Z      float64
@@ -12,11 +14,11 @@ func (w *World) footprintRelief(x, z, r float64) float64 {
 	if r < 0.6 {
 		r = 0.6
 	}
-	hc := w.GetTerrainHeight(x, z)
-	hl := w.GetTerrainHeight(x-r, z)
-	hr := w.GetTerrainHeight(x+r, z)
-	hd := w.GetTerrainHeight(x, z-r)
-	hu := w.GetTerrainHeight(x, z+r)
+	hc := w.GetMeshTerrainHeight(x, z)
+	hl := w.GetMeshTerrainHeight(x-r, z)
+	hr := w.GetMeshTerrainHeight(x+r, z)
+	hd := w.GetMeshTerrainHeight(x, z-r)
+	hu := w.GetMeshTerrainHeight(x, z+r)
 	minH := math.Min(hc, math.Min(math.Min(hl, hr), math.Min(hd, hu)))
 	maxH := math.Max(hc, math.Max(math.Max(hl, hr), math.Max(hd, hu)))
 	return maxH - minH
@@ -40,7 +42,7 @@ func (w *World) buildRocks() []RockObstacle {
 		if math.Hypot(x-w.Cfg.HighlandLakeX, z-w.Cfg.HighlandLakeZ) < w.Cfg.HighlandLakeRadius+10.0 {
 			continue
 		}
-		if w.GetTerrainHeight(x, z) > 24.0 {
+		if w.GetMeshTerrainHeight(x, z) > 24.0 {
 			continue
 		}
 
@@ -94,7 +96,7 @@ func (w *World) buildRocks() []RockObstacle {
 			if w.IsNearWater(x, z) {
 				continue
 			}
-			y := w.GetTerrainHeight(x, z)
+			y := w.GetMeshTerrainHeight(x, z)
 			if y < sp.minY || y > sp.maxY {
 				continue
 			}
@@ -110,27 +112,100 @@ func (w *World) buildRocks() []RockObstacle {
 	return rocks
 }
 
-// ResolveObstacleCollision dùng bình phương khoảng cách để loại bỏ sqrt ở đa số tảng đá.
-func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, float64) {
-	for i := range w.Rocks {
-		rock := &w.Rocks[i]
-		dx := x - rock.X
-		dz := z - rock.Z
-		minDist := rock.Radius + entityRadius
-		distSq := dx*dx + dz*dz
-		if distSq < minDist*minDist {
-			if distSq < 0.000001 {
-				x += minDist
-			} else {
-				dist := math.Sqrt(distSq)
-				push := minDist - dist
-				x += (dx / dist) * push
-				z += (dz / dist) * push
+func clampCell(v float64, limit, invCell float64, maxIdx int) int {
+	c := int(math.Floor((v + limit) * invCell))
+	if c < 0 {
+		return 0
+	}
+	if c > maxIdx {
+		return maxIdx
+	}
+	return c
+}
+
+func (w *World) buildRockGrid() {
+	dim := collisionGridDim
+	limit := w.Cfg.IslandLimit
+	if limit <= 0 {
+		limit = 450.0
+	}
+	invCell := float64(dim) / (2.0 * limit)
+	maxIdx := dim - 1
+
+	cells := make([][]uint16, dim*dim)
+	maxR := 0.0
+	for idx, rock := range w.Rocks {
+		if rock.Radius > maxR {
+			maxR = rock.Radius
+		}
+		gx0 := clampCell(rock.X-rock.Radius, limit, invCell, maxIdx)
+		gx1 := clampCell(rock.X+rock.Radius, limit, invCell, maxIdx)
+		gz0 := clampCell(rock.Z-rock.Radius, limit, invCell, maxIdx)
+		gz1 := clampCell(rock.Z+rock.Radius, limit, invCell, maxIdx)
+		idx16 := uint16(idx)
+		for gz := gz0; gz <= gz1; gz++ {
+			rowOff := gz * dim
+			for gx := gx0; gx <= gx1; gx++ {
+				cells[rowOff+gx] = append(cells[rowOff+gx], idx16)
 			}
 		}
 	}
+
+	w.rockGrid = cells
+	w.rockGridDim = dim
+	w.rockGridLimit = limit
+	w.rockGridInvCell = invCell
+	w.maxRockRadius = maxR
+}
+
+// ResolveObstacleCollision dùng Uniform Spatial Hash Grid O(1) thay vì duyệt toàn bộ slice w.Rocks.
+func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, float64) {
+	if len(w.rockGrid) == 0 || w.rockGridDim == 0 {
+		limit := w.Cfg.IslandLimit
+		return clamp(x, -limit, limit), clamp(z, -limit, limit)
+	}
+
+	dim := w.rockGridDim
+	maxIdx := dim - 1
+	searchR := entityRadius + w.maxRockRadius
+	gx0 := clampCell(x-searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gx1 := clampCell(x+searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gz0 := clampCell(z-searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+	gz1 := clampCell(z+searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
+
+	var visited [16]uint64
+	for gz := gz0; gz <= gz1; gz++ {
+		rowOff := gz * dim
+		for gx := gx0; gx <= gx1; gx++ {
+			for _, idx16 := range w.rockGrid[rowOff+gx] {
+				idx := int(idx16)
+				if idx < 1024 {
+					word := idx >> 6
+					mask := uint64(1) << (idx & 63)
+					if (visited[word] & mask) != 0 {
+						continue
+					}
+					visited[word] |= mask
+				}
+				rock := &w.Rocks[idx]
+				dx := x - rock.X
+				dz := z - rock.Z
+				minDist := rock.Radius + entityRadius
+				distSq := dx*dx + dz*dz
+				if distSq < minDist*minDist {
+					if distSq < 0.000001 {
+						x += minDist
+					} else {
+						dist := math.Sqrt(distSq)
+						push := minDist - dist
+						x += (dx / dist) * push
+						z += (dz / dist) * push
+					}
+				}
+			}
+		}
+	}
+
 	limit := w.Cfg.IslandLimit
-	x = clamp(x, -limit, limit)
-	z = clamp(z, -limit, limit)
-	return x, z
+	return clamp(x, -limit, limit), clamp(z, -limit, limit)
 }

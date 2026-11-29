@@ -9,6 +9,7 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly isWasm = false;
   public readonly hasMeshOpt = false;
   public readonly hasMinimap = false;
+  public readonly hasStaticChunks = false;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uvs = new Float32Array(0);
@@ -169,4 +170,8 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public take_opt_normals(): Float32Array { return new Float32Array(0); }
   public take_opt_uvs(): Float32Array { return new Float32Array(0); }
   public take_opt_indices(): Uint32Array { return new Uint32Array(0); }
+  public prop_chunk_grid(): number { return 0; }
+  public chunk_layer_count(): number { return 0; }
+  public write_chunk_layer_matrices(): number { return 0; }
+  public get_chunk_layer_bounds(): boolean { return false; }
 }

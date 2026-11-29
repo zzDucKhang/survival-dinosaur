@@ -4,6 +4,7 @@ export interface IWorldMathEngine {
   readonly isWasm: boolean;
   readonly hasMeshOpt: boolean;
   readonly hasMinimap: boolean;
+  readonly hasStaticChunks: boolean;
   build_terrain(): void;
   build_terrain_chunk(cx: number, cz: number, gridSize: number): void;
   take_terrain_positions(): Float32Array;
@@ -50,6 +51,20 @@ export interface IWorldMathEngine {
   take_opt_normals(): Float32Array;
   take_opt_uvs(): Float32Array;
   take_opt_indices(): Uint32Array;
+  prop_chunk_grid(): number;
+  chunk_layer_count(cx: number, cz: number, layerId: number): number;
+  write_chunk_layer_matrices(
+    cx: number,
+    cz: number,
+    layerId: number,
+    dst: Float32Array,
+  ): number;
+  get_chunk_layer_bounds(
+    cx: number,
+    cz: number,
+    layerId: number,
+    outBounds: Float32Array,
+  ): boolean;
 }
 
 type RawRustEngine = Omit<
@@ -57,12 +72,17 @@ type RawRustEngine = Omit<
   | "isWasm"
   | "hasMeshOpt"
   | "hasMinimap"
+  | "hasStaticChunks"
   | "build_minimap_rgba"
   | "simplify_env_mesh"
   | "take_opt_positions"
   | "take_opt_normals"
   | "take_opt_uvs"
   | "take_opt_indices"
+  | "prop_chunk_grid"
+  | "chunk_layer_count"
+  | "write_chunk_layer_matrices"
+  | "get_chunk_layer_bounds"
 > & {
   cull_props?: (
     px: number,
@@ -86,6 +106,20 @@ type RawRustEngine = Omit<
   take_opt_normals?: () => Float32Array;
   take_opt_uvs?: () => Float32Array;
   take_opt_indices?: () => Uint32Array;
+  prop_chunk_grid?: () => number;
+  chunk_layer_count?: (cx: number, cz: number, layerId: number) => number;
+  write_chunk_layer_matrices?: (
+    cx: number,
+    cz: number,
+    layerId: number,
+    dst: Float32Array,
+  ) => number;
+  get_chunk_layer_bounds?: (
+    cx: number,
+    cz: number,
+    layerId: number,
+    outBounds: Float32Array,
+  ) => boolean;
 };
 
 interface WasmModuleShape {
@@ -132,11 +166,13 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
   const hasChunks = typeof inner.build_terrain_chunk === "function";
   const hasMinimap = typeof inner.build_minimap_rgba === "function";
   const hasMeshOpt = typeof inner.simplify_env_mesh === "function";
+  const hasStaticChunks = typeof inner.prop_chunk_grid === "function";
 
   return {
     isWasm: true,
     hasMeshOpt,
     hasMinimap,
+    hasStaticChunks,
     build_terrain: () => inner.build_terrain(),
     build_terrain_chunk: (cx, cz, grid) =>
       hasChunks ? inner.build_terrain_chunk(cx, cz, grid) : inner.build_terrain(),
@@ -180,5 +216,19 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
       inner.take_opt_normals?.() ?? new Float32Array(0),
     take_opt_uvs: () => inner.take_opt_uvs?.() ?? new Float32Array(0),
     take_opt_indices: () => inner.take_opt_indices?.() ?? new Uint32Array(0),
+    prop_chunk_grid: () =>
+      hasStaticChunks && inner.prop_chunk_grid ? inner.prop_chunk_grid() : 0,
+    chunk_layer_count: (cx, cz, layerId) =>
+      hasStaticChunks && inner.chunk_layer_count
+        ? inner.chunk_layer_count(cx, cz, layerId)
+        : 0,
+    write_chunk_layer_matrices: (cx, cz, layerId, dst) =>
+      hasStaticChunks && inner.write_chunk_layer_matrices
+        ? inner.write_chunk_layer_matrices(cx, cz, layerId, dst)
+        : 0,
+    get_chunk_layer_bounds: (cx, cz, layerId, outBounds) =>
+      hasStaticChunks && inner.get_chunk_layer_bounds
+        ? inner.get_chunk_layer_bounds(cx, cz, layerId, outBounds)
+        : false,
   };
 }

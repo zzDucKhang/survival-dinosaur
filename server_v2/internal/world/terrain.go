@@ -9,11 +9,24 @@ import (
 type World struct {
 	Cfg   domain.WorldConfig
 	Rocks []RockObstacle
+
+	heightGrid  []float64
+	gridSegs    int
+	gridHalf    float64
+	gridInvCell float64
+
+	rockGrid        [][]uint16
+	rockGridDim     int
+	rockGridLimit   float64
+	rockGridInvCell float64
+	maxRockRadius   float64
 }
 
 func NewWorld(cfg domain.WorldConfig) *World {
 	w := &World{Cfg: cfg}
+	w.buildHeightGrid()
 	w.Rocks = w.buildRocks()
+	w.buildRockGrid()
 	return w
 }
 
@@ -25,6 +38,65 @@ func clamp(v, minV, maxV float64) float64 {
 		return maxV
 	}
 	return v
+}
+
+func (w *World) buildHeightGrid() {
+	segs := w.Cfg.TerrainSegments
+	if segs < 1 {
+		segs = 128
+	}
+	size := w.Cfg.TerrainSize
+	if size <= 0 {
+		size = 1200.0
+	}
+	half := size * 0.5
+	cell := size / float64(segs)
+
+	w.gridSegs = segs
+	w.gridHalf = half
+	w.gridInvCell = 1.0 / cell
+
+	row := segs + 1
+	w.heightGrid = make([]float64, row*row)
+	for iz := 0; iz <= segs; iz++ {
+		z := float64(iz)*cell - half
+		for ix := 0; ix <= segs; ix++ {
+			x := float64(ix)*cell - half
+			w.heightGrid[iz*row+ix] = w.GetTerrainHeight(x, z)
+		}
+	}
+}
+
+// GetMeshTerrainHeight tra cứu độ cao O(1) từ heightGrid trong RAM, khớp 100% đường chéo u+v<=1 của Rust WASM.
+func (w *World) GetMeshTerrainHeight(x, z float64) float64 {
+	if len(w.heightGrid) == 0 {
+		return w.GetTerrainHeight(x, z)
+	}
+	maxG := float64(w.gridSegs) - 0.0001
+	gx := clamp((x+w.gridHalf)*w.gridInvCell, 0.0, maxG)
+	gz := clamp((z+w.gridHalf)*w.gridInvCell, 0.0, maxG)
+	ix := int(math.Floor(gx))
+	iz := int(math.Floor(gz))
+	ix1 := ix + 1
+	if ix1 > w.gridSegs {
+		ix1 = w.gridSegs
+	}
+	iz1 := iz + 1
+	if iz1 > w.gridSegs {
+		iz1 = w.gridSegs
+	}
+	u := gx - float64(ix)
+	v := gz - float64(iz)
+	row := w.gridSegs + 1
+
+	hD := w.heightGrid[iz*row+ix1]
+	hB := w.heightGrid[iz1*row+ix]
+	if u+v <= 1.0 {
+		hA := w.heightGrid[iz*row+ix]
+		return hA + u*(hD-hA) + v*(hB-hA)
+	}
+	hC := w.heightGrid[iz1*row+ix1]
+	return hC + (1.0-u)*(hB-hC) + (1.0-v)*(hD-hC)
 }
 
 // GetTerrainHeight khớp 100% với công thức mặt đất ở Client Native (Rust) & HUD Map.
@@ -101,9 +173,9 @@ func (w *World) IsNearWater(x, z float64) bool {
 	return dx2*dx2+dz2*dz2 <= r2*r2
 }
 
-// GetEntityGroundHeight trả về độ cao chân chạm đất (giữ mực lội nước khi đi vào lòng hồ).
+// GetEntityGroundHeight trả về độ cao chân chạm đất từ Heightfield Cache (khớp 100% với Client WASM).
 func (w *World) GetEntityGroundHeight(x, z float64) float64 {
-	h := w.GetTerrainHeight(x, z)
+	h := w.GetMeshTerrainHeight(x, z)
 	if w.IsInsideLake(x, z) {
 		return math.Max(w.Cfg.WaterLevel-0.85, h)
 	}
