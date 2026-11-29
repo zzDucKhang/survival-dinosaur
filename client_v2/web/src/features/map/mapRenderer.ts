@@ -3,6 +3,7 @@ import {
   isInsideLake,
   WORLD_CONFIG,
 } from "../../config/world";
+import { getLoadedWorldMathEngine } from "../../engine/wasmBridge";
 import {
   bloodTrailsMutable,
   foodsMutable,
@@ -96,71 +97,78 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
   const ctx = offscreen.getContext("2d");
   if (!ctx) return offscreen;
 
-  const step = 2;
-  const half = MAP_PX / 2;
-  const limit = WORLD_CONFIG.islandLimit;
-  const invScale = limit / half;
   const img = ctx.createImageData(MAP_PX, MAP_PX);
-  const data = img.data;
+  const wasmMath = getLoadedWorldMathEngine();
+  const wasmRgba = wasmMath?.build_minimap_rgba(MAP_PX) ?? null;
 
-  for (let py = 0; py < MAP_PX; py += step) {
-    const wz = Math.round(
-      Math.max(-limit, Math.min(limit, (py + 1 - half) * invScale)),
-    );
-    for (let px = 0; px < MAP_PX; px += step) {
-      const wx = Math.round(
-        Math.max(-limit, Math.min(limit, (px + 1 - half) * invScale)),
+  if (wasmRgba && wasmRgba.length === img.data.length) {
+    img.data.set(wasmRgba);
+  } else {
+    const step = 2;
+    const half = MAP_PX / 2;
+    const limit = WORLD_CONFIG.islandLimit;
+    const invScale = limit / half;
+    const data = img.data;
+
+    for (let py = 0; py < MAP_PX; py += step) {
+      const wz = Math.round(
+        Math.max(-limit, Math.min(limit, (py + 1 - half) * invScale)),
       );
-      const h = getTerrainHeight(wx, wz);
+      for (let px = 0; px < MAP_PX; px += step) {
+        const wx = Math.round(
+          Math.max(-limit, Math.min(limit, (px + 1 - half) * invScale)),
+        );
+        const h = getTerrainHeight(wx, wz);
 
-      let r = 61;
-      let g = 107;
-      let b = 60;
+        let r = 61;
+        let g = 107;
+        let b = 60;
 
-      if (isInsideLake(wx, wz) && h < -0.25) {
-        r = 14;
-        g = 140;
-        b = 215;
-      } else if (h < -0.5) {
-        r = 58;
-        g = 76;
-        b = 46;
-      } else if (h < 0.4) {
-        r = 128;
-        g = 114;
-        b = 82;
-      } else if (h < 7.5) {
-        r = 56;
-        g = 100;
-        b = 58;
-      } else if (h < 16.5) {
-        r = 44;
-        g = 82;
-        b = 50;
-      } else if (h < 28.0) {
-        r = 88;
-        g = 96;
-        b = 108;
-      } else {
-        r = 142;
-        g = 152;
-        b = 166;
-      }
+        if (isInsideLake(wx, wz) && h < -0.25) {
+          r = 14;
+          g = 140;
+          b = 215;
+        } else if (h < -0.5) {
+          r = 58;
+          g = 76;
+          b = 46;
+        } else if (h < 0.4) {
+          r = 128;
+          g = 114;
+          b = 82;
+        } else if (h < 7.5) {
+          r = 56;
+          g = 100;
+          b = 58;
+        } else if (h < 16.5) {
+          r = 44;
+          g = 82;
+          b = 50;
+        } else if (h < 28.0) {
+          r = 88;
+          g = 96;
+          b = 108;
+        } else {
+          r = 142;
+          g = 152;
+          b = 166;
+        }
 
-      const mod = ((h % 8) + 8) % 8;
-      if (mod < 0.32) {
-        r = Math.max(0, r - 18);
-        g = Math.max(0, g - 18);
-        b = Math.max(0, b - 18);
-      }
+        const mod = ((h % 8) + 8) % 8;
+        if (mod < 0.32) {
+          r = Math.max(0, r - 18);
+          g = Math.max(0, g - 18);
+          b = Math.max(0, b - 18);
+        }
 
-      for (let dy = 0; dy < step && py + dy < MAP_PX; dy++) {
-        for (let dx = 0; dx < step && px + dx < MAP_PX; dx++) {
-          const idx = ((py + dy) * MAP_PX + (px + dx)) * 4;
-          data[idx] = r;
-          data[idx + 1] = g;
-          data[idx + 2] = b;
-          data[idx + 3] = 255;
+        for (let dy = 0; dy < step && py + dy < MAP_PX; dy++) {
+          for (let dx = 0; dx < step && px + dx < MAP_PX; dx++) {
+            const idx = ((py + dy) * MAP_PX + (px + dx)) * 4;
+            data[idx] = r;
+            data[idx + 1] = g;
+            data[idx + 2] = b;
+            data[idx + 3] = 255;
+          }
         }
       }
     }

@@ -68,7 +68,11 @@ export class DinoEntityManager {
     this.cache = new DinoAssetCache(loader);
   }
 
-  public ensureLocalRig(isJoined: boolean, modelId: string): DinoRig | null {
+  public ensureLocalRig(
+    isJoined: boolean,
+    modelId: string,
+    quality: GraphicsQuality,
+  ): DinoRig | null {
     if (!isJoined) {
       if (this.localRig) {
         this.localRig.dispose(this.scene);
@@ -81,9 +85,11 @@ export class DinoEntityManager {
     const clean = modelId.toLowerCase();
     if (!this.localRig || this.localSpecies !== clean) {
       this.localRig?.dispose(this.scene);
-      this.localRig = new DinoRig(clean, this.cache);
+      this.localRig = new DinoRig(clean, this.cache, quality);
       this.localSpecies = clean;
       this.scene.add(this.localRig.root);
+    } else {
+      this.localRig.setQuality(quality);
     }
     return this.localRig;
   }
@@ -121,7 +127,7 @@ export class DinoEntityManager {
       if (!isPackmate && dx * dx + dz * dz > spawnDistSq) continue;
 
       const speciesId = (p.model || "trex").toLowerCase();
-      const rig = new DinoRig(speciesId, this.cache);
+      const rig = new DinoRig(speciesId, this.cache, quality);
       const y = this.math.get_entity_ground_height(p.x, p.z);
       rig.root.position.set(p.x, y, p.z);
       rig.root.rotation.y = p.rot;
@@ -206,6 +212,7 @@ export class DinoEntityManager {
       }
 
       entry.rig.root.visible = true;
+      entry.rig.setQuality(quality);
 
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
       const visualMult =

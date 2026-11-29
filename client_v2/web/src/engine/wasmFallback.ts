@@ -7,6 +7,8 @@ import type { IWorldMathEngine } from "./wasmBridge";
 
 export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly isWasm = false;
+  public readonly hasMeshOpt = false;
+  public readonly hasMinimap = false;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uvs = new Float32Array(0);
@@ -161,4 +163,10 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public cull_props_frustum(): void {}
   public write_layer_near_matrices(): number { return 0; }
   public write_layer_far_matrices(): number { return 0; }
+  public build_minimap_rgba(): Uint8Array | null { return null; }
+  public simplify_env_mesh(): number { return 0; }
+  public take_opt_positions(): Float32Array { return new Float32Array(0); }
+  public take_opt_normals(): Float32Array { return new Float32Array(0); }
+  public take_opt_uvs(): Float32Array { return new Float32Array(0); }
+  public take_opt_indices(): Uint32Array { return new Uint32Array(0); }
 }

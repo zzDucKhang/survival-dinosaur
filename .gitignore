@@ -1,6 +1,6 @@
 **/target/
 **/node_modules/
-client_v2/hud/dist/
+**/dist/
 public/
 client/public/
 *.exe

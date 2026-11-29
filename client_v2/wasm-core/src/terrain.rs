@@ -279,3 +279,51 @@ fn lerp_rgb(a: [f32; 3], b: [f32; 3], t: f32) -> [f32; 3] {
         a[2] + (b[2] - a[2]) * t,
     ]
 }
+
+/// Dựng ảnh RGBA độ phân giải đầy đủ cho Bản đồ toàn đảo trong Rust WASM (thay thế vòng lặp TS 90,000 bước).
+pub fn build_minimap_rgba(wcfg: &WorldConfig, px_size: usize) -> Vec<u8> {
+    let size = px_size.clamp(64, 1024);
+    let mut out = vec![255u8; size * size * 4];
+    let half = (size as f64) * 0.5;
+    let limit = wcfg.island_limit;
+    let inv_scale = limit / half;
+
+    for py in 0..size {
+        let wz = (((py as f64) + 0.5 - half) * inv_scale).clamp(-limit, limit);
+        for px in 0..size {
+            let wx = (((px as f64) + 0.5 - half) * inv_scale).clamp(-limit, limit);
+            let h = get_terrain_height(wx, wz, wcfg);
+
+            let (mut r, mut g, mut b): (i16, i16, i16) = if is_inside_lake(wx, wz, wcfg) && h < -0.25 {
+                (14, 140, 215)
+            } else if h < -0.5 {
+                (58, 76, 46)
+            } else if h < 0.4 {
+                (128, 114, 82)
+            } else if h < 7.5 {
+                (56, 100, 58)
+            } else if h < 16.5 {
+                (44, 82, 50)
+            } else if h < 28.0 {
+                (88, 96, 108)
+            } else {
+                (142, 152, 166)
+            };
+
+            let contour = h.rem_euclid(8.0);
+            if contour < 0.30 {
+                r = (r - 18).max(0);
+                g = (g - 18).max(0);
+                b = (b - 18).max(0);
+            }
+
+            let idx = (py * size + px) * 4;
+            out[idx] = r as u8;
+            out[idx + 1] = g as u8;
+            out[idx + 2] = b as u8;
+            out[idx + 3] = 255;
+        }
+    }
+
+    out
+}

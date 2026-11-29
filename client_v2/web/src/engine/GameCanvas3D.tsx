@@ -135,6 +135,7 @@ export const GameCanvas3D: React.FC = () => {
         const localRig = dinoEntities.ensureLocalRig(
           st.isJoined,
           st.selectedModel,
+          st.graphicsQuality,
         );
 
         if (st.isJoined && localRig) {

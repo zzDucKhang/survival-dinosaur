@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { getTerrainHeight } from "../../config/world";
+import { getLoadedWorldMathEngine } from "../../engine/wasmBridge";
 import { localTransformMutable } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import {
@@ -80,7 +81,10 @@ export const WorldMapModal: React.FC = () => {
   const handleMapMouseMove = (e: React.MouseEvent<HTMLCanvasElement>) => {
     if (!coordLabelRef.current) return;
     const [wx, wz] = getCoordsFromMouse(e);
-    const wy = Math.round(getTerrainHeight(wx, wz) * 10) / 10;
+    const h =
+      getLoadedWorldMathEngine()?.get_terrain_height(wx, wz) ??
+      getTerrainHeight(wx, wz);
+    const wy = Math.round(h * 10) / 10;
     coordLabelRef.current.textContent = `Con trỏ: X ${wx} | Z ${wz} | Cao ${wy}m`;
   };
 
@@ -144,8 +148,8 @@ export const WorldMapModal: React.FC = () => {
               🗺️ BẢN ĐỒ TOÀN ĐẢO KHỦNG LONG (900m × 900m)
             </div>
             <div style={{ fontSize: "11px", color: "#94a3b8" }}>
-              Click trái để <b>đặt ghim dẫn đường 📍</b> (đồng bộ cột sáng 3D
-              trong Bevy) • Click phải xóa ghim
+              Click trái để <b>đặt ghim dẫn đường 📍</b> (hiện cột sáng 3D
+              trên đảo) • Click phải xóa ghim
             </div>
           </div>
 

@@ -32,6 +32,7 @@ export class AtmosphereSystem {
   private lightningFlash = 0;
   private nextLightningSec = 8;
   private skyTimer = 0;
+  private prevShadowsEnabled: boolean;
 
   public effectiveFogEnd = 240;
   public dayFactor = 1;
@@ -45,7 +46,8 @@ export class AtmosphereSystem {
     scene.background = new THREE.Color(0x739cb3);
 
     this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.2);
-    this.sunLight.castShadow = initialQuality === "high";
+    this.prevShadowsEnabled = initialQuality === "high";
+    this.sunLight.castShadow = this.prevShadowsEnabled;
     this.sunLight.shadow.mapSize.set(512, 512);
     this.sunLight.shadow.camera.near = 5;
     this.sunLight.shadow.camera.far = 150;
@@ -240,8 +242,12 @@ export class AtmosphereSystem {
     );
 
     const enableShadows = quality === "high";
-    renderer.shadowMap.enabled = enableShadows;
-    this.sunLight.castShadow = enableShadows;
+    if (enableShadows !== this.prevShadowsEnabled) {
+      this.prevShadowsEnabled = enableShadows;
+      renderer.shadowMap.enabled = enableShadows;
+      renderer.shadowMap.needsUpdate = true;
+      this.sunLight.castShadow = enableShadows;
+    }
 
     if (day >= 0.22) {
       this.sunLight.position.set(
@@ -338,6 +344,12 @@ export class AtmosphereSystem {
     );
     this.skyDome.geometry.dispose();
     (this.skyDome.material as THREE.Material).dispose();
+    for (const child of this.sunOrb.children) {
+      if (child instanceof THREE.Mesh) {
+        child.geometry.dispose();
+        (child.material as THREE.Material).dispose();
+      }
+    }
     this.moonOrb.geometry.dispose();
     (this.moonOrb.material as THREE.Material).dispose();
     this.starField.geometry.dispose();

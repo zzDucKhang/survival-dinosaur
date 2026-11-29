@@ -20,6 +20,9 @@ interface FxRing {
   endScale: number;
 }
 
+const MAX_POOLED_SPARKS = 48;
+const MAX_POOLED_RINGS = 12;
+
 export class CombatFxManager {
   private readonly scene: THREE.Scene;
   private readonly sparkGeom = new THREE.SphereGeometry(0.22, 8, 6);
@@ -41,11 +44,50 @@ export class CombatFxManager {
     depthWrite: false,
   });
 
+  private readonly sparkPool: THREE.Mesh[] = [];
+  private readonly ringPool: THREE.Mesh[] = [];
   private readonly particles: FxParticle[] = [];
   private readonly rings: FxRing[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
+  }
+
+  private acquireSpark(mat: THREE.Material): THREE.Mesh | null {
+    let mesh = this.sparkPool.pop();
+    if (!mesh) {
+      if (this.particles.length >= MAX_POOLED_SPARKS) return null;
+      mesh = new THREE.Mesh(this.sparkGeom, mat);
+      this.scene.add(mesh);
+    } else {
+      mesh.material = mat;
+      mesh.visible = true;
+    }
+    return mesh;
+  }
+
+  private releaseSpark(mesh: THREE.Mesh): void {
+    mesh.visible = false;
+    this.sparkPool.push(mesh);
+  }
+
+  private acquireRing(mat: THREE.Material): THREE.Mesh | null {
+    let mesh = this.ringPool.pop();
+    if (!mesh) {
+      if (this.rings.length >= MAX_POOLED_RINGS) return null;
+      mesh = new THREE.Mesh(this.ringGeom, mat);
+      mesh.rotation.x = -Math.PI / 2;
+      this.scene.add(mesh);
+    } else {
+      mesh.material = mat;
+      mesh.visible = true;
+    }
+    return mesh;
+  }
+
+  private releaseRing(mesh: THREE.Mesh): void {
+    mesh.visible = false;
+    this.ringPool.push(mesh);
   }
 
   private spawnEvent(ev: CombatEvent): void {
@@ -122,10 +164,10 @@ export class CombatFxManager {
     scale: number,
     mat: THREE.Material,
   ): void {
-    const mesh = new THREE.Mesh(this.sparkGeom, mat);
+    const mesh = this.acquireSpark(mat);
+    if (!mesh) return;
     mesh.position.set(x, y, z);
     mesh.scale.setScalar(scale);
-    this.scene.add(mesh);
     this.particles.push({ mesh, vx, vy, vz, gravity, life, maxLife: life });
   }
 
@@ -138,11 +180,10 @@ export class CombatFxManager {
     life: number,
     mat: THREE.Material,
   ): void {
-    const mesh = new THREE.Mesh(this.ringGeom, mat);
+    const mesh = this.acquireRing(mat);
+    if (!mesh) return;
     mesh.position.set(x, y, z);
-    mesh.rotation.x = -Math.PI / 2;
     mesh.scale.set(startScale, startScale, 1);
-    this.scene.add(mesh);
     this.rings.push({ mesh, life, maxLife: life, startScale, endScale });
   }
 
@@ -159,7 +200,7 @@ export class CombatFxManager {
       const p = this.particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.scene.remove(p.mesh);
+        this.releaseSpark(p.mesh);
         this.particles.splice(i, 1);
         continue;
       }
@@ -175,7 +216,7 @@ export class CombatFxManager {
       const r = this.rings[i];
       r.life -= dt;
       if (r.life <= 0) {
-        this.scene.remove(r.mesh);
+        this.releaseRing(r.mesh);
         this.rings.splice(i, 1);
         continue;
       }
@@ -187,9 +228,13 @@ export class CombatFxManager {
 
   public dispose(): void {
     for (const p of this.particles) this.scene.remove(p.mesh);
+    for (const m of this.sparkPool) this.scene.remove(m);
     for (const r of this.rings) this.scene.remove(r.mesh);
+    for (const m of this.ringPool) this.scene.remove(m);
     this.particles.length = 0;
+    this.sparkPool.length = 0;
     this.rings.length = 0;
+    this.ringPool.length = 0;
     this.sparkGeom.dispose();
     this.bloodMat.dispose();
     this.healMat.dispose();

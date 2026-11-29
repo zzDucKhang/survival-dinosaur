@@ -41,7 +41,7 @@ export const ControlsHelp: React.FC = () => {
             marginBottom: "2px",
           }}
         >
-          <span>🎮 PHÍM ĐIỀU KHIỂN (THE ISLE NATIVE)</span>
+          <span>🎮 PHÍM ĐIỀU KHIỂN (3D WEB + RUST WASM)</span>
           <span
             onClick={toggleHelp}
             style={{ cursor: "pointer", color: "#94a3b8" }}
@@ -53,7 +53,7 @@ export const ControlsHelp: React.FC = () => {
           • <b>W / A / S / D (↑ ← ↓ →):</b> Di chuyển &amp; Rẽ
         </div>
         <div>
-          • <b>Giữ Shift / Phím C:</b> Chạy nhanh / Rón rén ẩn nấp
+          • <b>Giữ Alt / Phím C:</b> Chạy nhanh / Rón rén ẩn nấp
         </div>
         <div>
           • <b>Chuột Phải + Kéo / Lăn:</b> Xoay 360° ngắm trời &amp; Zoom
@@ -87,7 +87,7 @@ export const ControlsHelp: React.FC = () => {
           • <b>Phím Tab / Nút 🏆:</b> Bảng sinh tồn &amp; Mời vào Bầy đàn
         </div>
         <div>
-          • <b>Phím F3 (trên cửa sổ Bevy):</b> Ẩn / Hiện HUD thông số gốc
+          • <b>Phím T / Phím [ ]:</b> Xoay hướng đầu thú 90° / Chỉnh cỡ thú
         </div>
         <div>
           • <b>Ngoài giao chiến 30s:</b> Tự động hồi +5 HP/giây

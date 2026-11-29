@@ -91,15 +91,8 @@ export class WeatherFxManager {
     const pos = this.positions;
     const off = this.offsets;
 
-    for (let i = 0; i < MAX_RAIN_DROPS; i++) {
+    for (let i = 0; i < activeDrops; i++) {
       const pi = i * 9;
-      if (i >= activeDrops) {
-        pos[pi + 1] = -9999;
-        pos[pi + 4] = -9999;
-        pos[pi + 7] = -9999;
-        continue;
-      }
-
       const oi = i * 3;
       off[oi + 1] -= this.speeds[i] * fallMult * dt;
       off[oi] += windX * dt;
@@ -130,6 +123,7 @@ export class WeatherFxManager {
       pos[pi + 8] = wz + halfW;
     }
 
+    this.geom.setDrawRange(0, activeDrops * 3);
     (this.geom.attributes.position as THREE.BufferAttribute).needsUpdate = true;
   }
 

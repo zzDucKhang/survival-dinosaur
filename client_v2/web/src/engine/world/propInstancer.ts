@@ -3,6 +3,10 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import envManifest from "../../../../shared/env_manifest.json";
 import type { GraphicsQuality } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
+import {
+  disposeUnusedStandardMaps,
+  simplifyGeometryWithWasm,
+} from "./meshSimplify";
 
 interface LayerConfig {
   layerId: number;
@@ -10,21 +14,46 @@ interface LayerConfig {
   alphaMask: boolean;
   alphaCutoff: number;
   stageDelayMs: number;
+  nearTargetTris: number;
+  farTargetTris: number;
   skipOnLow?: boolean;
   maxSubMeshes?: number;
 }
 
 interface QualityConfig {
   density: number;
-  treeDist: number;
-  rockDist: number;
+  treeNear: number;
+  treeFar: number;
+  rockNear: number;
+  rockFar: number;
   detailDist: number;
 }
 
 const QUALITY_SETTINGS: Record<GraphicsQuality, QualityConfig> = {
-  low: { density: 0.55, treeDist: 115, rockDist: 105, detailDist: 0 },
-  medium: { density: 0.8, treeDist: 165, rockDist: 150, detailDist: 50 },
-  high: { density: 1.0, treeDist: 230, rockDist: 210, detailDist: 85 },
+  low: {
+    density: 0.58,
+    treeNear: 48,
+    treeFar: 118,
+    rockNear: 42,
+    rockFar: 108,
+    detailDist: 0,
+  },
+  medium: {
+    density: 0.82,
+    treeNear: 68,
+    treeFar: 170,
+    rockNear: 58,
+    rockFar: 155,
+    detailDist: 52,
+  },
+  high: {
+    density: 1.0,
+    treeNear: 95,
+    treeFar: 235,
+    rockNear: 82,
+    rockFar: 215,
+    detailDist: 88,
+  },
 };
 
 const EXCLUDED_KEYWORDS = [
@@ -44,6 +73,31 @@ function isExcludedMesh(name: string): boolean {
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
 
+function writeAndCopyMatrices(
+  meshes: THREE.InstancedMesh[],
+  writer: (dst: Float32Array) => number,
+): void {
+  if (meshes.length === 0) return;
+  const firstArr = meshes[0].instanceMatrix.array as Float32Array;
+  const count = writer(firstArr);
+  meshes[0].count = count;
+  meshes[0].instanceMatrix.needsUpdate = true;
+
+  if (count > 0 && meshes.length > 1) {
+    const slice = firstArr.subarray(0, count * 16);
+    for (let i = 1; i < meshes.length; i++) {
+      const m = meshes[i];
+      (m.instanceMatrix.array as Float32Array).set(slice);
+      m.count = count;
+      m.instanceMatrix.needsUpdate = true;
+    }
+  } else {
+    for (let i = 1; i < meshes.length; i++) {
+      meshes[i].count = count;
+    }
+  }
+}
+
 export class PropInstancer {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
@@ -52,6 +106,7 @@ export class PropInstancer {
   private readonly timers: number[] = [];
 
   private readonly nearMeshes = new Map<number, THREE.InstancedMesh[]>();
+  private readonly farMeshes = new Map<number, THREE.InstancedMesh[]>();
   private readonly loadedLayerIds = new Set<number>();
 
   // Camera phụ có góc mở rộng hơn (+30° FOV) chỉ dùng để tính Frustum Culling cho 2 bên trái/phải
@@ -62,16 +117,69 @@ export class PropInstancer {
   private readonly lastCamPos = new THREE.Vector3(99999, 0, 99999);
   private readonly lastCamDir = new THREE.Vector3();
   private readonly curCamDir = new THREE.Vector3();
+  private lastCullMs = 0;
   private lastQuality: GraphicsQuality | null = null;
   private dirty = true;
 
   private readonly configs: LayerConfig[] = [
-    { layerId: 0, url: `/${envManifest.rockMossSet}`, alphaMask: false, alphaCutoff: 0, stageDelayMs: 30, maxSubMeshes: 1 },
-    { layerId: 1, url: `/${envManifest.rockPittedMossy}`, alphaMask: false, alphaCutoff: 0, stageDelayMs: 90, maxSubMeshes: 1 },
-    { layerId: 2, url: `/${envManifest.spruceTree}`, alphaMask: true, alphaCutoff: 0.45, stageDelayMs: 180 },
-    { layerId: 3, url: `/${envManifest.pineSapling}`, alphaMask: true, alphaCutoff: 0.45, stageDelayMs: 300 },
-    { layerId: 4, url: `/${envManifest.fern}`, alphaMask: true, alphaCutoff: 0.46, stageDelayMs: 600, skipOnLow: true },
-    { layerId: 5, url: `/${envManifest.weed}`, alphaMask: true, alphaCutoff: 0.46, stageDelayMs: 800, skipOnLow: true },
+    {
+      layerId: 0,
+      url: `/${envManifest.rockMossSet}`,
+      alphaMask: false,
+      alphaCutoff: 0,
+      stageDelayMs: 30,
+      nearTargetTris: 3000,
+      farTargetTris: 600,
+      maxSubMeshes: 1,
+    },
+    {
+      layerId: 1,
+      url: `/${envManifest.rockPittedMossy}`,
+      alphaMask: false,
+      alphaCutoff: 0,
+      stageDelayMs: 90,
+      nearTargetTris: 2600,
+      farTargetTris: 550,
+      maxSubMeshes: 1,
+    },
+    {
+      layerId: 2,
+      url: `/${envManifest.spruceTree}`,
+      alphaMask: true,
+      alphaCutoff: 0.45,
+      stageDelayMs: 180,
+      nearTargetTris: 5800,
+      farTargetTris: 900,
+    },
+    {
+      layerId: 3,
+      url: `/${envManifest.pineSapling}`,
+      alphaMask: true,
+      alphaCutoff: 0.45,
+      stageDelayMs: 300,
+      nearTargetTris: 5200,
+      farTargetTris: 950,
+    },
+    {
+      layerId: 4,
+      url: `/${envManifest.fern}`,
+      alphaMask: true,
+      alphaCutoff: 0.46,
+      stageDelayMs: 600,
+      nearTargetTris: 2200,
+      farTargetTris: 0,
+      skipOnLow: true,
+    },
+    {
+      layerId: 5,
+      url: `/${envManifest.weed}`,
+      alphaMask: true,
+      alphaCutoff: 0.46,
+      stageDelayMs: 800,
+      nearTargetTris: 2000,
+      farTargetTris: 0,
+      skipOnLow: true,
+    },
   ];
 
   constructor(
@@ -83,6 +191,7 @@ export class PropInstancer {
     this.scene = scene;
     this.math = math;
     this.loader = loader;
+    this.lastQuality = initialQuality;
     this.scheduleLayers(initialQuality);
   }
 
@@ -107,8 +216,10 @@ export class PropInstancer {
       if (this.disposed) return;
       gltf.scene.updateMatrixWorld(true);
 
-      const meshes: THREE.InstancedMesh[] = [];
+      const nears: THREE.InstancedMesh[] = [];
+      const fars: THREE.InstancedMesh[] = [];
       let subCount = 0;
+      const castShadow = this.lastQuality === "high";
 
       gltf.scene.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
@@ -116,42 +227,80 @@ export class PropInstancer {
         if (cfg.maxSubMeshes && subCount >= cfg.maxSubMeshes) return;
 
         const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        // Bỏ qua hình người màu xám không có texture lẫn trong spruce_tree.glb
-        if (cfg.layerId === 2 && srcMat instanceof THREE.MeshStandardMaterial && !srcMat.map) {
+        // Bỏ qua khối hình nhân/vật tham chiếu không có texture lẫn trong model
+        if (srcMat instanceof THREE.MeshStandardMaterial && !srcMat.map) {
+          disposeUnusedStandardMaps(obj.material);
+          obj.geometry.dispose();
           return;
         }
 
-        const geom = obj.geometry.clone();
-        geom.applyMatrix4(obj.matrixWorld);
-        geom.deleteAttribute("tangent");
+        const baseGeom = obj.geometry.clone();
+        baseGeom.applyMatrix4(obj.matrixWorld);
+        baseGeom.deleteAttribute("tangent");
 
         const std = srcMat as THREE.MeshStandardMaterial;
         const map = std.map ?? null;
         if (map) map.anisotropy = 1;
+        const useLeafMask =
+          cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
 
         const mat = new THREE.MeshLambertMaterial({
           color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
           map,
-          side: cfg.alphaMask ? THREE.DoubleSide : THREE.FrontSide,
+          side: useLeafMask ? THREE.DoubleSide : THREE.FrontSide,
         });
-        if (cfg.alphaMask && map) {
+        if (useLeafMask && map) {
           mat.alphaTest = cfg.alphaCutoff;
           mat.transparent = false;
         }
 
-        const inst = new THREE.InstancedMesh(geom, mat, cap);
-        inst.count = 0;
-        inst.castShadow = false;
-        inst.receiveShadow = false;
-        inst.frustumCulled = false;
-        inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-        this.scene.add(inst);
-        meshes.push(inst);
+        const nearGeom = simplifyGeometryWithWasm(
+          this.math,
+          baseGeom,
+          cfg.nearTargetTris,
+          useLeafMask,
+        );
+        const nearInst = new THREE.InstancedMesh(nearGeom, mat, cap);
+        nearInst.count = 0;
+        nearInst.castShadow = castShadow;
+        nearInst.receiveShadow = false;
+        nearInst.frustumCulled = false;
+        nearInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(nearInst);
+        nears.push(nearInst);
+
+        if (this.math.hasMeshOpt && cfg.farTargetTris > 0) {
+          const farGeom = simplifyGeometryWithWasm(
+            this.math,
+            baseGeom,
+            cfg.farTargetTris,
+            useLeafMask,
+          );
+          if (farGeom !== nearGeom) {
+            const farInst = new THREE.InstancedMesh(farGeom, mat, cap);
+            farInst.count = 0;
+            farInst.castShadow = false;
+            farInst.receiveShadow = false;
+            farInst.frustumCulled = false;
+            farInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+            this.scene.add(farInst);
+            fars.push(farInst);
+          }
+        }
+
+        if (nearGeom !== baseGeom) {
+          baseGeom.dispose();
+        }
+        disposeUnusedStandardMaps(obj.material);
+        obj.geometry.dispose();
         subCount++;
       });
 
-      if (meshes.length > 0) {
-        this.nearMeshes.set(cfg.layerId, meshes);
+      if (nears.length > 0) {
+        this.nearMeshes.set(cfg.layerId, nears);
+        if (fars.length > 0) {
+          this.farMeshes.set(cfg.layerId, fars);
+        }
         this.dirty = true;
       }
     } catch (err) {
@@ -168,16 +317,31 @@ export class PropInstancer {
       this.scheduleLayers(quality);
     }
 
+    const qualityChanged = quality !== this.lastQuality;
+    if (qualityChanged) {
+      const castShadow = quality === "high";
+      for (const meshes of this.nearMeshes.values()) {
+        for (const inst of meshes) {
+          inst.castShadow = castShadow;
+        }
+      }
+    }
+
     camera.getWorldDirection(this.curCamDir);
     const movedSq = camera.position.distanceToSquared(this.lastCamPos);
     const dotDir = this.curCamDir.dot(this.lastCamDir);
-    const qualityChanged = quality !== this.lastQuality;
+    const now = performance.now();
 
-    if (!this.dirty && movedSq < 0.25 && dotDir > 0.999 && !qualityChanged) {
-      return;
+    const snapped = movedSq > 16 || dotDir < 0.92;
+    const movedEnough = movedSq >= 1.2 || dotDir < 0.995;
+    if (!this.dirty && !qualityChanged && !snapped) {
+      if (!movedEnough || now - this.lastCullMs < 55) {
+        return;
+      }
     }
 
     this.dirty = false;
+    this.lastCullMs = now;
     this.lastCamPos.copy(camera.position);
     this.lastCamDir.copy(this.curCamDir);
     this.lastQuality = quality;
@@ -212,31 +376,39 @@ export class PropInstancer {
 
     const qs = QUALITY_SETTINGS[quality];
     const fogCap = Math.max(70, effectiveFogEnd + 22);
-    const treeDist = Math.min(qs.treeDist, fogCap);
-    const rockDist = Math.min(qs.rockDist, fogCap);
+    const treeFar = Math.min(qs.treeFar, fogCap);
+    const rockFar = Math.min(qs.rockFar, fogCap);
+    const treeNear = this.math.hasMeshOpt ? Math.min(qs.treeNear, treeFar) : treeFar;
+    const rockNear = this.math.hasMeshOpt ? Math.min(qs.rockNear, rockFar) : rockFar;
     const detailDist =
       qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
 
-    // Đặt near = far để 100% cây & đá trong góc nhìn đều dùng model .glb thật (không còn hình chóp giả)
     this.math.cull_props_frustum(
       camera.position.x,
       camera.position.z,
       this.frustumPlanes,
-      treeDist,
-      treeDist,
-      rockDist,
-      rockDist,
+      treeNear,
+      treeFar,
+      rockNear,
+      rockFar,
       detailDist,
       qs.density,
     );
 
     for (const [layerId, meshes] of this.nearMeshes) {
-      for (const inst of meshes) {
-        inst.count = this.math.write_layer_near_matrices(
-          layerId,
-          inst.instanceMatrix.array as Float32Array,
+      const fars = this.farMeshes.get(layerId);
+      const useSeparateFar = Boolean(fars && fars.length > 0 && this.math.hasMeshOpt);
+      if (useSeparateFar && fars) {
+        writeAndCopyMatrices(meshes, (dst) =>
+          this.math.write_layer_near_matrices(layerId, dst),
         );
-        inst.instanceMatrix.needsUpdate = true;
+        writeAndCopyMatrices(fars, (dst) =>
+          this.math.write_layer_far_matrices(layerId, dst),
+        );
+      } else {
+        writeAndCopyMatrices(meshes, (dst) =>
+          this.math.write_layer_near_matrices(layerId, dst),
+        );
       }
     }
   }
@@ -245,13 +417,21 @@ export class PropInstancer {
     this.disposed = true;
     for (const id of this.timers) window.clearTimeout(id);
     this.timers.length = 0;
-    for (const list of this.nearMeshes.values()) {
-      for (const m of list) {
-        this.scene.remove(m);
-        m.geometry.dispose();
-        (m.material as THREE.Material).dispose();
+
+    const disposedMats = new Set<THREE.Material>();
+    for (const map of [this.nearMeshes, this.farMeshes]) {
+      for (const list of map.values()) {
+        for (const m of list) {
+          this.scene.remove(m);
+          m.geometry.dispose();
+          const mat = m.material as THREE.Material;
+          if (!disposedMats.has(mat)) {
+            disposedMats.add(mat);
+            mat.dispose();
+          }
+        }
       }
+      map.clear();
     }
-    this.nearMeshes.clear();
   }
 }

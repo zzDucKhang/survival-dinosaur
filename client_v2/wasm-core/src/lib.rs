@@ -1,11 +1,14 @@
 mod foliage;
+mod mesh_opt;
 mod terrain;
 
 use foliage::{CullTier, WorldProps, LAYER_COUNT};
 use js_sys::Float32Array;
+use mesh_opt::{simplify_mesh_buffers, SimplifiedMeshBuffers};
 use terrain::{
-    build_terrain_chunk, build_terrain_mesh, get_entity_ground_height, get_mesh_terrain_height,
-    get_terrain_height, is_inside_lake, is_near_water, TerrainMeshBuffers, WorldConfig,
+    build_minimap_rgba, build_terrain_chunk, build_terrain_mesh, get_entity_ground_height,
+    get_mesh_terrain_height, get_terrain_height, is_inside_lake, is_near_water, TerrainMeshBuffers,
+    WorldConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -16,6 +19,7 @@ pub struct WorldEngine {
     cfg: WorldConfig,
     props: WorldProps,
     terrain_mesh: Option<TerrainMeshBuffers>,
+    opt_mesh: Option<SimplifiedMeshBuffers>,
     near_matrices: [Vec<f32>; LAYER_COUNT],
     far_matrices: [Vec<f32>; LAYER_COUNT],
 }
@@ -36,6 +40,7 @@ impl WorldEngine {
             cfg,
             props,
             terrain_mesh: None,
+            opt_mesh: None,
             near_matrices,
             far_matrices,
         })
@@ -275,5 +280,55 @@ impl WorldEngine {
             }
         }
         count as u32
+    }
+
+    pub fn build_minimap_rgba(&self, px_size: usize) -> Vec<u8> {
+        build_minimap_rgba(&self.cfg, px_size)
+    }
+
+    pub fn simplify_env_mesh(
+        &mut self,
+        positions: &[f32],
+        normals: &[f32],
+        uvs: &[f32],
+        indices: &[u32],
+        target_tris: u32,
+        alpha_mask: bool,
+    ) -> u32 {
+        let out = simplify_mesh_buffers(positions, normals, uvs, indices, target_tris, alpha_mask);
+        let tris = (out.indices.len() / 3) as u32;
+        self.opt_mesh = Some(out);
+        tris
+    }
+
+    pub fn take_opt_positions(&mut self) -> Vec<f32> {
+        self.opt_mesh
+            .as_mut()
+            .map(|m| std::mem::take(&mut m.positions))
+            .unwrap_or_default()
+    }
+
+    pub fn take_opt_normals(&mut self) -> Vec<f32> {
+        self.opt_mesh
+            .as_mut()
+            .map(|m| std::mem::take(&mut m.normals))
+            .unwrap_or_default()
+    }
+
+    pub fn take_opt_uvs(&mut self) -> Vec<f32> {
+        self.opt_mesh
+            .as_mut()
+            .map(|m| std::mem::take(&mut m.uvs))
+            .unwrap_or_default()
+    }
+
+    pub fn take_opt_indices(&mut self) -> Vec<u32> {
+        let out = self
+            .opt_mesh
+            .as_mut()
+            .map(|m| std::mem::take(&mut m.indices))
+            .unwrap_or_default();
+        self.opt_mesh = None;
+        out
     }
 }

@@ -131,7 +131,10 @@ export const ChatBox: React.FC = () => {
         </form>
       ) : (
         <button
-          onClick={() => setChatOpen(true)}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setChatOpen(true);
+          }}
           style={{
             alignSelf: "flex-end",
             background: "rgba(15, 23, 42, 0.78)",

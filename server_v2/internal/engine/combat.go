@@ -17,6 +17,9 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		return
 	}
 	now := time.Now()
+	if attackType != "tail" {
+		attackType = "bite"
+	}
 	cooldown := 750 * time.Millisecond
 	if attackType == "tail" {
 		cooldown = 1100 * time.Millisecond
@@ -25,6 +28,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		return
 	}
 	attacker.Timers.LastAttack = now
+	attacker.AnimState = attackType
 
 	spec := e.reg.GetSpecies(attacker.Model)
 	baseDamage := float64(spec.BiteDamage)

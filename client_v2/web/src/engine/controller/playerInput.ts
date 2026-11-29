@@ -20,6 +20,7 @@ export class PlayerInputController {
   private readonly canvas: HTMLCanvasElement;
   private lastMouseX = 0;
   private lastMouseY = 0;
+  private localSpecialLockUntil = 0;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -145,7 +146,12 @@ export class PlayerInputController {
     } else if (e.code === "KeyE") {
       this.pendingOneShot = { anim: "tail", duration: 0.7 };
       ipcSocket.sendAttack("tail");
-    } else if (e.code === "KeyV" && specialCd <= 0) {
+    } else if (
+      e.code === "KeyV" &&
+      specialCd <= 0 &&
+      performance.now() >= this.localSpecialLockUntil
+    ) {
+      this.localSpecialLockUntil = performance.now() + 450;
       ipcSocket.markLocalSpecialAudio();
       localEngineMutable.pendingSpecialFromHud = true;
       soundEngine.playSpecial();

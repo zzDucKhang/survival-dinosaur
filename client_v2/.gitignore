@@ -5,11 +5,10 @@ native/target/
 **/*.pdb
 **/*.exe
 
-# Thư mục thư viện & bản build của React HUD
-hud/node_modules/
+# Thư mục thư viện & bản build của Web Client
 **/node_modules/
-hud/dist/
-hud/.vite/
+**/dist/
+**/.vite/
 
 # Chặn đẩy nhầm tài nguyên 3D nặng (vì game dùng chung ../../client/public)
 **/*.glb

@@ -3,7 +3,7 @@ import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { getDinoSpec } from "../../config/species";
-import type { AnimState } from "../../types";
+import type { AnimState, GraphicsQuality } from "../../types";
 
 const EXCLUDED_ANIM_KEYWORDS = [
   "human",
@@ -19,22 +19,42 @@ const EXCLUDED_ANIM_KEYWORDS = [
   "climb",
 ];
 
+const COMBAT_OR_ROAR_KEYWORDS = [
+  "bite",
+  "chomp",
+  "attack",
+  "roar",
+  "bellow",
+  "scream",
+  "screech",
+  "alert",
+  "tail",
+  "whip",
+  "swipe",
+  "horn",
+  "headbutt",
+  "butt",
+  "strike",
+  "stomp",
+  "ultimatum",
+];
+
 const EXACT_CLIPS: Record<AnimState, string[]> = {
-  idle: ["idle", "idle2", "idle investigate"],
+  idle: ["idle", "idle investigate", "idle2", "look forward"],
   walk: ["walk", "walk loop", "slowwalk", "walk slow loop"],
   run: ["run", "sprint loop", "run head loop"],
   bite: ["bite", "attack", "chase bite", "sideswipe"],
-  roar: ["roar", "bellow", "attack2"],
-  tail: ["attack_tail", "tailwhip", "bite 90 left", "attack3"],
-  rest: ["sleep", "rest", "idle", "idle2"],
+  roar: ["roar", "bellow", "alert_start", "attack2"],
+  tail: ["attack_tail", "tailwhip", "bite 90 left", "sideswipe", "attack2"],
+  rest: ["sleep", "rest", "idle", "idle investigate", "idle2"],
 };
 
 const KEYWORD_CLIPS: Record<AnimState, string[]> = {
   idle: ["idle", "stand", "wait", "breathe", "look forward", "rest"],
-  walk: ["walk", "trot", "step", "move", "locomotion"],
+  walk: ["walk", "trot", "step", "move", "locomotion", "run", "sprint"],
   run: ["sprint", "run", "gallop", "chase", "walk"],
   bite: ["bite", "chomp", "horn", "headbutt", "strike", "attack", "eat"],
-  roar: ["roar", "bellow", "screech", "call", "scream", "alert"],
+  roar: ["roar", "bellow", "screech", "call", "scream", "alert", "nosedirt"],
   tail: ["tail", "whip", "swipe", "stomp", "attack2", "attack"],
   rest: ["sleep", "rest", "sit", "lie", "crouch", "idle", "stand"],
 };
@@ -61,10 +81,29 @@ function isTailClip(name: string): boolean {
   return name.includes("tail") || name.includes("whip");
 }
 
+function isCombatOrRoarClip(name: string): boolean {
+  return COMBAT_OR_ROAR_KEYWORDS.some((kw) => name.includes(kw));
+}
+
+function isTransitionClip(name: string): boolean {
+  return (
+    name.includes("stop") ||
+    name.includes("start") ||
+    name.includes(" out") ||
+    name.includes("to ") ||
+    name.includes("back")
+  );
+}
+
+interface MatchedClip {
+  clip: THREE.AnimationClip;
+  speedMult: number;
+}
+
 function matchClip(
   state: AnimState,
   clips: THREE.AnimationClip[],
-): THREE.AnimationClip | null {
+): MatchedClip | null {
   if (clips.length === 0) return null;
   const named = clips
     .map((clip) => ({ name: clip.name.toLowerCase(), clip }))
@@ -72,44 +111,55 @@ function matchClip(
 
   for (const exact of EXACT_CLIPS[state]) {
     const found = named.find((c) => c.name === exact);
-    if (found) return found.clip;
+    if (found) return { clip: found.clip, speedMult: 1.0 };
   }
 
   for (const kw of KEYWORD_CLIPS[state]) {
     const found = named.find((c) => {
       if (!c.name.includes(kw) || isExcludedName(c.name)) return false;
-      // Không bao giờ chọn nhầm clip quật đuôi cho các hành động khác
+      // Không bao giờ chọn nhầm clip quật đuôi hoặc đòn cắn/gầm cho di chuyển/đứng yên
       if (state !== "tail" && isTailClip(c.name)) return false;
       if (
         (state === "walk" || state === "run") &&
-        (c.name.includes("stop") ||
-          c.name.includes("back") ||
-          c.name.includes("bite") ||
-          c.name.includes("butt") ||
-          c.name.includes("attack"))
+        (isCombatOrRoarClip(c.name) || isTransitionClip(c.name))
       ) {
         return false;
       }
       if (
         (state === "idle" || state === "rest") &&
-        (c.name.includes("attack") || c.name.includes("alert"))
+        (isCombatOrRoarClip(c.name) || isTransitionClip(c.name))
       ) {
         return false;
       }
       return true;
     });
-    if (found) return found.clip;
+    if (found) {
+      // Nếu loài (như T-Rex Apex) thiếu clip 'walk' và phải mượn clip 'run'/'sprint', giảm tốc nhịp chân xuống 0.62x
+      const speedMult =
+        state === "walk" &&
+        (found.name.includes("run") || found.name.includes("sprint"))
+          ? 0.62
+          : 1.0;
+      return { clip: found.clip, speedMult };
+    }
   }
 
-  const safe = named.find(
-    (c) => !isExcludedName(c.name) && (state === "tail" || !isTailClip(c.name)),
-  );
-  return safe ? safe.clip : clips[0];
+  // Fallback an toàn cuối cùng: tuyệt đối không rơi nhầm về 'bite'/'attack' khi đang 'walk'/'idle'/'rest'
+  const safe = named.find((c) => {
+    if (isExcludedName(c.name)) return false;
+    if (state !== "tail" && isTailClip(c.name)) return false;
+    if (!isOneShot(state) && isCombatOrRoarClip(c.name)) return false;
+    return true;
+  });
+  return { clip: safe ? safe.clip : clips[0], speedMult: 1.0 };
 }
 
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
   private readonly cache = new Map<string, Promise<GLTF>>();
+  private readonly lambertCache = new WeakMap<THREE.Material, THREE.MeshLambertMaterial>();
+  private readonly createdLamberts: THREE.MeshLambertMaterial[] = [];
+
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
   public readonly hpBgGeom: THREE.PlaneGeometry;
@@ -147,18 +197,37 @@ export class DinoAssetCache {
     return promise;
   }
 
+  public getLambertMaterial(srcMat: THREE.Material): THREE.MeshLambertMaterial {
+    let cached = this.lambertCache.get(srcMat);
+    if (!cached) {
+      const std = srcMat as THREE.MeshStandardMaterial;
+      cached = new THREE.MeshLambertMaterial({
+        color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+        map: std.map ?? null,
+        side: std.side ?? THREE.DoubleSide,
+        vertexColors: Boolean(std.vertexColors),
+      });
+      this.lambertCache.set(srcMat, cached);
+      this.createdLamberts.push(cached);
+    }
+    return cached;
+  }
+
   public dispose(): void {
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
     this.hpBgGeom.dispose();
     this.hpBgMat.dispose();
     this.hpFillGeom.dispose();
+    for (const m of this.createdLamberts) m.dispose();
+    this.createdLamberts.length = 0;
   }
 }
 
 export class DinoRig {
   public readonly speciesId: string;
   public readonly root = new THREE.Group();
+  private readonly cache: DinoAssetCache;
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -174,14 +243,28 @@ export class DinoRig {
   private baseScale = 1;
   private baseOffsetY = 0;
   private disposed = false;
+  private quality: GraphicsQuality;
+  private readonly boundMeshes: Array<{
+    mesh: THREE.Mesh;
+    origMat: THREE.Material | THREE.Material[];
+  }> = [];
 
   private mixer: THREE.AnimationMixer | null = null;
-  private actions = new Map<AnimState, THREE.AnimationAction>();
+  private actions = new Map<
+    AnimState,
+    { action: THREE.AnimationAction; speedMult: number }
+  >();
   private activeAnim: AnimState | null = null;
   private desiredAnim: AnimState = "idle";
   private desiredSpeed = 1;
 
-  constructor(speciesId: string, cache: DinoAssetCache) {
+  constructor(
+    speciesId: string,
+    cache: DinoAssetCache,
+    initialQuality: GraphicsQuality = "low",
+  ) {
+    this.cache = cache;
+    this.quality = initialQuality;
     const spec = getDinoSpec(speciesId);
     this.speciesId = spec.id.toLowerCase();
     this.targetSize = spec.client.targetSize;
@@ -221,13 +304,14 @@ export class DinoRig {
 
   private attachModel(gltf: GLTF): void {
     const cloned = cloneSkinned(gltf.scene);
+    this.boundMeshes.length = 0;
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        obj.castShadow = true;
-        obj.receiveShadow = true;
         obj.frustumCulled = false;
+        this.boundMeshes.push({ mesh: obj, origMat: obj.material });
       }
     });
+    this.applyQualityToMeshes();
 
     cloned.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(cloned);
@@ -247,18 +331,34 @@ export class DinoRig {
     if (gltf.animations.length > 0) {
       this.mixer = new THREE.AnimationMixer(cloned);
       for (const st of ALL_STATES) {
-        const clip = matchClip(st, gltf.animations);
-        if (!clip) continue;
-        const action = this.mixer.clipAction(clip);
-        if (isOneShot(st)) {
-          action.setLoop(THREE.LoopOnce, 1);
-          action.clampWhenFinished = true;
-        } else {
-          action.setLoop(THREE.LoopRepeat, Infinity);
-        }
-        this.actions.set(st, action);
+        const matched = matchClip(st, gltf.animations);
+        if (!matched) continue;
+        const action = this.mixer.clipAction(matched.clip);
+        this.actions.set(st, { action, speedMult: matched.speedMult });
       }
       this.applyAnimation(this.desiredAnim, this.desiredSpeed, true);
+    }
+  }
+
+  public setQuality(quality: GraphicsQuality): void {
+    if (this.quality === quality) return;
+    this.quality = quality;
+    this.applyQualityToMeshes();
+  }
+
+  private applyQualityToMeshes(): void {
+    const useLambert = this.quality === "low";
+    const useShadows = this.quality === "high";
+    for (const entry of this.boundMeshes) {
+      entry.mesh.castShadow = useShadows;
+      entry.mesh.receiveShadow = useShadows;
+      if (useLambert) {
+        entry.mesh.material = Array.isArray(entry.origMat)
+          ? entry.origMat.map((m) => this.cache.getLambertMaterial(m))
+          : this.cache.getLambertMaterial(entry.origMat);
+      } else {
+        entry.mesh.material = entry.origMat;
+      }
     }
   }
 
@@ -270,20 +370,40 @@ export class DinoRig {
 
   private applyAnimation(state: AnimState, speed: number, force: boolean): void {
     if (!this.mixer) return;
-    const nextAction = this.actions.get(state);
-    if (!nextAction) return;
+    const entry = this.actions.get(state);
+    if (!entry) return;
+
+    const nextAction = entry.action;
+    const finalSpeed = speed * entry.speedMult;
 
     if (force || this.activeAnim !== state) {
-      const prev = this.activeAnim ? this.actions.get(this.activeAnim) : null;
+      const prevEntry = this.activeAnim ? this.actions.get(this.activeAnim) : null;
+      const prev = prevEntry?.action ?? null;
       this.activeAnim = state;
+
+      if (isOneShot(state)) {
+        nextAction.setLoop(THREE.LoopOnce, 1);
+        nextAction.clampWhenFinished = true;
+      } else {
+        nextAction.setLoop(THREE.LoopRepeat, Infinity);
+        nextAction.clampWhenFinished = false;
+      }
+
+      if (prev === nextAction && !isOneShot(state) && !force) {
+        // Dùng chung clip (vd: walk <-> run trên T-Rex Apex): chỉ chỉnh tốc độ, không giật về frame 0
+        nextAction.timeScale = finalSpeed;
+        if (!nextAction.isRunning()) nextAction.play();
+        return;
+      }
+
       nextAction.reset();
-      nextAction.timeScale = speed;
+      nextAction.timeScale = finalSpeed;
       nextAction.play();
       if (prev && prev !== nextAction) {
         prev.crossFadeTo(nextAction, 0.14, false);
       }
-    } else if (Math.abs(nextAction.timeScale - speed) > 0.01) {
-      nextAction.timeScale = speed;
+    } else if (Math.abs(nextAction.timeScale - finalSpeed) > 0.01) {
+      nextAction.timeScale = finalSpeed;
     }
   }
 
@@ -333,7 +453,7 @@ export class DinoRig {
     const sh = visualMult * (1 + restBlend * 0.18);
     this.shadow.scale.set(sh, sh, 1);
 
-    if (this.mixer && this.root.visible) {
+    if (dt > 0 && this.mixer && this.root.visible) {
       this.mixer.update(dt);
     }
   }
@@ -343,6 +463,7 @@ export class DinoRig {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();
+    this.boundMeshes.length = 0;
     this.hpFillMat.dispose();
     parent.remove(this.root);
   }
