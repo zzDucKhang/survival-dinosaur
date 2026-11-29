@@ -1,11 +1,54 @@
 /* tslint:disable */
 /* eslint-disable */
 
+export class WorldEngine {
+    free(): void;
+    [Symbol.dispose](): void;
+    build_terrain(): void;
+    calc_growth_visual_scale(growth: number): number;
+    cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
+    get_entity_ground_height(x: number, z: number): number;
+    get_mesh_terrain_height(x: number, z: number): number;
+    get_terrain_height(x: number, z: number): number;
+    is_inside_lake(x: number, z: number): boolean;
+    is_near_water(x: number, z: number): boolean;
+    layer_capacity(layer_id: number): number;
+    constructor();
+    resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
+    take_terrain_colors(): Float32Array;
+    take_terrain_indices(): Uint32Array;
+    take_terrain_normals(): Float32Array;
+    take_terrain_positions(): Float32Array;
+    take_terrain_uvs(): Float32Array;
+    write_layer_matrices(layer_id: number, dst: Float32Array): number;
+}
+
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
 
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
+    readonly __wbg_worldengine_free: (a: number, b: number) => void;
+    readonly worldengine_build_terrain: (a: number) => void;
+    readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
+    readonly worldengine_cull_props: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
+    readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
+    readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
+    readonly worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
+    readonly worldengine_is_near_water: (a: number, b: number, c: number) => number;
+    readonly worldengine_layer_capacity: (a: number, b: number) => number;
+    readonly worldengine_new: () => [number, number, number];
+    readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+    readonly worldengine_take_terrain_colors: (a: number) => [number, number];
+    readonly worldengine_take_terrain_indices: (a: number) => [number, number];
+    readonly worldengine_take_terrain_normals: (a: number) => [number, number];
+    readonly worldengine_take_terrain_positions: (a: number) => [number, number];
+    readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
+    readonly worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
+    readonly __externref_table_dealloc: (a: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
+    readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_start: () => void;
 }
 

@@ -1,7 +1,192 @@
 /* @ts-self-types="./dino_wasm_core.d.ts" */
+
+export class WorldEngine {
+    __destroy_into_raw() {
+        const ptr = this.__wbg_ptr;
+        this.__wbg_ptr = 0;
+        WorldEngineFinalization.unregister(this);
+        return ptr;
+    }
+    free() {
+        const ptr = this.__destroy_into_raw();
+        wasm.__wbg_worldengine_free(ptr, 0);
+    }
+    build_terrain() {
+        wasm.worldengine_build_terrain(this.__wbg_ptr);
+    }
+    /**
+     * @param {number} growth
+     * @returns {number}
+     */
+    calc_growth_visual_scale(growth) {
+        const ret = wasm.worldengine_calc_growth_visual_scale(this.__wbg_ptr, growth);
+        return ret;
+    }
+    /**
+     * @param {number} player_x
+     * @param {number} player_z
+     * @param {number} tree_max
+     * @param {number} rock_max
+     * @param {number} detail_max
+     * @param {number} density_limit
+     */
+    cull_props(player_x, player_z, tree_max, rock_max, detail_max, density_limit) {
+        wasm.worldengine_cull_props(this.__wbg_ptr, player_x, player_z, tree_max, rock_max, detail_max, density_limit);
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {number}
+     */
+    get_entity_ground_height(x, z) {
+        const ret = wasm.worldengine_get_entity_ground_height(this.__wbg_ptr, x, z);
+        return ret;
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {number}
+     */
+    get_mesh_terrain_height(x, z) {
+        const ret = wasm.worldengine_get_mesh_terrain_height(this.__wbg_ptr, x, z);
+        return ret;
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {number}
+     */
+    get_terrain_height(x, z) {
+        const ret = wasm.worldengine_get_terrain_height(this.__wbg_ptr, x, z);
+        return ret;
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {boolean}
+     */
+    is_inside_lake(x, z) {
+        const ret = wasm.worldengine_is_inside_lake(this.__wbg_ptr, x, z);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {boolean}
+     */
+    is_near_water(x, z) {
+        const ret = wasm.worldengine_is_near_water(this.__wbg_ptr, x, z);
+        return ret !== 0;
+    }
+    /**
+     * @param {number} layer_id
+     * @returns {number}
+     */
+    layer_capacity(layer_id) {
+        const ret = wasm.worldengine_layer_capacity(this.__wbg_ptr, layer_id);
+        return ret >>> 0;
+    }
+    constructor() {
+        const ret = wasm.worldengine_new();
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        this.__wbg_ptr = ret[0];
+        WorldEngineFinalization.register(this, this.__wbg_ptr, this);
+        return this;
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @param {number} radius
+     * @param {Float64Array} out_xyz
+     */
+    resolve_player_pos(x, z, radius, out_xyz) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +radius;
+        var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_resolve_player_pos(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_xyz);
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_terrain_colors() {
+        const ret = wasm.worldengine_take_terrain_colors(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    take_terrain_indices() {
+        const ret = wasm.worldengine_take_terrain_indices(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_terrain_normals() {
+        const ret = wasm.worldengine_take_terrain_normals(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_terrain_positions() {
+        const ret = wasm.worldengine_take_terrain_positions(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_terrain_uvs() {
+        const ret = wasm.worldengine_take_terrain_uvs(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_layer_matrices(layer_id, dst) {
+        const ret = wasm.worldengine_write_layer_matrices(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
+}
+if (Symbol.dispose) WorldEngine.prototype[Symbol.dispose] = WorldEngine.prototype.free;
 function __wbg_get_imports() {
     const import0 = {
         __proto__: null,
+        __wbg___wbindgen_copy_to_typed_array_680b191e71920dc1: function(arg0, arg1, arg2) {
+            new Uint8Array(arg2.buffer, arg2.byteOffset, arg2.byteLength).set(getArrayU8FromWasm0(arg0, arg1));
+        },
+        __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
+            throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_set_06b83ca632e9a5b3: function(arg0, arg1, arg2) {
+            arg0.set(arg1, arg2 >>> 0);
+        },
+        __wbindgen_generic_0000000000000001: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(Slice(F32)) -> NamedExternref("Float32Array")`.
+            const ret = getArrayF32FromWasm0(arg0, arg1);
+            return ret;
+        },
+        __wbindgen_generic_0000000000000002: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(String) -> Externref`.
+            const ret = getStringFromWasm0(arg0, arg1);
+            return ret;
+        },
         __wbindgen_init_externref_table: function() {
             const table = wasm.__wbindgen_externrefs;
             table.set(0, undefined);
@@ -17,11 +202,100 @@ function __wbg_get_imports() {
     };
 }
 
+const WorldEngineFinalization = (typeof FinalizationRegistry === 'undefined')
+    ? { register: () => {}, unregister: () => {} }
+    : new FinalizationRegistry(ptr => wasm.__wbg_worldengine_free(ptr, 1));
+
+function getArrayF32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getFloat32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU32FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint32ArrayMemory0().subarray(ptr / 4, ptr / 4 + len);
+}
+
+function getArrayU8FromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return getUint8ArrayMemory0().subarray(ptr / 1, ptr / 1 + len);
+}
+
+let cachedFloat32ArrayMemory0 = null;
+function getFloat32ArrayMemory0() {
+    if (cachedFloat32ArrayMemory0 === null || cachedFloat32ArrayMemory0.byteLength === 0) {
+        cachedFloat32ArrayMemory0 = new Float32Array(wasm.memory.buffer);
+    }
+    return cachedFloat32ArrayMemory0;
+}
+
+let cachedFloat64ArrayMemory0 = null;
+function getFloat64ArrayMemory0() {
+    if (cachedFloat64ArrayMemory0 === null || cachedFloat64ArrayMemory0.byteLength === 0) {
+        cachedFloat64ArrayMemory0 = new Float64Array(wasm.memory.buffer);
+    }
+    return cachedFloat64ArrayMemory0;
+}
+
+function getStringFromWasm0(ptr, len) {
+    ptr = ptr >>> 0;
+    return decodeText(getUint8ArrayMemory0().subarray(ptr, ptr + len));
+}
+
+let cachedUint32ArrayMemory0 = null;
+function getUint32ArrayMemory0() {
+    if (cachedUint32ArrayMemory0 === null || cachedUint32ArrayMemory0.byteLength === 0) {
+        cachedUint32ArrayMemory0 = new Uint32Array(wasm.memory.buffer);
+    }
+    return cachedUint32ArrayMemory0;
+}
+
+let cachedUint8ArrayMemory0 = null;
+function getUint8ArrayMemory0() {
+    if (cachedUint8ArrayMemory0 === null || cachedUint8ArrayMemory0.byteLength === 0) {
+        cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
+    }
+    return cachedUint8ArrayMemory0;
+}
+
+function passArrayF64ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 8, 8) >>> 0;
+    getFloat64ArrayMemory0().set(arg, ptr / 8);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
+}
+
+function takeFromExternrefTable0(idx) {
+    const value = wasm.__wbindgen_externrefs.get(idx);
+    wasm.__externref_table_dealloc(idx);
+    return value;
+}
+
+let cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+cachedTextDecoder.decode();
+const MAX_SAFARI_DECODE_BYTES = 2146435072;
+let numBytesDecoded = 0;
+function decodeText(bytes) {
+    numBytesDecoded += bytes.length;
+    if (numBytesDecoded >= MAX_SAFARI_DECODE_BYTES) {
+        cachedTextDecoder = new TextDecoder('utf-8', { ignoreBOM: true });
+        cachedTextDecoder.decode();
+        numBytesDecoded = bytes.length;
+    }
+    return cachedTextDecoder.decode(bytes);
+}
+
+let WASM_VECTOR_LEN = 0;
+
 let wasmModule, wasmInstance, wasm;
 function __wbg_finalize_init(instance, module) {
     wasmInstance = instance;
     wasm = instance.exports;
     wasmModule = module;
+    cachedFloat32ArrayMemory0 = null;
+    cachedFloat64ArrayMemory0 = null;
+    cachedUint32ArrayMemory0 = null;
+    cachedUint8ArrayMemory0 = null;
     wasm.__wbindgen_start();
     return wasm;
 }
