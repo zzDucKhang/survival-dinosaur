@@ -1,0 +1,15 @@
+{
+  "name": "dino-wasm-core",
+  "type": "module",
+  "version": "0.1.0",
+  "files": [
+    "dino_wasm_core_bg.wasm",
+    "dino_wasm_core.js",
+    "dino_wasm_core.d.ts"
+  ],
+  "main": "dino_wasm_core.js",
+  "types": "dino_wasm_core.d.ts",
+  "sideEffects": [
+    "./snippets/*"
+  ]
+}
