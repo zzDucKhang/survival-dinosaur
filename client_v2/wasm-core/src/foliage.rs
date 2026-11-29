@@ -33,9 +33,41 @@ pub struct WorldProps {
     pub layers: [Vec<PropInstance>; LAYER_COUNT],
 }
 
+struct FootprintSample {
+    h_center: f64,
+    h_min: f64,
+    h_max: f64,
+    h_avg: f64,
+    slope_x: f32,
+    slope_z: f32,
+}
+
+fn sample_footprint(x: f64, z: f64, r: f64, cfg: &WorldConfig) -> FootprintSample {
+    let rad = r.max(0.6);
+    let hc = get_mesh_terrain_height(x, z, cfg);
+    let hl = get_mesh_terrain_height(x - rad, z, cfg);
+    let hr = get_mesh_terrain_height(x + rad, z, cfg);
+    let hd = get_mesh_terrain_height(x, z - rad, cfg);
+    let hu = get_mesh_terrain_height(x, z + rad, cfg);
+
+    let h_min = hc.min(hl).min(hr).min(hd).min(hu);
+    let h_max = hc.max(hl).max(hr).max(hd).max(hu);
+    let h_avg = (hc + hl + hr + hd + hu) * 0.2;
+    let inv_span = 1.0 / (2.0 * rad);
+
+    FootprintSample {
+        h_center: hc,
+        h_min,
+        h_max,
+        h_avg,
+        slope_x: ((hr - hl) * inv_span) as f32,
+        slope_z: ((hu - hd) * inv_span) as f32,
+    }
+}
+
 impl WorldProps {
     pub fn build(cfg: &WorldConfig) -> Self {
-        let mut rocks = Vec::with_capacity(cfg.rock_count.max(1));
+        let mut rocks = Vec::with_capacity(cfg.rock_count.max(1) * 2);
         let mut layers: [Vec<PropInstance>; LAYER_COUNT] = Default::default();
 
         let count = cfg.rock_count.max(1);
@@ -63,29 +95,36 @@ impl WorldProps {
             let sz = 1.6 + (i % 3) as f64 * 1.45;
             let radius = sx.max(sz) * 1.15;
 
+            let fp = sample_footprint(x, z, radius * 0.55, cfg);
+            // Bỏ qua đá trên vách dựng đứng để không bị treo lơ lửng
+            if fp.h_max - fp.h_min > sy * 0.9 + 2.4 {
+                continue;
+            }
+
             let rock_idx = rocks.len();
             rocks.push(RockObstacle { x, z, radius });
 
-            let gy = get_mesh_terrain_height(x, z, cfg) as f32;
+            // Gốc đáy đá đã đưa về y=0 ở PropInstancer: chôn nhẹ dưới h_min 20% để không bao giờ hở chân trên dốc
+            let base_y = (fp.h_min as f32) - (sy as f32) * 0.14;
             let layer_idx = if rock_idx % 3 == 0 { 1 } else { 0 };
-            let mat = compose_mat4(
+            let mat = compose_slope_aligned_mat4(
                 x as f32,
-                gy - 0.35,
+                base_y,
                 z as f32,
                 (i as f32) * 0.9,
-                0.0,
-                0.0,
+                (fp.slope_x * 0.45).clamp(-0.28, 0.28),
+                (fp.slope_z * 0.45).clamp(-0.28, 0.28),
                 (sx as f32) * 0.72,
                 (sy as f32) * 0.62,
                 (sz as f32) * 0.72,
             );
             layers[layer_idx].push(PropInstance {
                 x: x as f32,
-                y: gy + (sy as f32) * 0.35,
+                y: base_y + (sy as f32) * 0.45,
                 z: z as f32,
-                cull_radius: (radius as f32) * 1.45,
+                cull_radius: (radius as f32) * 1.55,
                 tier: CullTier::Rock,
-                extra_radius: radius as f32,
+                extra_radius: (radius as f32) + 2.0,
                 density_rank: 0.0,
                 matrix: mat,
             });
@@ -104,6 +143,10 @@ impl WorldProps {
             sink_y_mult: f32,
             center_y_mult: f32,
             cull_r_mult: f32,
+            footprint_mult: f64,
+            max_relief_base: f64,
+            max_relief_scale: f64,
+            align_to_slope: bool,
             solid_threshold: f32,
             trunk_radius_mult: f64,
             tier: CullTier,
@@ -121,14 +164,18 @@ impl WorldProps {
                 min_y: -14.0,
                 max_y: 23.0,
                 scales: &[0.95, 1.45, 2.25, 3.20, 4.25],
-                sink_y_mult: 0.22,
+                sink_y_mult: 0.16,
                 center_y_mult: 4.5,
                 cull_r_mult: 12.0,
+                footprint_mult: 0.6,
+                max_relief_base: 2.8,
+                max_relief_scale: 0.15,
+                align_to_slope: false,
                 solid_threshold: 2.0,
                 trunk_radius_mult: 0.52,
                 tier: CullTier::Tree,
             },
-            // Cây thông non -> phóng to x3..x10 thành cây bé (~3.7m) đến cây thông cao lớn (~15m)
+            // Cây thông non -> cây bé (~3.7m) đến cây thông cao lớn (~15m)
             LayerSpec {
                 layer_idx: 3,
                 count: 95,
@@ -139,14 +186,18 @@ impl WorldProps {
                 min_y: -14.0,
                 max_y: 22.0,
                 scales: &[3.2, 5.8, 9.4, 13.0],
-                sink_y_mult: 0.08,
+                sink_y_mult: 0.04,
                 center_y_mult: 0.65,
                 cull_r_mult: 2.2,
+                footprint_mult: 0.18,
+                max_relief_base: 2.6,
+                max_relief_scale: 0.05,
+                align_to_slope: false,
                 solid_threshold: 8.0,
                 trunk_radius_mult: 0.14,
                 tier: CullTier::Tree,
             },
-            // Dương xỉ tiền sử: kích thước đa dạng từ bụi nhỏ đến khổng lồ
+            // Dương xỉ tiền sử: bám nghiêng theo sườn đồi để không hở rìa lá hay chìm đất
             LayerSpec {
                 layer_idx: 4,
                 count: 180,
@@ -156,15 +207,19 @@ impl WorldProps {
                 phase: 0.55,
                 min_y: -14.0,
                 max_y: 18.0,
-                scales: &[2.2, 3.6, 5.4, 7.5],
-                sink_y_mult: 0.05,
+                scales: &[1.6, 2.5, 3.6, 5.0],
+                sink_y_mult: 0.06,
                 center_y_mult: 0.4,
                 cull_r_mult: 3.0,
+                footprint_mult: 0.85,
+                max_relief_base: 1.5,
+                max_relief_scale: 0.35,
+                align_to_slope: true,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
             },
-            // Bụi cỏ dại cao lớn
+            // Bụi cỏ dại tiền sử: bám nghiêng theo địa hình
             LayerSpec {
                 layer_idx: 5,
                 count: 190,
@@ -174,10 +229,14 @@ impl WorldProps {
                 phase: 2.1,
                 min_y: -14.0,
                 max_y: 16.0,
-                scales: &[1.8, 2.8, 3.8, 5.0],
-                sink_y_mult: 0.04,
+                scales: &[1.4, 2.2, 3.2, 4.4],
+                sink_y_mult: 0.05,
                 center_y_mult: 0.4,
                 cull_r_mult: 3.0,
+                footprint_mult: 0.85,
+                max_relief_base: 1.4,
+                max_relief_scale: 0.35,
+                align_to_slope: true,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
@@ -194,11 +253,15 @@ impl WorldProps {
                 if is_near_water(x, z, cfg) {
                     continue;
                 }
-                let y = get_mesh_terrain_height(x, z, cfg);
-                if y < sp.min_y || y > sp.max_y {
+                let s = sp.scales[i % sp.scales.len()];
+                let fp = sample_footprint(x, z, (s as f64) * sp.footprint_mult, cfg);
+                if fp.h_center < sp.min_y || fp.h_center > sp.max_y {
                     continue;
                 }
-                let s = sp.scales[i % sp.scales.len()];
+                if fp.h_max - fp.h_min > sp.max_relief_base + (s as f64) * sp.max_relief_scale {
+                    continue;
+                }
+
                 if s >= sp.solid_threshold && sp.trunk_radius_mult > 0.0 {
                     rocks.push(RockObstacle {
                         x,
@@ -206,23 +269,34 @@ impl WorldProps {
                         radius: (s as f64) * sp.trunk_radius_mult,
                     });
                 }
-                let tilt_x = ((i % 5) as f32 - 2.0) * 0.012;
-                let tilt_z = ((i % 3) as f32 - 1.0) * 0.012;
+
                 let yaw = (i as f32) * 1.43;
-                let mat = compose_mat4(
-                    x as f32,
-                    (y as f32) - sp.sink_y_mult * s,
-                    z as f32,
-                    yaw,
-                    tilt_x,
-                    tilt_z,
-                    s,
-                    s,
-                    s,
-                );
+                let (base_y, mat) = if sp.align_to_slope {
+                    let by = (fp.h_center.min(fp.h_avg) as f32) - sp.sink_y_mult * s;
+                    let m = compose_slope_aligned_mat4(
+                        x as f32,
+                        by,
+                        z as f32,
+                        yaw,
+                        fp.slope_x.clamp(-0.42, 0.42),
+                        fp.slope_z.clamp(-0.42, 0.42),
+                        s,
+                        s,
+                        s,
+                    );
+                    (by, m)
+                } else {
+                    // Cây đứng thẳng: cắm xuống h_min của gốc thân để không bao giờ hở gốc trên sườn dốc
+                    let by = (fp.h_min as f32) - sp.sink_y_mult * s;
+                    let tilt_x = ((i % 5) as f32 - 2.0) * 0.01;
+                    let tilt_z = ((i % 3) as f32 - 1.0) * 0.01;
+                    let m = compose_mat4(x as f32, by, z as f32, yaw, tilt_x, tilt_z, s, s, s);
+                    (by, m)
+                };
+
                 layers[sp.layer_idx].push(PropInstance {
                     x: x as f32,
-                    y: (y as f32) + sp.center_y_mult * s,
+                    y: base_y + sp.center_y_mult * s,
                     z: z as f32,
                     cull_radius: sp.cull_r_mult * s,
                     tier: sp.tier,
@@ -292,23 +366,75 @@ fn push_shore_ring(
         let r = radius + 2.8 + (i % 4) as f64 * 1.3;
         let x = lx + a.cos() * r;
         let z = lz + a.sin() * r;
-        let y = get_mesh_terrain_height(x, z, cfg);
-        if y > -0.7 && y < 2.6 {
-            let s = 1.25 + (i % 3) as f32 * 0.3;
-            let mat =
-                compose_mat4(x as f32, (y as f32) - 0.04, z as f32, a as f32, 0.0, 0.0, s, s, s);
+        let s = 1.45 + (i % 3) as f32 * 0.45;
+        let fp = sample_footprint(x, z, (s as f64) * 0.75, cfg);
+        if fp.h_center > -0.7 && fp.h_center < 2.6 {
+            let base_y = (fp.h_center.min(fp.h_avg) as f32) - 0.04 * s;
+            let mat = compose_slope_aligned_mat4(
+                x as f32,
+                base_y,
+                z as f32,
+                a as f32,
+                fp.slope_x.clamp(-0.35, 0.35),
+                fp.slope_z.clamp(-0.35, 0.35),
+                s,
+                s,
+                s,
+            );
             out.push(PropInstance {
                 x: x as f32,
-                y: (y as f32) + 0.6 * s,
+                y: base_y + 0.5 * s,
                 z: z as f32,
-                cull_radius: 2.2 * s,
+                cull_radius: 3.0 * s,
                 tier: CullTier::Detail,
-                extra_radius: 2.0,
+                extra_radius: 8.0,
                 density_rank: ((i * 37) % 100) as f32 / 100.0,
                 matrix: mat,
             });
         }
     }
+}
+
+/// Dựng ma trận bám sát độ dốc mặt đất quanh trục Y bất kỳ (tránh bay/lún ở một đầu bụi cây hoặc tảng đá).
+#[allow(clippy::too_many_arguments)]
+fn compose_slope_aligned_mat4(
+    tx: f32,
+    ty: f32,
+    tz: f32,
+    yaw: f32,
+    slope_x: f32,
+    slope_z: f32,
+    sx: f32,
+    sy: f32,
+    sz: f32,
+) -> [f32; 16] {
+    let mut ux = -slope_x;
+    let mut uy = 1.0f32;
+    let mut uz = -slope_z;
+    let u_len = (ux * ux + uy * uy + uz * uz).sqrt().max(1e-5);
+    ux /= u_len;
+    uy /= u_len;
+    uz /= u_len;
+
+    let (fx_h, fz_h) = yaw.sin_cos();
+    let mut rx = uy * fz_h;
+    let mut ry = uz * fx_h - ux * fz_h;
+    let mut rz = -uy * fx_h;
+    let r_len = (rx * rx + ry * ry + rz * rz).sqrt().max(1e-5);
+    rx /= r_len;
+    ry /= r_len;
+    rz /= r_len;
+
+    let fx = ry * uz - rz * uy;
+    let fy = rz * ux - rx * uz;
+    let fz = rx * uy - ry * ux;
+
+    [
+        rx * sx, ry * sx, rz * sx, 0.0,
+        ux * sy, uy * sy, uz * sy, 0.0,
+        fx * sz, fy * sz, fz * sz, 0.0,
+        tx,      ty,      tz,      1.0,
+    ]
 }
 
 #[allow(clippy::too_many_arguments)]

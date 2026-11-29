@@ -316,7 +316,7 @@ fn simplify_surface_clustering(
         max_p[2] = max_p[2].max(pz);
     }
 
-    let mut grid = ((target_tris as f32 / 3.5).sqrt().round() as u32).clamp(6, 48);
+    let mut grid = ((target_tris as f32 / 3.5).sqrt().round() as u32).clamp(10, 48);
     let mut res = run_clustering_pass(
         positions,
         normals,

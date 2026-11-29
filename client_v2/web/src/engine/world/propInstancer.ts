@@ -146,7 +146,7 @@ export class PropInstancer {
       layerId: 2,
       url: `/${envManifest.spruceTree}`,
       alphaMask: true,
-      alphaCutoff: 0.28,
+      alphaCutoff: 0.15,
       stageDelayMs: 180,
       nearTargetTris: 15000,
       farTargetTris: 4800,
@@ -155,16 +155,16 @@ export class PropInstancer {
       layerId: 3,
       url: `/${envManifest.pineSapling}`,
       alphaMask: true,
-      alphaCutoff: 0.28,
+      alphaCutoff: 0.15,
       stageDelayMs: 300,
-      nearTargetTris: 26000,
-      farTargetTris: 6500,
+      nearTargetTris: 22000,
+      farTargetTris: 5800,
     },
     {
       layerId: 4,
       url: `/${envManifest.fern}`,
       alphaMask: true,
-      alphaCutoff: 0.28,
+      alphaCutoff: 0.15,
       stageDelayMs: 450,
       nearTargetTris: 7000,
       farTargetTris: 0,
@@ -173,7 +173,7 @@ export class PropInstancer {
       layerId: 5,
       url: `/${envManifest.weed}`,
       alphaMask: true,
-      alphaCutoff: 0.28,
+      alphaCutoff: 0.15,
       stageDelayMs: 600,
       nearTargetTris: 8500,
       farTargetTris: 0,
@@ -217,7 +217,8 @@ export class PropInstancer {
       const nears: THREE.InstancedMesh[] = [];
       const fars: THREE.InstancedMesh[] = [];
       let subCount = 0;
-      const castShadow = true;
+      const isDetailLayer = cfg.layerId >= 4;
+      const castShadow = !isDetailLayer;
       const receiveShadow = this.lastQuality !== "low";
 
       // Tính tâm gốc (X, Z) và đáy (Y) để đưa mọi cây/thực vật về đúng gốc (0, 0, 0), tránh mọc lệch tâm lơ lửng trên trời
@@ -248,7 +249,7 @@ export class PropInstancer {
       let offsetY = 0;
       let offsetZ = 0;
       const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
-      if (!isRockLayer && !anchorBox.isEmpty()) {
+      if (!anchorBox.isEmpty()) {
         const refBox = hasTrunkBox ? trunkBox : anchorBox;
         offsetX = -(refBox.min.x + refBox.max.x) * 0.5;
         offsetZ = -(refBox.min.z + refBox.max.z) * 0.5;
@@ -293,6 +294,8 @@ export class PropInstancer {
         nearInst.castShadow = castShadow;
         nearInst.receiveShadow = receiveShadow && isRockLayer;
         nearInst.frustumCulled = false;
+        nearInst.matrixAutoUpdate = false;
+        nearInst.updateMatrix();
         nearInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
         this.scene.add(nearInst);
         nears.push(nearInst);
@@ -310,6 +313,8 @@ export class PropInstancer {
             farInst.castShadow = false;
             farInst.receiveShadow = false;
             farInst.frustumCulled = false;
+            farInst.matrixAutoUpdate = false;
+            farInst.updateMatrix();
             farInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
             this.scene.add(farInst);
             fars.push(farInst);
@@ -350,8 +355,9 @@ export class PropInstancer {
       const receiveShadow = quality !== "low";
       for (const [layerId, meshes] of this.nearMeshes) {
         const isRock = layerId === 0 || layerId === 1;
+        const isDetail = layerId >= 4;
         for (const inst of meshes) {
-          inst.castShadow = true;
+          inst.castShadow = !isDetail;
           inst.receiveShadow = receiveShadow && isRock;
         }
       }

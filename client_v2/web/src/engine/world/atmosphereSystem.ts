@@ -256,11 +256,21 @@ export class AtmosphereSystem {
     this.sunLight.castShadow = true;
     this.applyShadowQuality(quality);
 
+    const shadowTexel =
+      quality === "high"
+        ? (2 * 74) / 2048
+        : quality === "medium"
+          ? (2 * 52) / 1024
+          : (2 * 34) / 512;
+    const snapX = Math.round(focusPos.x / shadowTexel) * shadowTexel;
+    const snapY = Math.round(focusPos.y / shadowTexel) * shadowTexel;
+    const snapZ = Math.round(focusPos.z / shadowTexel) * shadowTexel;
+
     if (day >= 0.22) {
       this.sunLight.position.set(
-        focusPos.x + sunDirX * 0.5,
-        focusPos.y + Math.max(36, sunDirY),
-        focusPos.z + 30,
+        snapX + sunDirX * 0.5,
+        snapY + Math.max(36, sunDirY),
+        snapZ + 30,
       );
       this.sunLight.intensity = (1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;
       const c =
@@ -272,15 +282,15 @@ export class AtmosphereSystem {
       this.sunLight.color.setRGB(c[0], c[1], c[2]);
     } else {
       this.sunLight.position.set(
-        focusPos.x - sunDirX * 0.5,
-        focusPos.y + Math.max(42, Math.abs(sunDirY)),
-        focusPos.z - 27.5,
+        snapX - sunDirX * 0.5,
+        snapY + Math.max(42, Math.abs(sunDirY)),
+        snapZ - 27.5,
       );
       this.sunLight.intensity =
         0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;
       this.sunLight.color.setRGB(0.72, 0.83, 1.0);
     }
-    this.sunLight.target.position.copy(focusPos);
+    this.sunLight.target.position.set(snapX, snapY, snapZ);
     this.sunLight.target.updateMatrixWorld();
 
     this.hemiLight.intensity = (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7;

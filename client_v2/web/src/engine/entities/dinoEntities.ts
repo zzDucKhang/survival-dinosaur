@@ -231,8 +231,9 @@ export class DinoEntityManager {
 
       let animDt = dt;
       if (distSq > 45 * 45) {
+        const stepInterval = distSq > 95 * 95 ? 0.1 : 0.066;
         entry.animAccum += dt;
-        if (entry.animAccum < 0.066) {
+        if (entry.animAccum < stepInterval) {
           animDt = 0;
         } else {
           animDt = entry.animAccum;

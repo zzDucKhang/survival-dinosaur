@@ -152,14 +152,23 @@ export class WorldItemsManager {
           const std = srcMat as THREE.MeshStandardMaterial;
           const baseGeom = obj.geometry.clone();
           baseGeom.applyMatrix4(obj.matrixWorld);
+          baseGeom.computeBoundingBox();
+          if (baseGeom.boundingBox) {
+            const b = baseGeom.boundingBox;
+            baseGeom.translate(
+              -(b.min.x + b.max.x) * 0.5,
+              -b.min.y,
+              -(b.min.z + b.max.z) * 0.5,
+            );
+          }
           baseGeom.deleteAttribute("tangent");
           baseGeom.scale(2.1, 2.1, 2.1);
-          baseGeom.translate(0, -0.05, 0);
+          baseGeom.translate(0, -0.08, 0);
 
           const optGeom = simplifyGeometryWithWasm(
             this.math,
             baseGeom,
-            2200,
+            3200,
             true,
           );
           if (optGeom !== baseGeom) baseGeom.dispose();
@@ -172,7 +181,7 @@ export class WorldItemsManager {
             side: THREE.DoubleSide,
           });
           if (map) {
-            mat.alphaTest = 0.44;
+            mat.alphaTest = 0.15;
             mat.transparent = false;
           }
 

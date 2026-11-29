@@ -47,6 +47,8 @@ export class TerrainChunkSystem {
         mesh.receiveShadow = true;
         mesh.castShadow = false;
         mesh.frustumCulled = true; // Chỉ vẽ những mảnh đất nằm trong tầm nhìn camera
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
         this.group.add(mesh);
         this.geometries.push(geom);
       }
