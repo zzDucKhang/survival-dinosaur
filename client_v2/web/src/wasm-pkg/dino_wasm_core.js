@@ -11,6 +11,14 @@ export class WorldEngine {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_worldengine_free(ptr, 0);
     }
+    /**
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} grid_size
+     */
+    build_terrain_chunk(cx, cz, grid_size) {
+        wasm.worldengine_build_terrain_chunk(this.__wbg_ptr, cx, cz, grid_size);
+    }
     build_terrain() {
         wasm.worldengine_build_terrain(this.__wbg_ptr);
     }
@@ -32,6 +40,31 @@ export class WorldEngine {
      */
     cull_props(player_x, player_z, tree_max, rock_max, detail_max, density_limit) {
         wasm.worldengine_cull_props(this.__wbg_ptr, player_x, player_z, tree_max, rock_max, detail_max, density_limit);
+    }
+    /**
+     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
+     * @param {number} cam_x
+     * @param {number} cam_z
+     * @param {Float32Array | number[]} frustum_planes
+     * @param {number} tree_near
+     * @param {number} tree_far
+     * @param {number} rock_near
+     * @param {number} rock_far
+     * @param {number} detail_max
+     * @param {number} density_limit
+     */
+    cull_props_frustum(cam_x, cam_z, frustum_planes, tree_near, tree_far, rock_near, rock_far, detail_max, density_limit) {
+        const val2 = +cam_x;
+        const val3 = +cam_z;
+        const val4 = +tree_near;
+        const val5 = +tree_far;
+        const val6 = +rock_near;
+        const val7 = +rock_far;
+        const val8 = +detail_max;
+        const val9 = +density_limit;
+        const ptr0 = passArrayF32ToWasm0(frustum_planes, wasm.__wbindgen_malloc);
+        const len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_cull_props_frustum(this.__wbg_ptr, val2, val3, ptr0, len0, val4, val5, val6, val7, val8, val9);
     }
     /**
      * @param {number} x
@@ -159,8 +192,26 @@ export class WorldEngine {
      * @param {Float32Array} dst
      * @returns {number}
      */
+    write_layer_far_matrices(layer_id, dst) {
+        const ret = wasm.worldengine_write_layer_far_matrices(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
     write_layer_matrices(layer_id, dst) {
         const ret = wasm.worldengine_write_layer_matrices(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_layer_near_matrices(layer_id, dst) {
+        const ret = wasm.worldengine_write_layer_near_matrices(this.__wbg_ptr, layer_id, dst);
         return ret >>> 0;
     }
 }
@@ -256,6 +307,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArrayF32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getFloat32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF64ToWasm0(arg, malloc) {

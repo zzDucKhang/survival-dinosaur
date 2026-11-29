@@ -4,9 +4,14 @@
 export class WorldEngine {
     free(): void;
     [Symbol.dispose](): void;
+    build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
     calc_growth_visual_scale(growth: number): number;
     cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
+    /**
+     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
+     */
+    cull_props_frustum(cam_x: number, cam_z: number, frustum_planes: Float32Array | number[], tree_near: number, tree_far: number, rock_near: number, rock_far: number, detail_max: number, density_limit: number): void;
     get_entity_ground_height(x: number, z: number): number;
     get_mesh_terrain_height(x: number, z: number): number;
     get_terrain_height(x: number, z: number): number;
@@ -20,7 +25,9 @@ export class WorldEngine {
     take_terrain_normals(): Float32Array;
     take_terrain_positions(): Float32Array;
     take_terrain_uvs(): Float32Array;
+    write_layer_far_matrices(layer_id: number, dst: Float32Array): number;
     write_layer_matrices(layer_id: number, dst: Float32Array): number;
+    write_layer_near_matrices(layer_id: number, dst: Float32Array): number;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -29,8 +36,10 @@ export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_worldengine_free: (a: number, b: number) => void;
     readonly worldengine_build_terrain: (a: number) => void;
+    readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
     readonly worldengine_cull_props: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
+    readonly worldengine_cull_props_frustum: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
     readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
@@ -44,11 +53,13 @@ export interface InitOutput {
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
+    readonly worldengine_write_layer_far_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
+    readonly worldengine_write_layer_near_matrices: (a: number, b: number, c: any) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
 
