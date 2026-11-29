@@ -101,7 +101,7 @@ impl WorldProps {
             min_y: f64,
             max_y: f64,
             scales: &'static [f32],
-            sink_y: f32,
+            sink_y_mult: f32,
             center_y_mult: f32,
             cull_r_mult: f32,
             solid_threshold: f32,
@@ -121,8 +121,8 @@ impl WorldProps {
                 min_y: -14.0,
                 max_y: 23.0,
                 scales: &[0.95, 1.45, 2.25, 3.20, 4.25],
-                sink_y: 0.25,
-                center_y_mult: 5.5,
+                sink_y_mult: 0.22,
+                center_y_mult: 4.5,
                 cull_r_mult: 9.2,
                 solid_threshold: 2.0,
                 trunk_radius_mult: 0.52,
@@ -139,7 +139,7 @@ impl WorldProps {
                 min_y: -14.0,
                 max_y: 22.0,
                 scales: &[3.2, 5.8, 9.4, 13.0],
-                sink_y: 0.14,
+                sink_y_mult: 0.08,
                 center_y_mult: 0.65,
                 cull_r_mult: 1.45,
                 solid_threshold: 8.0,
@@ -156,9 +156,9 @@ impl WorldProps {
                 phase: 0.55,
                 min_y: -14.0,
                 max_y: 18.0,
-                scales: &[2.2, 3.4, 4.8, 6.6],
-                sink_y: 0.05,
-                center_y_mult: 0.6,
+                scales: &[2.2, 3.6, 5.4, 7.5],
+                sink_y_mult: 0.05,
+                center_y_mult: 0.4,
                 cull_r_mult: 2.2,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
@@ -174,9 +174,9 @@ impl WorldProps {
                 phase: 2.1,
                 min_y: -14.0,
                 max_y: 16.0,
-                scales: &[2.0, 3.1, 4.4, 5.8, 7.2],
-                sink_y: 0.04,
-                center_y_mult: 0.6,
+                scales: &[1.8, 2.8, 3.8, 5.0],
+                sink_y_mult: 0.04,
+                center_y_mult: 0.4,
                 cull_r_mult: 2.2,
                 solid_threshold: f32::MAX,
                 trunk_radius_mult: 0.0,
@@ -206,12 +206,12 @@ impl WorldProps {
                         radius: (s as f64) * sp.trunk_radius_mult,
                     });
                 }
-                let tilt_x = ((i % 5) as f32 - 2.0) * 0.015;
-                let tilt_z = ((i % 3) as f32 - 1.0) * 0.015;
+                let tilt_x = ((i % 5) as f32 - 2.0) * 0.012;
+                let tilt_z = ((i % 3) as f32 - 1.0) * 0.012;
                 let yaw = (i as f32) * 1.43;
                 let mat = compose_mat4(
                     x as f32,
-                    (y as f32) - sp.sink_y,
+                    (y as f32) - sp.sink_y_mult * s,
                     z as f32,
                     yaw,
                     tilt_x,

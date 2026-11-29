@@ -146,27 +146,27 @@ export class PropInstancer {
       layerId: 2,
       url: `/${envManifest.spruceTree}`,
       alphaMask: true,
-      alphaCutoff: 0.45,
+      alphaCutoff: 0.3,
       stageDelayMs: 180,
-      nearTargetTris: 5800,
-      farTargetTris: 900,
+      nearTargetTris: 11000,
+      farTargetTris: 1800,
     },
     {
       layerId: 3,
       url: `/${envManifest.pineSapling}`,
       alphaMask: true,
-      alphaCutoff: 0.45,
+      alphaCutoff: 0.3,
       stageDelayMs: 300,
-      nearTargetTris: 5200,
-      farTargetTris: 950,
+      nearTargetTris: 16000,
+      farTargetTris: 2600,
     },
     {
       layerId: 4,
       url: `/${envManifest.fern}`,
       alphaMask: true,
-      alphaCutoff: 0.46,
+      alphaCutoff: 0.3,
       stageDelayMs: 600,
-      nearTargetTris: 2200,
+      nearTargetTris: 7000,
       farTargetTris: 0,
       skipOnLow: true,
     },
@@ -174,9 +174,9 @@ export class PropInstancer {
       layerId: 5,
       url: `/${envManifest.weed}`,
       alphaMask: true,
-      alphaCutoff: 0.46,
+      alphaCutoff: 0.3,
       stageDelayMs: 800,
-      nearTargetTris: 2000,
+      nearTargetTris: 8500,
       farTargetTris: 0,
       skipOnLow: true,
     },
@@ -221,21 +221,50 @@ export class PropInstancer {
       let subCount = 0;
       const castShadow = this.lastQuality === "high";
 
+      // Tính tâm gốc (X, Z) và đáy (Y) để đưa mọi cây/thực vật về đúng gốc (0, 0, 0), tránh mọc lệch tâm lơ lửng trên trời
+      const keptMeshes: THREE.Mesh[] = [];
+      const anchorBox = new THREE.Box3();
+      const trunkBox = new THREE.Box3();
+      let hasTrunkBox = false;
+
       gltf.scene.traverse((obj) => {
         if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
         if (isExcludedMesh(obj.name) || isExcludedMesh(obj.parent?.name || "")) return;
-        if (cfg.maxSubMeshes && subCount >= cfg.maxSubMeshes) return;
-
         const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
-        // Bỏ qua khối hình nhân/vật tham chiếu không có texture lẫn trong model
         if (srcMat instanceof THREE.MeshStandardMaterial && !srcMat.map) {
           disposeUnusedStandardMaps(obj.material);
           obj.geometry.dispose();
           return;
         }
+        keptMeshes.push(obj);
+        const box = new THREE.Box3().setFromObject(obj);
+        anchorBox.union(box);
+        if (cfg.layerId === 2 && obj.name.toLowerCase().includes("tree")) {
+          trunkBox.copy(box);
+          hasTrunkBox = true;
+        }
+      });
 
+      let offsetX = 0;
+      let offsetY = 0;
+      let offsetZ = 0;
+      const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
+      if (!isRockLayer && !anchorBox.isEmpty()) {
+        const refBox = hasTrunkBox ? trunkBox : anchorBox;
+        offsetX = -(refBox.min.x + refBox.max.x) * 0.5;
+        offsetZ = -(refBox.min.z + refBox.max.z) * 0.5;
+        offsetY = -refBox.min.y;
+      }
+
+      for (const obj of keptMeshes) {
+        if (cfg.maxSubMeshes && subCount >= cfg.maxSubMeshes) break;
+
+        const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         const baseGeom = obj.geometry.clone();
         baseGeom.applyMatrix4(obj.matrixWorld);
+        if (offsetX !== 0 || offsetY !== 0 || offsetZ !== 0) {
+          baseGeom.translate(offsetX, offsetY, offsetZ);
+        }
         baseGeom.deleteAttribute("tangent");
 
         const std = srcMat as THREE.MeshStandardMaterial;
@@ -244,7 +273,6 @@ export class PropInstancer {
         const useLeafMask =
           cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
 
-        const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
         const mat = new THREE.MeshLambertMaterial({
           color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
           map,
@@ -295,7 +323,7 @@ export class PropInstancer {
         disposeUnusedStandardMaps(obj.material);
         obj.geometry.dispose();
         subCount++;
-      });
+      }
 
       if (nears.length > 0) {
         this.nearMeshes.set(cfg.layerId, nears);

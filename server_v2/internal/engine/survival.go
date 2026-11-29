@@ -175,8 +175,10 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	if isRaining {
 		thirstWeatherMult = 0.45
 	}
-	p.Hunger = math.Max(0, p.Hunger-dt*0.12*drainMult)
-	p.Thirst = math.Max(0, p.Thirst-dt*0.15*drainMult*thirstWeatherMult)
+	// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
+	const baseDrainPerSec = 1.0 / 60.0
+	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult)
+	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
 
 	// Tăng trưởng tự nhiên tới Apex Titan (125%)
 	if p.Growth < 1.25 && p.Hunger > 20 && p.Thirst > 20 {
