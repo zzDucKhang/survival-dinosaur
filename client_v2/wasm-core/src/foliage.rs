@@ -19,7 +19,9 @@ pub struct RockObstacle {
 #[derive(Clone)]
 pub struct PropInstance {
     pub x: f32,
+    pub y: f32,
     pub z: f32,
+    pub cull_radius: f32,
     pub tier: CullTier,
     pub extra_radius: f32,
     pub density_rank: f32,
@@ -79,7 +81,9 @@ impl WorldProps {
             );
             layers[layer_idx].push(PropInstance {
                 x: x as f32,
+                y: gy + (sy as f32) * 0.35,
                 z: z as f32,
+                cull_radius: (radius as f32) * 1.45,
                 tier: CullTier::Rock,
                 extra_radius: radius as f32,
                 density_rank: 0.0,
@@ -100,6 +104,8 @@ impl WorldProps {
             scale_step: f32,
             scale_mod: usize,
             sink_y: f32,
+            center_y_mult: f32,
+            cull_r_mult: f32,
             tier: CullTier,
         }
 
@@ -117,6 +123,8 @@ impl WorldProps {
                 scale_step: 0.16,
                 scale_mod: 5,
                 sink_y: 0.25,
+                center_y_mult: 5.5,
+                cull_r_mult: 9.2,
                 tier: CullTier::Tree,
             },
             LayerSpec {
@@ -132,6 +140,8 @@ impl WorldProps {
                 scale_step: 0.28,
                 scale_mod: 4,
                 sink_y: 0.14,
+                center_y_mult: 2.0,
+                cull_r_mult: 4.2,
                 tier: CullTier::Tree,
             },
             LayerSpec {
@@ -147,6 +157,8 @@ impl WorldProps {
                 scale_step: 0.32,
                 scale_mod: 4,
                 sink_y: 0.05,
+                center_y_mult: 0.6,
+                cull_r_mult: 2.2,
                 tier: CullTier::Detail,
             },
             LayerSpec {
@@ -162,6 +174,8 @@ impl WorldProps {
                 scale_step: 0.25,
                 scale_mod: 5,
                 sink_y: 0.04,
+                center_y_mult: 0.6,
+                cull_r_mult: 2.2,
                 tier: CullTier::Detail,
             },
         ];
@@ -197,7 +211,9 @@ impl WorldProps {
                 );
                 layers[sp.layer_idx].push(PropInstance {
                     x: x as f32,
+                    y: (y as f32) + sp.center_y_mult * s,
                     z: z as f32,
+                    cull_radius: sp.cull_r_mult * s,
                     tier: sp.tier,
                     extra_radius: if matches!(sp.tier, CullTier::Tree) {
                         8.0
@@ -272,7 +288,9 @@ fn push_shore_ring(
                 compose_mat4(x as f32, (y as f32) - 0.04, z as f32, a as f32, 0.0, 0.0, s, s, s);
             out.push(PropInstance {
                 x: x as f32,
+                y: (y as f32) + 0.6 * s,
                 z: z as f32,
+                cull_radius: 2.2 * s,
                 tier: CullTier::Detail,
                 extra_radius: 2.0,
                 density_rank: ((i * 37) % 100) as f32 / 100.0,

@@ -4,8 +4,8 @@ mod terrain;
 use foliage::{CullTier, WorldProps, LAYER_COUNT};
 use js_sys::Float32Array;
 use terrain::{
-    build_terrain_mesh, get_entity_ground_height, get_mesh_terrain_height, get_terrain_height,
-    is_inside_lake, is_near_water, TerrainMeshBuffers, WorldConfig,
+    build_terrain_chunk, build_terrain_mesh, get_entity_ground_height, get_mesh_terrain_height,
+    get_terrain_height, is_inside_lake, is_near_water, TerrainMeshBuffers, WorldConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -16,7 +16,8 @@ pub struct WorldEngine {
     cfg: WorldConfig,
     props: WorldProps,
     terrain_mesh: Option<TerrainMeshBuffers>,
-    culled_matrices: [Vec<f32>; LAYER_COUNT],
+    near_matrices: [Vec<f32>; LAYER_COUNT],
+    far_matrices: [Vec<f32>; LAYER_COUNT],
 }
 
 #[wasm_bindgen]
@@ -26,19 +27,26 @@ impl WorldEngine {
         let cfg: WorldConfig = serde_json::from_str(EMBED_WORLD)
             .map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;
         let props = WorldProps::build(&cfg);
-        let culled_matrices =
+        let near_matrices =
+            std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
+        let far_matrices =
             std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
 
         Ok(Self {
             cfg,
             props,
             terrain_mesh: None,
-            culled_matrices,
+            near_matrices,
+            far_matrices,
         })
     }
 
     pub fn build_terrain(&mut self) {
         self.terrain_mesh = Some(build_terrain_mesh(&self.cfg));
+    }
+
+    pub fn build_terrain_chunk(&mut self, cx: usize, cz: usize, grid_size: usize) {
+        self.terrain_mesh = Some(build_terrain_chunk(&self.cfg, cx, cz, grid_size));
     }
 
     pub fn take_terrain_positions(&mut self) -> Vec<f32> {
@@ -130,9 +138,43 @@ impl WorldEngine {
         detail_max: f32,
         density_limit: f32,
     ) {
+        self.cull_props_frustum(
+            player_x,
+            player_z,
+            &[],
+            tree_max,
+            tree_max,
+            rock_max,
+            rock_max,
+            detail_max,
+            density_limit,
+        );
+    }
+
+    /// Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
+    #[allow(clippy::too_many_arguments)]
+    pub fn cull_props_frustum(
+        &mut self,
+        cam_x: f32,
+        cam_z: f32,
+        frustum_planes: &[f32],
+        tree_near: f32,
+        tree_far: f32,
+        rock_near: f32,
+        rock_far: f32,
+        detail_max: f32,
+        density_limit: f32,
+    ) {
+        let has_frustum = frustum_planes.len() >= 24;
+        let tree_near_sq = tree_near * tree_near;
+        let rock_near_sq = rock_near * rock_near;
+
         for layer_idx in 0..LAYER_COUNT {
-            let out = &mut self.culled_matrices[layer_idx];
-            out.clear();
+            let near_out = &mut self.near_matrices[layer_idx];
+            let far_out = &mut self.far_matrices[layer_idx];
+            near_out.clear();
+            far_out.clear();
+
             for item in &self.props.layers[layer_idx] {
                 let within_density = match item.tier {
                     CullTier::Tree | CullTier::Detail => item.density_rank <= density_limit,
@@ -141,23 +183,88 @@ impl WorldEngine {
                 if !within_density {
                     continue;
                 }
-                let max_d = match item.tier {
-                    CullTier::Tree => tree_max,
-                    CullTier::Rock => rock_max,
-                    CullTier::Detail => detail_max,
-                } + item.extra_radius;
 
-                let dx = item.x - player_x;
-                let dz = item.z - player_z;
-                if dx * dx + dz * dz <= max_d * max_d {
-                    out.extend_from_slice(&item.matrix);
+                let max_d = match item.tier {
+                    CullTier::Tree => tree_far,
+                    CullTier::Rock => rock_far,
+                    CullTier::Detail => detail_max,
+                };
+                if max_d <= 0.0 {
+                    continue;
+                }
+
+                let dx = item.x - cam_x;
+                let dz = item.z - cam_z;
+                let dist_sq = dx * dx + dz * dz;
+                let limit = max_d + item.extra_radius;
+                if dist_sq > limit * limit {
+                    continue;
+                }
+
+                // Kiểm tra cắt 6 mặt phẳng hình chóp tầm nhìn Camera
+                if has_frustum {
+                    let neg_r = -item.cull_radius;
+                    let mut inside = true;
+                    for p in 0..6 {
+                        let b = p * 4;
+                        let d = frustum_planes[b] * item.x
+                            + frustum_planes[b + 1] * item.y
+                            + frustum_planes[b + 2] * item.z
+                            + frustum_planes[b + 3];
+                        if d < neg_r {
+                            inside = false;
+                            break;
+                        }
+                    }
+                    if !inside {
+                        continue;
+                    }
+                }
+
+                // Tách LOD Gần (model .glb thật) vs LOD Xa (model đa giác thấp siêu nhẹ)
+                match item.tier {
+                    CullTier::Tree => {
+                        if dist_sq <= tree_near_sq {
+                            near_out.extend_from_slice(&item.matrix);
+                        } else {
+                            far_out.extend_from_slice(&item.matrix);
+                        }
+                    }
+                    CullTier::Rock => {
+                        if dist_sq <= rock_near_sq {
+                            near_out.extend_from_slice(&item.matrix);
+                        } else {
+                            far_out.extend_from_slice(&item.matrix);
+                        }
+                    }
+                    CullTier::Detail => {
+                        near_out.extend_from_slice(&item.matrix);
+                    }
                 }
             }
         }
     }
 
     pub fn write_layer_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        let Some(buf) = self.culled_matrices.get(layer_id) else {
+        self.write_layer_near_matrices(layer_id, dst)
+    }
+
+    pub fn write_layer_near_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
+        let Some(buf) = self.near_matrices.get(layer_id) else {
+            return 0;
+        };
+        let count = buf.len() / 16;
+        if count > 0 {
+            unsafe {
+                let view = Float32Array::view(buf);
+                dst.set(&view, 0);
+            }
+        }
+        count as u32
+    }
+
+    pub fn write_layer_far_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
+        let Some(buf) = self.far_matrices.get(layer_id) else {
             return 0;
         };
         let count = buf.len() / 16;

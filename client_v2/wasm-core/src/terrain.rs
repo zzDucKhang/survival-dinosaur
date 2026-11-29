@@ -131,25 +131,45 @@ pub fn get_entity_ground_height(x: f64, z: f64, cfg: &WorldConfig) -> f64 {
 }
 
 pub fn build_terrain_mesh(wcfg: &WorldConfig) -> TerrainMeshBuffers {
-    let segs = wcfg.terrain_segments.max(8);
+    build_terrain_chunk(wcfg, 0, 0, 1)
+}
+
+/// Dựng 1 mảnh địa hình trong lưới `grid_size x grid_size` để hỗ trợ Frustum Culling theo tầm nhìn camera.
+pub fn build_terrain_chunk(
+    wcfg: &WorldConfig,
+    cx: usize,
+    cz: usize,
+    grid_size: usize,
+) -> TerrainMeshBuffers {
+    let grid = grid_size.max(1);
+    let total_segs = wcfg.terrain_segments.max(grid);
+    let ix_start = (cx.min(grid - 1) * total_segs) / grid;
+    let ix_end = ((cx.min(grid - 1) + 1) * total_segs) / grid;
+    let iz_start = (cz.min(grid - 1) * total_segs) / grid;
+    let iz_end = ((cz.min(grid - 1) + 1) * total_segs) / grid;
+
+    let segs_x = ix_end.saturating_sub(ix_start).max(1);
+    let segs_z = iz_end.saturating_sub(iz_start).max(1);
+    let verts_x = segs_x + 1;
+    let verts_z = segs_z + 1;
+    let total_verts = verts_x * verts_z;
+
     let size = wcfg.terrain_size;
     let half = size * 0.5;
-    let step = size / (segs as f64);
-    let verts_per_row = segs + 1;
-    let total_verts = verts_per_row * verts_per_row;
+    let step = size / (total_segs as f64);
+    let eps = step * 0.5;
 
     let mut positions = Vec::with_capacity(total_verts * 3);
     let mut normals = Vec::with_capacity(total_verts * 3);
     let mut uvs = Vec::with_capacity(total_verts * 2);
     let mut colors = Vec::with_capacity(total_verts * 3);
-    let eps = step * 0.5;
 
-    for iz in 0..=segs {
+    for iz in iz_start..=iz_end {
         let z = (iz as f64) * step - half;
-        let v = (iz as f32) / (segs as f32);
-        for ix in 0..=segs {
+        let v = (iz as f32) / (total_segs as f32);
+        for ix in ix_start..=ix_end {
             let x = (ix as f64) * step - half;
-            let u = (ix as f32) / (segs as f32);
+            let u = (ix as f32) / (total_segs as f32);
             let y = get_terrain_height(x, z, wcfg);
 
             positions.push(x as f32);
@@ -182,13 +202,13 @@ pub fn build_terrain_mesh(wcfg: &WorldConfig) -> TerrainMeshBuffers {
         }
     }
 
-    let mut indices = Vec::with_capacity(segs * segs * 6);
-    for iz in 0..segs {
-        for ix in 0..segs {
-            let a = (iz * verts_per_row + ix) as u32;
-            let b = ((iz + 1) * verts_per_row + ix) as u32;
-            let c = ((iz + 1) * verts_per_row + ix + 1) as u32;
-            let d = (iz * verts_per_row + ix + 1) as u32;
+    let mut indices = Vec::with_capacity(segs_x * segs_z * 6);
+    for lz in 0..segs_z {
+        for lx in 0..segs_x {
+            let a = (lz * verts_x + lx) as u32;
+            let b = ((lz + 1) * verts_x + lx) as u32;
+            let c = ((lz + 1) * verts_x + lx + 1) as u32;
+            let d = (lz * verts_x + lx + 1) as u32;
             indices.extend_from_slice(&[a, b, d, b, c, d]);
         }
     }
