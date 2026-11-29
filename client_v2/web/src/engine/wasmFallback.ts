@@ -80,6 +80,16 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     outXyz[2] = rz;
   }
 
+  public resolve_entity_pos_3d(
+    x: number,
+    z: number,
+    radius: number,
+    _stepHeight: number,
+    outXyz: Float64Array,
+  ): void {
+    this.resolve_player_pos(x, z, radius, outXyz);
+  }
+
   public calc_growth_visual_scale(growth: number): number {
     return 0.17 + 1.15 * Math.max(0.3, Math.min(1.35, growth));
   }
@@ -103,13 +113,11 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     const half = cfg.terrainSize * 0.5;
     const step = cfg.terrainSize / totalSegs;
     const eps = step * 0.5;
-
     this.positions = new Float32Array(total * 3);
     this.normals = new Float32Array(total * 3);
     this.uvs = new Float32Array(total * 2);
     this.colors = new Float32Array(total * 3);
     this.indices = new Uint32Array(sx * sz * 6);
-
     let p = 0;
     let uIdx = 0;
     for (let iz = izStart; iz <= izEnd; iz++) {
@@ -137,7 +145,6 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
         p += 3;
       }
     }
-
     let idx = 0;
     for (let lz = 0; lz < sz; lz++) {
       for (let lx = 0; lx < sx; lx++) {
@@ -161,7 +168,7 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public take_terrain_colors(): Float32Array { return this.colors; }
   public take_terrain_indices(): Uint32Array { return this.indices; }
   public layer_capacity(): number { return 0; }
-  public cull_props_frustum(): void {}
+  public cull_props_frustum(): void { }
   public write_layer_near_matrices(): number { return 0; }
   public write_layer_far_matrices(): number { return 0; }
   public build_minimap_rgba(): Uint8Array | null { return null; }

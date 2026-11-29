@@ -154,6 +154,41 @@ function matchClip(
   return { clip: safe ? safe.clip : clips[0], speedMult: 1.0 };
 }
 
+function toFarLambert(mat: THREE.Material): THREE.Material {
+  if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+  return new THREE.MeshLambertMaterial({
+    color: mat.color.clone(),
+    map: mat.map,
+    alphaTest: mat.alphaTest,
+    transparent: mat.transparent,
+    opacity: mat.opacity,
+    side: mat.side,
+    vertexColors: mat.vertexColors,
+  });
+}
+
+function buildFarMaterial(
+  origMat: THREE.Material | THREE.Material[],
+): THREE.Material | THREE.Material[] {
+  return Array.isArray(origMat)
+    ? origMat.map(toFarLambert)
+    : toFarLambert(origMat);
+}
+
+function disposeFarMaterial(
+  farMat: THREE.Material | THREE.Material[] | null,
+  origMat: THREE.Material | THREE.Material[],
+): void {
+  if (!farMat) return;
+  const farList = Array.isArray(farMat) ? farMat : [farMat];
+  const origList = Array.isArray(origMat) ? origMat : [origMat];
+  for (let i = 0; i < farList.length; i++) {
+    if (farList[i] !== origList[i]) {
+      farList[i].dispose();
+    }
+  }
+}
+
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
   private readonly cache = new Map<string, Promise<GLTF>>();
@@ -223,9 +258,11 @@ export class DinoRig {
   private baseOffsetY = 0;
   private disposed = false;
   private quality: GraphicsQuality;
+  private isFarLod = false;
   private readonly boundMeshes: Array<{
     mesh: THREE.Mesh;
     origMat: THREE.Material | THREE.Material[];
+    farMat: THREE.Material | THREE.Material[] | null;
   }> = [];
 
   private mixer: THREE.AnimationMixer | null = null;
@@ -286,10 +323,10 @@ export class DinoRig {
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
         obj.frustumCulled = false;
-        this.boundMeshes.push({ mesh: obj, origMat: obj.material });
+        this.boundMeshes.push({ mesh: obj, origMat: obj.material, farMat: null });
       }
     });
-    this.applyQualityToMeshes();
+    this.applyMeshAppearance();
 
     cloned.updateMatrixWorld(true);
     const box = new THREE.Box3().setFromObject(cloned);
@@ -321,15 +358,29 @@ export class DinoRig {
   public setQuality(quality: GraphicsQuality): void {
     if (this.quality === quality) return;
     this.quality = quality;
-    this.applyQualityToMeshes();
+    this.applyMeshAppearance();
   }
 
-  private applyQualityToMeshes(): void {
-    const receiveShadows = this.quality !== "low";
+  public setDistanceLod(isFar: boolean): void {
+    if (this.isFarLod === isFar) return;
+    this.isFarLod = isFar;
+    this.applyMeshAppearance();
+  }
+
+  private applyMeshAppearance(): void {
+    const castShadows = !this.isFarLod;
+    const receiveShadows = !this.isFarLod && this.quality !== "low";
     for (const entry of this.boundMeshes) {
-      entry.mesh.castShadow = true;
+      entry.mesh.castShadow = castShadows;
       entry.mesh.receiveShadow = receiveShadows;
-      entry.mesh.material = entry.origMat;
+      if (this.isFarLod) {
+        if (!entry.farMat) {
+          entry.farMat = buildFarMaterial(entry.origMat);
+        }
+        entry.mesh.material = entry.farMat;
+      } else {
+        entry.mesh.material = entry.origMat;
+      }
     }
   }
 
@@ -434,6 +485,10 @@ export class DinoRig {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();
+    for (const entry of this.boundMeshes) {
+      disposeFarMaterial(entry.farMat, entry.origMat);
+      entry.farMat = null;
+    }
     this.boundMeshes.length = 0;
     this.hpFillMat.dispose();
     parent.remove(this.root);

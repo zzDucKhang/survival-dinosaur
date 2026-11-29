@@ -1,12 +1,16 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import envManifest from "../../../../shared/env_manifest.json";
-import { bloodTrailsMutable, foodsMutable } from "../../store/mutableCache";
+import {
+  bloodTrailsMutable,
+  foodsMutable,
+  localEngineMutable,
+} from "../../store/mutableCache";
 import type { MapWaypoint } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   disposeUnusedStandardMaps,
-  simplifyGeometryWithWasm,
+  simplifyGeometryCached,
 } from "../world/meshSimplify";
 
 const MAX_BUSHES = 64;
@@ -20,26 +24,31 @@ const BERRY_OFFSETS = [
   new THREE.Vector3(-0.18, 0.62, -0.32),
 ];
 
+function commitInstancedMatrices(inst: THREE.InstancedMesh, count: number): void {
+  inst.count = count;
+  if (count > 0) {
+    inst.instanceMatrix.clearUpdateRanges();
+    inst.instanceMatrix.addUpdateRange(0, count * 16);
+    inst.instanceMatrix.needsUpdate = true;
+  }
+}
+
 export class WorldItemsManager {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
-
   private readonly bushInsts: THREE.InstancedMesh[] = [];
   private readonly bushFallbackInst: THREE.InstancedMesh;
   private readonly berryInst: THREE.InstancedMesh;
   private readonly meatInst: THREE.InstancedMesh;
   private readonly boneInst: THREE.InstancedMesh;
   private readonly bloodInst: THREE.InstancedMesh;
-
   private readonly foodGroundY = new Map<string, number>();
   private readonly bloodGroundY = new Map<string, number>();
   private readonly dummy = new THREE.Object3D();
-
   private wpLastX = Number.NaN;
   private wpLastZ = Number.NaN;
   private wpGroundY = 0;
 
-  // Waypoint beacon
   private readonly wpRoot = new THREE.Group();
   private readonly wpRing: THREE.Mesh;
   private readonly wpPillarGeom = new THREE.CylinderGeometry(0.65, 0.65, 84, 12);
@@ -59,6 +68,11 @@ export class WorldItemsManager {
   });
 
   private disposed = false;
+  private lastFoodsVer = -1;
+  private lastBloodVer = -1;
+  private lastCullX = 99999;
+  private lastCullZ = 99999;
+  private lastHasFern = false;
 
   constructor(
     scene: THREE.Scene,
@@ -129,7 +143,6 @@ export class WorldItemsManager {
       this.bloodInst,
     );
 
-    // Cột sáng Waypoint (tạo sẵn 1 lần, chỉ bật/tắt visible)
     const pillar = new THREE.Mesh(this.wpPillarGeom, this.wpPillarMat);
     pillar.position.y = 42;
     this.wpRing = new THREE.Mesh(this.wpRingGeom, this.wpRingMat);
@@ -139,69 +152,89 @@ export class WorldItemsManager {
     this.wpRoot.visible = false;
     this.scene.add(this.wpRoot);
 
-    void loader
-      .loadAsync(`/${envManifest.fern}`)
-      .then((gltf) => {
-        if (this.disposed) return;
-        gltf.scene.updateMatrixWorld(true);
-        gltf.scene.traverse((obj) => {
-          if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-          const srcMat = Array.isArray(obj.material)
-            ? obj.material[0]
-            : obj.material;
-          const std = srcMat as THREE.MeshStandardMaterial;
-          const baseGeom = obj.geometry.clone();
-          baseGeom.applyMatrix4(obj.matrixWorld);
-          baseGeom.computeBoundingBox();
-          if (baseGeom.boundingBox) {
-            const b = baseGeom.boundingBox;
-            baseGeom.translate(
-              -(b.min.x + b.max.x) * 0.5,
-              -b.min.y,
-              -(b.min.z + b.max.z) * 0.5,
-            );
-          }
-          baseGeom.deleteAttribute("tangent");
-          baseGeom.scale(2.1, 2.1, 2.1);
-          baseGeom.translate(0, -0.08, 0);
+    void this.loadFernModel(loader);
+  }
 
-          const optGeom = simplifyGeometryWithWasm(
-            this.math,
-            baseGeom,
-            3200,
-            true,
+  private async loadFernModel(loader: GLTFLoader): Promise<void> {
+    try {
+      const gltf = await loader.loadAsync(`/${envManifest.fern}`);
+      if (this.disposed) return;
+      gltf.scene.updateMatrixWorld(true);
+
+      const meshes: THREE.Mesh[] = [];
+      gltf.scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.geometry) {
+          meshes.push(obj);
+        }
+      });
+
+      for (let i = 0; i < meshes.length; i++) {
+        const obj = meshes[i];
+        const srcMat = Array.isArray(obj.material)
+          ? obj.material[0]
+          : obj.material;
+        const std = srcMat as THREE.MeshStandardMaterial;
+
+        const baseGeom = obj.geometry.clone();
+        baseGeom.applyMatrix4(obj.matrixWorld);
+        baseGeom.computeBoundingBox();
+        if (baseGeom.boundingBox) {
+          const b = baseGeom.boundingBox;
+          baseGeom.translate(
+            -(b.min.x + b.max.x) * 0.5,
+            -b.min.y,
+            -(b.min.z + b.max.z) * 0.5,
           );
-          if (optGeom !== baseGeom) baseGeom.dispose();
+        }
+        baseGeom.deleteAttribute("tangent");
+        baseGeom.scale(2.1, 2.1, 2.1);
+        baseGeom.translate(0, -0.08, 0);
 
-          const map = std.map ?? null;
-          if (map) map.anisotropy = 1;
-          const mat = new THREE.MeshLambertMaterial({
-            color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-            map,
-            side: THREE.DoubleSide,
-          });
-          if (map) {
-            mat.alphaTest = 0.15;
-            mat.transparent = false;
-          }
+        const optGeom = await simplifyGeometryCached(
+          this.math,
+          baseGeom,
+          `${envManifest.fern}:food:${i}:1500:v3`,
+          1500,
+          true,
+        );
+        if (optGeom !== baseGeom) baseGeom.dispose();
 
-          const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
-          inst.count = 0;
-          inst.frustumCulled = false;
-          inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          this.scene.add(inst);
-          this.bushInsts.push(inst);
-
+        if (this.disposed) {
+          optGeom.dispose();
           disposeUnusedStandardMaps(obj.material);
           obj.geometry.dispose();
-        });
-        if (this.bushInsts.length > 0) {
-          this.bushFallbackInst.visible = false;
+          return;
         }
-      })
-      .catch(() => {
-        // Dùng khối bụi cây fallback nếu thiếu model fern
-      });
+
+        const map = std.map ?? null;
+        if (map) map.anisotropy = 1;
+        const mat = new THREE.MeshLambertMaterial({
+          color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+          map,
+          side: THREE.DoubleSide,
+        });
+        if (map) {
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+        }
+
+        const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
+        inst.count = 0;
+        inst.frustumCulled = false;
+        inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(inst);
+        this.bushInsts.push(inst);
+
+        disposeUnusedStandardMaps(obj.material);
+        obj.geometry.dispose();
+      }
+
+      if (this.bushInsts.length > 0) {
+        this.bushFallbackInst.visible = false;
+      }
+    } catch {
+      // Dùng khối bụi cây fallback nếu thiếu model fern
+    }
   }
 
   public update(
@@ -213,141 +246,154 @@ export class WorldItemsManager {
     const cullSq = Math.pow(Math.min(190, effectiveFogEnd + 18), 2);
     const hasFern = this.bushInsts.length > 0;
     const dummy = this.dummy;
+    const dxCull = playerPos.x - this.lastCullX;
+    const dzCull = playerPos.z - this.lastCullZ;
+    const movedFar = dxCull * dxCull + dzCull * dzCull > 144;
 
-    // 1. Dọn cache ground Y cho food đã hết
-    for (const id of this.foodGroundY.keys()) {
-      const f = foodsMutable[id];
-      if (!f || f.amount <= 0) {
-        this.foodGroundY.delete(id);
-      }
-    }
+    const foodsDirty =
+      localEngineMutable.foodsVersion !== this.lastFoodsVer ||
+      movedFar ||
+      hasFern !== this.lastHasFern;
+    const bloodDirty =
+      localEngineMutable.bloodVersion !== this.lastBloodVer || movedFar;
 
-    let bushCount = 0;
-    let berryCount = 0;
-    let meatCount = 0;
-    let boneCount = 0;
+    if (foodsDirty) {
+      this.lastFoodsVer = localEngineMutable.foodsVersion;
+      this.lastHasFern = hasFern;
 
-    for (const id in foodsMutable) {
-      const f = foodsMutable[id];
-      if (!f || f.amount <= 0) continue;
-
-      const dx = f.x - playerPos.x;
-      const dz = f.z - playerPos.z;
-      if (dx * dx + dz * dz > cullSq) continue;
-
-      let y = this.foodGroundY.get(id);
-      if (y === undefined) {
-        y = this.math.get_mesh_terrain_height(f.x, f.z);
-        this.foodGroundY.set(id, y);
-      }
-      const ratio = Math.max(0.25, f.amount / Math.max(1, f.maxAmount));
-
-      if (f.type === "plant") {
-        if (bushCount >= MAX_BUSHES) continue;
-        dummy.position.set(f.x, y, f.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(ratio);
-        dummy.updateMatrix();
-        if (hasFern) {
-          for (const inst of this.bushInsts) {
-            inst.setMatrixAt(bushCount, dummy.matrix);
-          }
-        } else {
-          this.bushFallbackInst.setMatrixAt(bushCount, dummy.matrix);
+      for (const id of this.foodGroundY.keys()) {
+        const f = foodsMutable[id];
+        if (!f || f.amount <= 0) {
+          this.foodGroundY.delete(id);
         }
-        bushCount++;
+      }
 
-        for (let b = 0; b < BERRY_OFFSETS.length; b++) {
-          const off = BERRY_OFFSETS[b];
-          dummy.position.set(
-            f.x + off.x * ratio,
-            y + off.y * ratio,
-            f.z + off.z * ratio,
-          );
+      let bushCount = 0;
+      let berryCount = 0;
+      let meatCount = 0;
+      let boneCount = 0;
+
+      for (const id in foodsMutable) {
+        const f = foodsMutable[id];
+        if (!f || f.amount <= 0) continue;
+        const dx = f.x - playerPos.x;
+        const dz = f.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+
+        let y = this.foodGroundY.get(id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(f.x, f.z);
+          this.foodGroundY.set(id, y);
+        }
+        const ratio = Math.max(0.25, f.amount / Math.max(1, f.maxAmount));
+
+        if (f.type === "plant") {
+          if (bushCount >= MAX_BUSHES) continue;
+          dummy.position.set(f.x, y, f.z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.setScalar(ratio);
           dummy.updateMatrix();
-          this.berryInst.setMatrixAt(berryCount++, dummy.matrix);
+          if (hasFern) {
+            for (const inst of this.bushInsts) {
+              inst.setMatrixAt(bushCount, dummy.matrix);
+            }
+          } else {
+            this.bushFallbackInst.setMatrixAt(bushCount, dummy.matrix);
+          }
+          bushCount++;
+
+          for (let b = 0; b < BERRY_OFFSETS.length; b++) {
+            const off = BERRY_OFFSETS[b];
+            dummy.position.set(
+              f.x + off.x * ratio,
+              y + off.y * ratio,
+              f.z + off.z * ratio,
+            );
+            dummy.rotation.set(0, 0, 0);
+            dummy.scale.setScalar(ratio);
+            dummy.updateMatrix();
+            this.berryInst.setMatrixAt(berryCount++, dummy.matrix);
+          }
+        } else {
+          if (boneCount >= MAX_MEATS) continue;
+          dummy.position.set(f.x, y + 0.35 * ratio, f.z);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.set(1.25 * ratio, 0.65 * ratio, 0.95 * ratio);
+          dummy.updateMatrix();
+          this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
+
+          dummy.position.set(
+            f.x + 0.55 * ratio,
+            y + 0.24 * ratio,
+            f.z + 0.28 * ratio,
+          );
+          dummy.scale.set(0.75 * ratio, 0.5 * ratio, 0.65 * ratio);
+          dummy.updateMatrix();
+          this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
+
+          dummy.position.set(f.x - 0.15 * ratio, y + 0.42 * ratio, f.z);
+          dummy.rotation.set(0.3, 0.4, Math.PI / 2);
+          dummy.scale.setScalar(ratio);
+          dummy.updateMatrix();
+          this.boneInst.setMatrixAt(boneCount++, dummy.matrix);
         }
+      }
+
+      if (hasFern) {
+        for (const inst of this.bushInsts) {
+          commitInstancedMatrices(inst, bushCount);
+        }
+        this.bushFallbackInst.count = 0;
       } else {
-        if (boneCount >= MAX_MEATS) continue;
-        // Khối thịt chính
-        dummy.position.set(f.x, y + 0.35 * ratio, f.z);
+        commitInstancedMatrices(this.bushFallbackInst, bushCount);
+      }
+      commitInstancedMatrices(this.berryInst, berryCount);
+      commitInstancedMatrices(this.meatInst, meatCount);
+      commitInstancedMatrices(this.boneInst, boneCount);
+    }
+
+    if (bloodDirty) {
+      this.lastBloodVer = localEngineMutable.bloodVersion;
+      let bloodCount = 0;
+      if (this.bloodGroundY.size > MAX_BLOOD * 2) {
+        this.bloodGroundY.clear();
+      }
+      for (
+        let i = 0;
+        i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD;
+        i++
+      ) {
+        const bt = bloodTrailsMutable[i];
+        const dx = bt.x - playerPos.x;
+        const dz = bt.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+        let y = this.bloodGroundY.get(bt.id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(bt.x, bt.z) + 0.08;
+          this.bloodGroundY.set(bt.id, y);
+        }
+        dummy.position.set(bt.x, y, bt.z);
         dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(1.25 * ratio, 0.65 * ratio, 0.95 * ratio);
+        dummy.scale.setScalar(1);
         dummy.updateMatrix();
-        this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
-
-        // Khối thịt phụ
-        dummy.position.set(
-          f.x + 0.55 * ratio,
-          y + 0.24 * ratio,
-          f.z + 0.28 * ratio,
-        );
-        dummy.scale.set(0.75 * ratio, 0.5 * ratio, 0.65 * ratio);
-        dummy.updateMatrix();
-        this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
-
-        // Xương
-        dummy.position.set(f.x - 0.15 * ratio, y + 0.42 * ratio, f.z);
-        dummy.rotation.set(0.3, 0.4, Math.PI / 2);
-        dummy.scale.setScalar(ratio);
-        dummy.updateMatrix();
-        this.boneInst.setMatrixAt(boneCount++, dummy.matrix);
+        this.bloodInst.setMatrixAt(bloodCount++, dummy.matrix);
       }
+      commitInstancedMatrices(this.bloodInst, bloodCount);
     }
 
-    if (hasFern) {
-      for (const inst of this.bushInsts) {
-        inst.count = bushCount;
-        if (bushCount > 0) inst.instanceMatrix.needsUpdate = true;
-      }
-      this.bushFallbackInst.count = 0;
-    } else {
-      this.bushFallbackInst.count = bushCount;
-      if (bushCount > 0) this.bushFallbackInst.instanceMatrix.needsUpdate = true;
+    if (movedFar) {
+      this.lastCullX = playerPos.x;
+      this.lastCullZ = playerPos.z;
     }
 
-    this.berryInst.count = berryCount;
-    if (berryCount > 0) this.berryInst.instanceMatrix.needsUpdate = true;
-
-    this.meatInst.count = meatCount;
-    if (meatCount > 0) this.meatInst.instanceMatrix.needsUpdate = true;
-
-    this.boneInst.count = boneCount;
-    if (boneCount > 0) this.boneInst.instanceMatrix.needsUpdate = true;
-
-    // 2. Đồng bộ vệt máu bằng InstancedMesh (1 draw call duy nhất)
-    let bloodCount = 0;
-    if (this.bloodGroundY.size > MAX_BLOOD * 2) {
-      this.bloodGroundY.clear();
-    }
-    for (let i = 0; i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD; i++) {
-      const bt = bloodTrailsMutable[i];
-      const dx = bt.x - playerPos.x;
-      const dz = bt.z - playerPos.z;
-      if (dx * dx + dz * dz > cullSq) continue;
-
-      let y = this.bloodGroundY.get(bt.id);
-      if (y === undefined) {
-        y = this.math.get_mesh_terrain_height(bt.x, bt.z) + 0.08;
-        this.bloodGroundY.set(bt.id, y);
-      }
-      dummy.position.set(bt.x, y, bt.z);
-      dummy.rotation.set(0, 0, 0);
-      dummy.scale.setScalar(1);
-      dummy.updateMatrix();
-      this.bloodInst.setMatrixAt(bloodCount++, dummy.matrix);
-    }
-    this.bloodInst.count = bloodCount;
-    if (bloodCount > 0) this.bloodInst.instanceMatrix.needsUpdate = true;
-
-    // 3. Cột sáng điểm ghim bản đồ (cache độ cao terrain chỉ 1 lần cho mỗi vị trí ghim)
     if (waypoint) {
       if (waypoint.x !== this.wpLastX || waypoint.z !== this.wpLastZ) {
         this.wpLastX = waypoint.x;
         this.wpLastZ = waypoint.z;
-        this.wpGroundY = this.math.get_mesh_terrain_height(waypoint.x, waypoint.z);
+        this.wpGroundY = this.math.get_mesh_terrain_height(
+          waypoint.x,
+          waypoint.z,
+        );
         this.wpRoot.position.set(waypoint.x, this.wpGroundY, waypoint.z);
       }
       this.wpRoot.visible = true;
@@ -373,7 +419,6 @@ export class WorldItemsManager {
       (m.material as THREE.Material).dispose();
     }
     this.bushInsts.length = 0;
-
     this.scene.remove(this.wpRoot);
     this.wpPillarGeom.dispose();
     this.wpPillarMat.dispose();

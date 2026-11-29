@@ -22,7 +22,7 @@ export class AtmosphereSystem {
   private readonly nvLight: THREE.PointLight;
 
   private readonly skyDome: THREE.Mesh;
-  private readonly skyVertexHeights: Float32Array;
+  private readonly skyMat: THREE.ShaderMaterial;
   private readonly sunOrb: THREE.Group;
   private readonly moonOrb: THREE.Mesh;
   private readonly starField: THREE.Points;
@@ -31,7 +31,6 @@ export class AtmosphereSystem {
   private fogBlend = 0;
   private lightningFlash = 0;
   private nextLightningSec = 8;
-  private skyTimer = 0;
   private appliedShadowQuality: GraphicsQuality | null = null;
 
   public effectiveFogEnd = 340;
@@ -60,9 +59,9 @@ export class AtmosphereSystem {
     this.nvLight.visible = false;
     scene.add(this.nvLight);
 
-    const { mesh, heights } = this.createSkyDome();
-    this.skyDome = mesh;
-    this.skyVertexHeights = heights;
+    const { mesh: skyMesh, mat: skyMat } = this.createSkyDome();
+    this.skyDome = skyMesh;
+    this.skyMat = skyMat;
     scene.add(this.skyDome);
 
     this.sunOrb = new THREE.Group();
@@ -96,8 +95,8 @@ export class AtmosphereSystem {
     scene.add(this.starField);
   }
 
-  private applyShadowQuality(quality: GraphicsQuality): void {
-    if (this.appliedShadowQuality === quality) return;
+  private applyShadowQuality(quality: GraphicsQuality): boolean {
+    if (this.appliedShadowQuality === quality) return false;
     this.appliedShadowQuality = quality;
     const size = quality === "high" ? 2048 : quality === "medium" ? 1024 : 512;
     const d = quality === "high" ? 74 : quality === "medium" ? 52 : 34;
@@ -111,31 +110,42 @@ export class AtmosphereSystem {
       this.sunLight.shadow.map.dispose();
       this.sunLight.shadow.map = null;
     }
+    return true;
   }
 
-  private createSkyDome(): { mesh: THREE.Mesh; heights: Float32Array } {
+  private createSkyDome(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
     const geom = new THREE.SphereGeometry(580, 20, 12);
-    const pos = geom.attributes.position as THREE.BufferAttribute;
-    const colors = new Float32Array(pos.count * 3);
-    const heights = new Float32Array(pos.count);
-    for (let i = 0; i < pos.count; i++) {
-      heights[i] = Math.pow(Math.max(0, Math.min(1, pos.getY(i) / 490)), 0.65);
-      colors[i * 3] = 0.45;
-      colors[i * 3 + 1] = 0.61;
-      colors[i * 3 + 2] = 0.7;
-    }
-    geom.setAttribute("color", new THREE.BufferAttribute(colors, 3));
-    const mesh = new THREE.Mesh(
-      geom,
-      new THREE.MeshBasicMaterial({
-        vertexColors: true,
-        side: THREE.BackSide,
-        fog: false,
-        depthWrite: false,
-      }),
-    );
+    const mat = new THREE.ShaderMaterial({
+      uniforms: {
+        uHorizon: { value: new THREE.Color(0.45, 0.61, 0.7) },
+        uZenith: { value: new THREE.Color(0.18, 0.42, 0.72) },
+      },
+      vertexShader: /* glsl */ `
+        varying float vHeight;
+        void main() {
+          vHeight = clamp(position.y / 490.0, 0.0, 1.0);
+          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
+        }
+      `,
+      fragmentShader: /* glsl */ `
+        uniform vec3 uHorizon;
+        uniform vec3 uZenith;
+        varying float vHeight;
+        void main() {
+          float g = vHeight > 0.0 ? pow(vHeight, 0.65) : 0.0;
+          gl_FragColor = vec4(mix(uHorizon, uZenith, g), 1.0);
+          #include <tonemapping_fragment>
+          #include <colorspace_fragment>
+        }
+      `,
+      side: THREE.BackSide,
+      fog: false,
+      depthWrite: false,
+      toneMapped: true,
+    });
+    const mesh = new THREE.Mesh(geom, mat);
     mesh.renderOrder = -10;
-    return { mesh, heights };
+    return { mesh, mat };
   }
 
   private createStarfield(): {
@@ -254,7 +264,9 @@ export class AtmosphereSystem {
 
     renderer.shadowMap.enabled = true;
     this.sunLight.castShadow = true;
-    this.applyShadowQuality(quality);
+    if (this.applyShadowQuality(quality)) {
+      renderer.shadowMap.needsUpdate = true;
+    }
 
     const shadowTexel =
       quality === "high"
@@ -308,19 +320,16 @@ export class AtmosphereSystem {
     }
 
     this.skyDome.position.set(focusPos.x, 0, focusPos.z);
-    this.skyTimer -= dt;
-    if (this.skyTimer <= 0) {
-      this.skyTimer = 0.16;
-      const colAttr = this.skyDome.geometry.attributes.color as THREE.BufferAttribute;
-      const arr = colAttr.array as Float32Array;
-      for (let i = 0; i < this.skyVertexHeights.length; i++) {
-        const g = this.skyVertexHeights[i];
-        arr[i * 3] = horizon[0] + (zenith[0] - horizon[0]) * g;
-        arr[i * 3 + 1] = horizon[1] + (zenith[1] - horizon[1]) * g;
-        arr[i * 3 + 2] = horizon[2] + (zenith[2] - horizon[2]) * g;
-      }
-      colAttr.needsUpdate = true;
-    }
+    (this.skyMat.uniforms.uHorizon.value as THREE.Color).setRGB(
+      horizon[0],
+      horizon[1],
+      horizon[2],
+    );
+    (this.skyMat.uniforms.uZenith.value as THREE.Color).setRGB(
+      zenith[0],
+      zenith[1],
+      zenith[2],
+    );
 
     this.sunOrb.visible = sunDirY > -20 && storm < 0.7;
     if (this.sunOrb.visible) {
@@ -360,7 +369,7 @@ export class AtmosphereSystem {
       this.starField,
     );
     this.skyDome.geometry.dispose();
-    (this.skyDome.material as THREE.Material).dispose();
+    this.skyMat.dispose();
     for (const child of this.sunOrb.children) {
       if (child instanceof THREE.Mesh) {
         child.geometry.dispose();

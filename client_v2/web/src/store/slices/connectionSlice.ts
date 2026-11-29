@@ -58,6 +58,8 @@ export const createConnectionSlice: StateCreator<
     for (const k in foodsMutable) delete foodsMutable[k];
     bloodTrailsMutable.length = 0;
     combatEventsQueue.length = 0;
+    localEngineMutable.foodsVersion++;
+    localEngineMutable.bloodVersion++;
     set({
       isJoined: false,
       myId: null,

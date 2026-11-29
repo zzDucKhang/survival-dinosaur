@@ -32,11 +32,16 @@ input {
 }
 
 .hud-glass {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 48%);
+  background-image: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(255, 255, 255, 0) 48%);
 }
 
 .hud-icon-btn {
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 
 .hud-icon-btn:hover {
@@ -49,17 +54,19 @@ input {
 }
 
 @keyframes pulseCritical {
+
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45), var(--shadow-panel);
+    border-color: rgba(239, 68, 68, 0.45);
   }
+
   50% {
-    box-shadow: 0 0 18px 2px rgba(239, 68, 68, 0.65), var(--shadow-panel);
+    border-color: rgba(248, 113, 113, 1);
   }
 }
 
 .hud-critical-pulse {
-  animation: pulseCritical 1.3s ease-in-out infinite;
+  animation: pulseCritical 1.2s ease-in-out infinite;
 }
 
 ::-webkit-scrollbar {

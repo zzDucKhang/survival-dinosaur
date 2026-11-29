@@ -23,6 +23,13 @@ export interface IWorldMathEngine {
     radius: number,
     outXyz: Float64Array,
   ): void;
+  resolve_entity_pos_3d(
+    x: number,
+    z: number,
+    radius: number,
+    stepHeight: number,
+    outXyz: Float64Array,
+  ): void;
   calc_growth_visual_scale(growth: number): number;
   layer_capacity(layerId: number): number;
   cull_props_frustum(
@@ -73,6 +80,7 @@ type RawRustEngine = Omit<
   | "hasMeshOpt"
   | "hasMinimap"
   | "hasStaticChunks"
+  | "resolve_entity_pos_3d"
   | "build_minimap_rgba"
   | "simplify_env_mesh"
   | "take_opt_positions"
@@ -84,6 +92,13 @@ type RawRustEngine = Omit<
   | "write_chunk_layer_matrices"
   | "get_chunk_layer_bounds"
 > & {
+  resolve_entity_pos_3d?: (
+    x: number,
+    z: number,
+    radius: number,
+    stepHeight: number,
+    outXyz: Float64Array,
+  ) => void;
   cull_props?: (
     px: number,
     pz: number,
@@ -167,6 +182,7 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
   const hasMinimap = typeof inner.build_minimap_rgba === "function";
   const hasMeshOpt = typeof inner.simplify_env_mesh === "function";
   const hasStaticChunks = typeof inner.prop_chunk_grid === "function";
+  const hasResolve3d = typeof inner.resolve_entity_pos_3d === "function";
 
   return {
     isWasm: true,
@@ -187,6 +203,13 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     is_inside_lake: (x, z) => inner.is_inside_lake(x, z),
     is_near_water: (x, z) => inner.is_near_water(x, z),
     resolve_player_pos: (x, z, r, out) => inner.resolve_player_pos(x, z, r, out),
+    resolve_entity_pos_3d: (x, z, r, stepH, out) => {
+      if (hasResolve3d && inner.resolve_entity_pos_3d) {
+        inner.resolve_entity_pos_3d(x, z, r, stepH, out);
+      } else {
+        inner.resolve_player_pos(x, z, r, out);
+      }
+    },
     calc_growth_visual_scale: (g) => inner.calc_growth_visual_scale(g),
     layer_capacity: (id) => inner.layer_capacity(id),
     cull_props_frustum: (cx, cz, planes, tn, tf, rn, rf, dm, dl) => {

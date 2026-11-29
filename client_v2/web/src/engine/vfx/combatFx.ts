@@ -3,91 +3,86 @@ import { localEngineMutable } from "../../store/mutableCache";
 import type { CombatEvent } from "../../types";
 
 interface FxParticle {
-  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
   gravity: number;
   life: number;
   maxLife: number;
+  baseScale: number;
+  color: THREE.Color;
 }
 
 interface FxRing {
-  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
   life: number;
   maxLife: number;
   startScale: number;
   endScale: number;
+  color: THREE.Color;
 }
 
-const MAX_POOLED_SPARKS = 48;
-const MAX_POOLED_RINGS = 12;
+const MAX_SPARKS = 64;
+const MAX_RINGS = 16;
+
+const COLOR_BLOOD = new THREE.Color(0xe01f24);
+const COLOR_HEAL = new THREE.Color(0x3deb85);
+const COLOR_ROAR = new THREE.Color(0xfac73d);
+const COLOR_SPECIAL = new THREE.Color(0xfa612e);
 
 export class CombatFxManager {
   private readonly scene: THREE.Scene;
   private readonly sparkGeom = new THREE.SphereGeometry(0.22, 8, 6);
-  private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0xe01f24 });
-  private readonly healMat = new THREE.MeshBasicMaterial({ color: 0x3deb85 });
+  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   private readonly ringGeom = new THREE.RingGeometry(0.78, 1.0, 28);
-  private readonly roarMat = new THREE.MeshBasicMaterial({
-    color: 0xfac73d,
+  private readonly ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.58,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  private readonly specialMat = new THREE.MeshBasicMaterial({
-    color: 0xfa612e,
-    transparent: true,
-    opacity: 0.65,
+    opacity: 0.62,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
 
-  private readonly sparkPool: THREE.Mesh[] = [];
-  private readonly ringPool: THREE.Mesh[] = [];
+  private readonly sparkInst: THREE.InstancedMesh;
+  private readonly ringInst: THREE.InstancedMesh;
+  private readonly dummy = new THREE.Object3D();
   private readonly particles: FxParticle[] = [];
   private readonly rings: FxRing[] = [];
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-  }
+    // Xoay sẵn vòng nằm trên mặt phẳng XZ để mỗi frame chỉ cần scale (s, 1, s)
+    this.ringGeom.rotateX(-Math.PI / 2);
 
-  private acquireSpark(mat: THREE.Material): THREE.Mesh | null {
-    let mesh = this.sparkPool.pop();
-    if (!mesh) {
-      if (this.particles.length >= MAX_POOLED_SPARKS) return null;
-      mesh = new THREE.Mesh(this.sparkGeom, mat);
-      this.scene.add(mesh);
-    } else {
-      mesh.material = mat;
-      mesh.visible = true;
-    }
-    return mesh;
-  }
+    this.sparkInst = new THREE.InstancedMesh(
+      this.sparkGeom,
+      this.sparkMat,
+      MAX_SPARKS,
+    );
+    this.sparkInst.count = 0;
+    this.sparkInst.visible = false;
+    this.sparkInst.frustumCulled = false;
+    this.sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Cấp phát sẵn buffer instanceColor tránh biên dịch lại shader ở cú cắn đầu tiên
+    this.sparkInst.setColorAt(0, COLOR_BLOOD);
 
-  private releaseSpark(mesh: THREE.Mesh): void {
-    mesh.visible = false;
-    this.sparkPool.push(mesh);
-  }
+    this.ringInst = new THREE.InstancedMesh(
+      this.ringGeom,
+      this.ringMat,
+      MAX_RINGS,
+    );
+    this.ringInst.count = 0;
+    this.ringInst.visible = false;
+    this.ringInst.frustumCulled = false;
+    this.ringInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.ringInst.setColorAt(0, COLOR_ROAR);
 
-  private acquireRing(mat: THREE.Material): THREE.Mesh | null {
-    let mesh = this.ringPool.pop();
-    if (!mesh) {
-      if (this.rings.length >= MAX_POOLED_RINGS) return null;
-      mesh = new THREE.Mesh(this.ringGeom, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      this.scene.add(mesh);
-    } else {
-      mesh.material = mat;
-      mesh.visible = true;
-    }
-    return mesh;
-  }
-
-  private releaseRing(mesh: THREE.Mesh): void {
-    mesh.visible = false;
-    this.ringPool.push(mesh);
+    this.scene.add(this.sparkInst, this.ringInst);
   }
 
   private spawnEvent(ev: CombatEvent): void {
@@ -96,7 +91,15 @@ export class CombatFxManager {
     const oz = ev.z;
 
     if (ev.attackType === "roar") {
-      this.spawnRing(ox, Math.max(0.2, oy - 2.0), oz, 1.8, 18.0, 0.75, this.roarMat);
+      this.spawnRing(
+        ox,
+        Math.max(0.2, oy - 2.0),
+        oz,
+        1.8,
+        18.0,
+        0.75,
+        COLOR_ROAR,
+      );
       return;
     }
 
@@ -113,7 +116,7 @@ export class CombatFxManager {
           -1.5,
           0.55,
           0.75,
-          this.healMat,
+          COLOR_HEAL,
         );
       }
       return;
@@ -135,7 +138,7 @@ export class CombatFxManager {
         14.0,
         0.45,
         isSpecial ? 1.1 : 0.85,
-        this.bloodMat,
+        COLOR_BLOOD,
       );
     }
 
@@ -147,7 +150,7 @@ export class CombatFxManager {
         1.5,
         10.5,
         0.45,
-        this.specialMat,
+        COLOR_SPECIAL,
       );
     }
   }
@@ -161,14 +164,23 @@ export class CombatFxManager {
     vz: number,
     gravity: number,
     life: number,
-    scale: number,
-    mat: THREE.Material,
+    baseScale: number,
+    color: THREE.Color,
   ): void {
-    const mesh = this.acquireSpark(mat);
-    if (!mesh) return;
-    mesh.position.set(x, y, z);
-    mesh.scale.setScalar(scale);
-    this.particles.push({ mesh, vx, vy, vz, gravity, life, maxLife: life });
+    if (this.particles.length >= MAX_SPARKS) return;
+    this.particles.push({
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      gravity,
+      life,
+      maxLife: life,
+      baseScale,
+      color,
+    });
   }
 
   private spawnRing(
@@ -178,13 +190,19 @@ export class CombatFxManager {
     startScale: number,
     endScale: number,
     life: number,
-    mat: THREE.Material,
+    color: THREE.Color,
   ): void {
-    const mesh = this.acquireRing(mat);
-    if (!mesh) return;
-    mesh.position.set(x, y, z);
-    mesh.scale.set(startScale, startScale, 1);
-    this.rings.push({ mesh, life, maxLife: life, startScale, endScale });
+    if (this.rings.length >= MAX_RINGS) return;
+    this.rings.push({
+      x,
+      y,
+      z,
+      life,
+      maxLife: life,
+      startScale,
+      endScale,
+      color,
+    });
   }
 
   public update(dt: number): void {
@@ -196,50 +214,90 @@ export class CombatFxManager {
       queue.length = 0;
     }
 
+    const dummy = this.dummy;
+
+    // 1. Cập nhật InstancedMesh hạt máu / hồi máu
+    let sparkCount = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.releaseSpark(p.mesh);
         this.particles.splice(i, 1);
         continue;
       }
       p.vy -= p.gravity * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      const t = Math.max(0, Math.min(1, p.life / p.maxLife));
-      p.mesh.scale.setScalar(0.35 + 0.65 * t);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
+    }
+    sparkCount = this.particles.length;
+    if (sparkCount > 0) {
+      for (let i = 0; i < sparkCount; i++) {
+        const p = this.particles[i];
+        const t = Math.max(0, Math.min(1, p.life / p.maxLife));
+        const s = p.baseScale * (0.35 + 0.65 * t);
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        this.sparkInst.setMatrixAt(i, dummy.matrix);
+        this.sparkInst.setColorAt(i, p.color);
+      }
+      this.sparkInst.count = sparkCount;
+      this.sparkInst.visible = true;
+      this.sparkInst.instanceMatrix.clearUpdateRanges();
+      this.sparkInst.instanceMatrix.addUpdateRange(0, sparkCount * 16);
+      this.sparkInst.instanceMatrix.needsUpdate = true;
+      if (this.sparkInst.instanceColor) {
+        this.sparkInst.instanceColor.needsUpdate = true;
+      }
+    } else if (this.sparkInst.visible) {
+      this.sparkInst.count = 0;
+      this.sparkInst.visible = false;
     }
 
+    // 2. Cập nhật InstancedMesh vòng sóng gầm / chiêu đặc biệt
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;
       if (r.life <= 0) {
-        this.releaseRing(r.mesh);
         this.rings.splice(i, 1);
-        continue;
       }
-      const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
-      const s = r.startScale + (r.endScale - r.startScale) * progress;
-      r.mesh.scale.set(s, s, 1);
+    }
+    const ringCount = this.rings.length;
+    if (ringCount > 0) {
+      for (let i = 0; i < ringCount; i++) {
+        const r = this.rings[i];
+        const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
+        const s = r.startScale + (r.endScale - r.startScale) * progress;
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(s, 1, s);
+        dummy.updateMatrix();
+        this.ringInst.setMatrixAt(i, dummy.matrix);
+        this.ringInst.setColorAt(i, r.color);
+      }
+      this.ringInst.count = ringCount;
+      this.ringInst.visible = true;
+      this.ringInst.instanceMatrix.clearUpdateRanges();
+      this.ringInst.instanceMatrix.addUpdateRange(0, ringCount * 16);
+      this.ringInst.instanceMatrix.needsUpdate = true;
+      if (this.ringInst.instanceColor) {
+        this.ringInst.instanceColor.needsUpdate = true;
+      }
+    } else if (this.ringInst.visible) {
+      this.ringInst.count = 0;
+      this.ringInst.visible = false;
     }
   }
 
   public dispose(): void {
-    for (const p of this.particles) this.scene.remove(p.mesh);
-    for (const m of this.sparkPool) this.scene.remove(m);
-    for (const r of this.rings) this.scene.remove(r.mesh);
-    for (const m of this.ringPool) this.scene.remove(m);
+    this.scene.remove(this.sparkInst, this.ringInst);
     this.particles.length = 0;
-    this.sparkPool.length = 0;
     this.rings.length = 0;
-    this.ringPool.length = 0;
     this.sparkGeom.dispose();
-    this.bloodMat.dispose();
-    this.healMat.dispose();
+    this.sparkMat.dispose();
     this.ringGeom.dispose();
-    this.roarMat.dispose();
-    this.specialMat.dispose();
+    this.ringMat.dispose();
   }
 }

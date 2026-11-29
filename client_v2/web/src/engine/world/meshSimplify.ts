@@ -1,5 +1,9 @@
 import * as THREE from "three";
 import type { IWorldMathEngine } from "../wasmBridge";
+import {
+  getCachedSimplifiedGeometry,
+  saveCachedSimplifiedGeometry,
+} from "./meshCacheDb";
 
 /** Giải phóng các texture PBR (normal/roughness/ao) không dùng sau khi chuyển sang MeshLambertMaterial. */
 export function disposeUnusedStandardMaps(
@@ -99,4 +103,34 @@ export function simplifyGeometryWithWasm(
   outGeom.computeBoundingSphere();
   outGeom.computeBoundingBox();
   return outGeom;
+}
+
+/** Rút gọn hình học qua Rust WASM kèm bộ nhớ đệm IndexedDB (tránh rút gọn lại từ lần tải sau). */
+export async function simplifyGeometryCached(
+  math: IWorldMathEngine,
+  srcGeom: THREE.BufferGeometry,
+  cacheKey: string,
+  targetTris: number,
+  alphaMask: boolean,
+): Promise<THREE.BufferGeometry> {
+  const origTris = getGeometryTriangleCount(srcGeom);
+  if (origTris <= targetTris || targetTris <= 0) {
+    return srcGeom;
+  }
+
+  const cached = await getCachedSimplifiedGeometry(cacheKey);
+  if (cached) {
+    return cached;
+  }
+
+  const simplified = simplifyGeometryWithWasm(
+    math,
+    srcGeom,
+    targetTris,
+    alphaMask,
+  );
+  if (simplified !== srcGeom) {
+    void saveCachedSimplifiedGeometry(cacheKey, simplified);
+  }
+  return simplified;
 }

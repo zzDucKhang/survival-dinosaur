@@ -56,6 +56,8 @@ export const GameCanvas3D: React.FC = () => {
 
       let appliedQuality = useGameStore.getState().graphicsQuality;
       renderer.shadowMap.enabled = true;
+      renderer.shadowMap.autoUpdate = false;
+      renderer.shadowMap.needsUpdate = true;
       renderer.shadowMap.type =
         appliedQuality === "low" ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
       renderer.setPixelRatio(targetPixelRatio(appliedQuality));
@@ -99,6 +101,10 @@ export const GameCanvas3D: React.FC = () => {
 
       let prevTime = performance.now();
       let elapsed = 0;
+      let shadowAccum = 0;
+      let dprScale = 1.0;
+      let lowFpsStreak = 0;
+      let highFpsStreak = 0;
       let prevJoined = false;
       let prevModel = "";
       let frameCount = 0;
@@ -110,6 +116,8 @@ export const GameCanvas3D: React.FC = () => {
 
         if (document.hidden) {
           prevTime = now;
+          frameCount = 0;
+          fpsWindowStart = now;
           return;
         }
 
@@ -121,10 +129,15 @@ export const GameCanvas3D: React.FC = () => {
 
         if (st.graphicsQuality !== appliedQuality) {
           appliedQuality = st.graphicsQuality;
+          dprScale = 1.0;
+          lowFpsStreak = 0;
+          highFpsStreak = 0;
+          shadowAccum = 0;
           renderer.shadowMap.type =
             appliedQuality === "low"
               ? THREE.BasicShadowMap
               : THREE.PCFSoftShadowMap;
+          renderer.shadowMap.needsUpdate = true;
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
 
@@ -192,6 +205,18 @@ export const GameCanvas3D: React.FC = () => {
         scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
 
+        const shadowInterval =
+          appliedQuality === "low"
+            ? 0.066
+            : appliedQuality === "medium"
+              ? 0.05
+              : 0.033;
+        shadowAccum += dt;
+        if (shadowAccum >= shadowInterval) {
+          shadowAccum = 0;
+          renderer.shadowMap.needsUpdate = true;
+        }
+
         renderer.render(scene, camera);
 
         frameCount++;
@@ -200,13 +225,36 @@ export const GameCanvas3D: React.FC = () => {
           const nextFps = Math.round((frameCount * 1000) / fpsElapsed);
           frameCount = 0;
           fpsWindowStart = now;
+
+          if (nextFps < 45) {
+            lowFpsStreak++;
+            highFpsStreak = 0;
+            if (lowFpsStreak >= 3 && dprScale > 0.85) {
+              dprScale = Math.max(0.85, Math.round((dprScale - 0.05) * 100) / 100);
+              renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+              lowFpsStreak = 0;
+            }
+          } else if (nextFps >= 56) {
+            highFpsStreak++;
+            lowFpsStreak = 0;
+            if (highFpsStreak >= 4 && dprScale < 1.0) {
+              dprScale = Math.min(1.0, Math.round((dprScale + 0.05) * 100) / 100);
+              renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+              highFpsStreak = 0;
+            }
+          } else {
+            lowFpsStreak = 0;
+            highFpsStreak = 0;
+          }
+
           if (st.fps !== nextFps) {
             useGameStore.setState({ fps: nextFps });
           }
           if (perfRef.current) {
             const info = renderer.info.render;
             const kTris = (info.triangles / 1000).toFixed(1);
-            perfRef.current.textContent = `${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${gpuName}`;
+            const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
+            perfRef.current.textContent = `${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };

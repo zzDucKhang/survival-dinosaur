@@ -35,7 +35,6 @@ function parseAnim(name: string): AnimState {
 export class PlayerMovementController {
   private readonly math: IWorldMathEngine;
   private readonly posBuffer = new Float64Array(3);
-
   public readonly pos = new THREE.Vector3();
   public rot = 0;
   public stamina = 100;
@@ -45,7 +44,6 @@ export class PlayerMovementController {
   public desiredAnim: AnimState = "idle";
   private oneShotLeft = 0;
   private animSpeed = 1;
-
   private lastRespawnSeq = 0;
   private moveSyncAccum = 0;
   private idleHeartbeatAccum = 0;
@@ -76,6 +74,23 @@ export class PlayerMovementController {
     localTransformMutable.y = y;
     localTransformMutable.z = 0;
     localTransformMutable.rot = 0;
+  }
+
+  /** Tính bán kính & chiều cao bước qua đá khớp 100% với domain.CalcEntityBody trên Go Server. */
+  private calcBodyMetrics(
+    targetSize: number,
+    growth: number,
+  ): { radius: number; stepHeight: number; visualScale: number } {
+    const visualScale = this.math.calc_growth_visual_scale(growth);
+    const sizeFactor = Math.max(
+      0.72,
+      Math.min(1.25, (targetSize > 0 ? targetSize : 4.2) / 4.2),
+    );
+    return {
+      visualScale,
+      radius: 0.85 * visualScale * sizeFactor,
+      stepHeight: 1.15 * visualScale * sizeFactor,
+    };
   }
 
   public update(
@@ -121,6 +136,10 @@ export class PlayerMovementController {
     const hasBoneBreak = (me?.boneBreak ?? 0) > 0;
     const specialCd = me?.specialCd ?? 0;
 
+    this.growth = Math.max(0.3, me?.growth ?? 0.45);
+    const body = this.calcBodyMetrics(spec.client.targetSize, this.growth);
+    const totalMult = body.visualScale * st.dinoScaleMultiplier;
+
     // 2. Xử lý kỹ năng đặc trưng [V] (từ bàn phím hoặc nút ActionBar HUD)
     if (localEngineMutable.pendingSpecialFromHud) {
       localEngineMutable.pendingSpecialFromHud = false;
@@ -133,7 +152,13 @@ export class PlayerMovementController {
         if (spec.special.dashDist > 0) {
           const nx = this.pos.x + Math.sin(this.rot) * spec.special.dashDist;
           const nz = this.pos.z + Math.cos(this.rot) * spec.special.dashDist;
-          this.math.resolve_player_pos(nx, nz, 1.4, this.posBuffer);
+          this.math.resolve_entity_pos_3d(
+            nx,
+            nz,
+            body.radius,
+            body.stepHeight,
+            this.posBuffer,
+          );
           this.pos.set(this.posBuffer[0], this.posBuffer[1], this.posBuffer[2]);
         }
       }
@@ -146,7 +171,10 @@ export class PlayerMovementController {
       const srvRespawn = me.respawnSeq ?? 0;
       if (srvRespawn > this.lastRespawnSeq || dist > 26) {
         this.lastRespawnSeq = srvRespawn;
-        const gy = this.math.get_entity_ground_height(me.x, me.z);
+        const gy =
+          typeof me.y === "number" && Number.isFinite(me.y)
+            ? me.y
+            : this.math.get_entity_ground_height(me.x, me.z);
         this.pos.set(me.x, gy, me.z);
       } else if (recentlyHit && dist > 4.2) {
         const t = Math.min(1, dt * 14);
@@ -154,10 +182,6 @@ export class PlayerMovementController {
         this.pos.z += (me.z - this.pos.z) * t;
       }
     }
-
-    this.growth = Math.max(0.3, me?.growth ?? 0.45);
-    const totalMult =
-      this.math.calc_growth_visual_scale(this.growth) * st.dinoScaleMultiplier;
 
     // 4. Stamina & Di chuyển WASD
     const blocked = localEngineMutable.inputBlockedByUi;
@@ -199,7 +223,6 @@ export class PlayerMovementController {
       const fz = Math.cos(this.rot);
       const agility = 1.15 - 0.14 * Math.min(1.25, this.growth);
       const crouchMult = isCrouching ? 0.55 : 1.0;
-
       if (movingFwd) {
         const spd =
           (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
@@ -223,14 +246,23 @@ export class PlayerMovementController {
       }
     }
 
-    // 5. Giải va chạm 140 tảng đá + bám sát mặt đất qua Rust WASM
-    const myRadius = 1.45 * totalMult;
-    this.math.resolve_player_pos(this.pos.x, this.pos.z, myRadius, this.posBuffer);
+    // 5. Giải va chạm 3D (bước lên đỉnh đá thấp, chặn sát mép đá cao & thân cây) qua Rust WASM
+    this.math.resolve_entity_pos_3d(
+      this.pos.x,
+      this.pos.z,
+      body.radius,
+      body.stepHeight,
+      this.posBuffer,
+    );
     const rx = this.posBuffer[0];
-    const ry = this.posBuffer[1];
+    const targetY = this.posBuffer[1];
     const rz = this.posBuffer[2];
-    this.pos.set(rx, ry, rz);
+    const ry =
+      Math.abs(targetY - this.pos.y) > 4.0
+        ? targetY
+        : this.pos.y + (targetY - this.pos.y) * Math.min(1, dt * 16);
 
+    this.pos.set(rx, ry, rz);
     localTransformMutable.x = rx;
     localTransformMutable.y = ry;
     localTransformMutable.z = rz;

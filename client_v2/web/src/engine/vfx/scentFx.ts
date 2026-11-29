@@ -1,9 +1,36 @@
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
-import { bloodTrailsMutable, foodsMutable } from "../../store/mutableCache";
+import {
+  bloodTrailsMutable,
+  foodsMutable,
+  localEngineMutable,
+} from "../../store/mutableCache";
 import type { IWorldMathEngine } from "../wasmBridge";
 
 const SCENT_DURATION = 6.5;
+const MAX_BEACONS = 64;
+
+function createBeaconInstanced(
+  geom: THREE.BufferGeometry,
+  mat: THREE.Material,
+): THREE.InstancedMesh {
+  const inst = new THREE.InstancedMesh(geom, mat, MAX_BEACONS);
+  inst.count = 0;
+  inst.frustumCulled = false;
+  inst.visible = false;
+  inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+  return inst;
+}
+
+function commitRange(inst: THREE.InstancedMesh, count: number): void {
+  inst.count = count;
+  inst.visible = count > 0;
+  if (count > 0) {
+    inst.instanceMatrix.clearUpdateRanges();
+    inst.instanceMatrix.addUpdateRange(0, count * 16);
+    inst.instanceMatrix.needsUpdate = true;
+  }
+}
 
 export class ScentFxManager {
   private readonly scene: THREE.Scene;
@@ -48,10 +75,16 @@ export class ScentFxManager {
     depthWrite: false,
   });
 
-  private readonly foodBeacons = new Map<string, THREE.Mesh>();
-  private readonly bloodBeacons = new Map<string, THREE.Mesh>();
+  private readonly meatInst: THREE.InstancedMesh;
+  private readonly plantInst: THREE.InstancedMesh;
+  private readonly bloodInst: THREE.InstancedMesh;
+  private readonly foodGroundY = new Map<string, number>();
+  private readonly bloodGroundY = new Map<string, number>();
+  private readonly mat4 = new THREE.Matrix4();
+
   private wasActive = false;
-  private refreshTimer = 0;
+  private lastFoodsVer = -1;
+  private lastBloodVer = -1;
 
   constructor(scene: THREE.Scene, math: IWorldMathEngine) {
     this.scene = scene;
@@ -73,10 +106,15 @@ export class ScentFxManager {
     this.waterGroup.add(oasis, highland);
     this.waterGroup.visible = false;
     this.scene.add(this.waterGroup);
+
+    this.meatInst = createBeaconInstanced(this.foodGeom, this.meatMat);
+    this.plantInst = createBeaconInstanced(this.foodGeom, this.plantMat);
+    this.bloodInst = createBeaconInstanced(this.bloodGeom, this.bloodMat);
+    this.scene.add(this.meatInst, this.plantInst, this.bloodInst);
   }
 
   public update(
-    dt: number,
+    _dt: number,
     playerPos: THREE.Vector3,
     scentRemaining: number,
   ): void {
@@ -84,92 +122,96 @@ export class ScentFxManager {
     this.pulseRing.visible = active;
     this.waterGroup.visible = active;
 
-    if (active) {
-      const progress = Math.max(
-        0,
-        Math.min(1, 1 - scentRemaining / SCENT_DURATION),
-      );
-      const radius = 3 + ((progress * 2.5) % 1) * 75;
-      this.pulseRing.position.set(playerPos.x, playerPos.y + 0.35, playerPos.z);
-      this.pulseRing.scale.set(radius, radius, 1);
-    }
-
     if (!active) {
       if (this.wasActive) {
-        for (const m of this.foodBeacons.values()) m.visible = false;
-        for (const m of this.bloodBeacons.values()) m.visible = false;
+        this.meatInst.visible = false;
+        this.plantInst.visible = false;
+        this.bloodInst.visible = false;
         this.wasActive = false;
-        this.refreshTimer = 0;
       }
       return;
     }
 
-    this.refreshTimer -= dt;
-    if (this.wasActive && this.refreshTimer > 0) return;
+    const progress = Math.max(
+      0,
+      Math.min(1, 1 - scentRemaining / SCENT_DURATION),
+    );
+    const radius = 3 + ((progress * 2.5) % 1) * 75;
+    this.pulseRing.position.set(playerPos.x, playerPos.y + 0.35, playerPos.z);
+    this.pulseRing.scale.set(radius, radius, 1);
 
     const justActivated = !this.wasActive;
     this.wasActive = true;
-    this.refreshTimer = 0.5;
 
-    if (justActivated) {
-      for (const m of this.foodBeacons.values()) m.visible = true;
-      for (const m of this.bloodBeacons.values()) m.visible = true;
+    if (localEngineMutable.foodsVersion !== this.lastFoodsVer) {
+      this.lastFoodsVer = localEngineMutable.foodsVersion;
+      for (const id of this.foodGroundY.keys()) {
+        const f = foodsMutable[id];
+        if (!f || f.amount <= 0) this.foodGroundY.delete(id);
+      }
+
+      let meatCount = 0;
+      let plantCount = 0;
+      for (const id in foodsMutable) {
+        const f = foodsMutable[id];
+        if (!f || f.amount <= 0) continue;
+
+        let y = this.foodGroundY.get(id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(f.x, f.z);
+          this.foodGroundY.set(id, y);
+        }
+        this.mat4.makeTranslation(f.x, y + 16, f.z);
+        if (f.type === "meat") {
+          if (meatCount < MAX_BEACONS) {
+            this.meatInst.setMatrixAt(meatCount++, this.mat4);
+          }
+        } else if (plantCount < MAX_BEACONS) {
+          this.plantInst.setMatrixAt(plantCount++, this.mat4);
+        }
+      }
+      commitRange(this.meatInst, meatCount);
+      commitRange(this.plantInst, plantCount);
+    } else if (justActivated) {
+      this.meatInst.visible = this.meatInst.count > 0;
+      this.plantInst.visible = this.plantInst.count > 0;
     }
 
-    // 1. Cột mùi thức ăn
-    for (const [id, mesh] of this.foodBeacons) {
-      const f = foodsMutable[id];
-      if (!f || f.amount <= 0) {
-        this.scene.remove(mesh);
-        this.foodBeacons.delete(id);
+    if (localEngineMutable.bloodVersion !== this.lastBloodVer) {
+      this.lastBloodVer = localEngineMutable.bloodVersion;
+      if (this.bloodGroundY.size > MAX_BEACONS * 2) {
+        this.bloodGroundY.clear();
       }
-    }
-    for (const id in foodsMutable) {
-      const f = foodsMutable[id];
-      if (!f || f.amount <= 0) continue;
-      let mesh = this.foodBeacons.get(id);
-      if (!mesh) {
-        const y = this.math.get_mesh_terrain_height(f.x, f.z);
-        mesh = new THREE.Mesh(
-          this.foodGeom,
-          f.type === "meat" ? this.meatMat : this.plantMat,
-        );
-        mesh.position.set(f.x, y + 16, f.z);
-        this.scene.add(mesh);
-        this.foodBeacons.set(id, mesh);
-      }
-      mesh.visible = true;
-    }
 
-    // 2. Cột mùi vệt máu
-    const activeBlood = new Set<string>();
-    for (let i = 0; i < bloodTrailsMutable.length; i++) {
-      const bt = bloodTrailsMutable[i];
-      activeBlood.add(bt.id);
-      let mesh = this.bloodBeacons.get(bt.id);
-      if (!mesh) {
-        const y = this.math.get_mesh_terrain_height(bt.x, bt.z);
-        mesh = new THREE.Mesh(this.bloodGeom, this.bloodMat);
-        mesh.position.set(bt.x, y + 3.4, bt.z);
-        this.scene.add(mesh);
-        this.bloodBeacons.set(bt.id, mesh);
+      let bloodCount = 0;
+      for (
+        let i = 0;
+        i < bloodTrailsMutable.length && bloodCount < MAX_BEACONS;
+        i++
+      ) {
+        const bt = bloodTrailsMutable[i];
+        let y = this.bloodGroundY.get(bt.id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(bt.x, bt.z);
+          this.bloodGroundY.set(bt.id, y);
+        }
+        this.mat4.makeTranslation(bt.x, y + 3.4, bt.z);
+        this.bloodInst.setMatrixAt(bloodCount++, this.mat4);
       }
-      mesh.visible = true;
-    }
-    for (const [id, mesh] of this.bloodBeacons) {
-      if (!activeBlood.has(id)) {
-        this.scene.remove(mesh);
-        this.bloodBeacons.delete(id);
-      }
+      commitRange(this.bloodInst, bloodCount);
+    } else if (justActivated) {
+      this.bloodInst.visible = this.bloodInst.count > 0;
     }
   }
 
   public dispose(): void {
-    this.scene.remove(this.pulseRing, this.waterGroup);
-    for (const m of this.foodBeacons.values()) this.scene.remove(m);
-    for (const m of this.bloodBeacons.values()) this.scene.remove(m);
-    this.foodBeacons.clear();
-    this.bloodBeacons.clear();
+    this.scene.remove(
+      this.pulseRing,
+      this.waterGroup,
+      this.meatInst,
+      this.plantInst,
+      this.bloodInst,
+    );
     this.ringGeom.dispose();
     this.ringMat.dispose();
     this.waterGeom.dispose();

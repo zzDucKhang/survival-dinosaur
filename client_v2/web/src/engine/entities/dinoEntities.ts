@@ -10,6 +10,7 @@ interface RemoteEntry {
   speciesId: string;
   wasCulled: boolean;
   x: number;
+  y: number;
   z: number;
   rot: number;
   restBlend: number;
@@ -49,11 +50,9 @@ export class DinoEntityManager {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
   private readonly cache: DinoAssetCache;
-
   private localRig: DinoRig | null = null;
   private localSpecies = "";
   private readonly remotes = new Map<string, RemoteEntry>();
-
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMat = new THREE.Matrix4();
   private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
@@ -81,7 +80,6 @@ export class DinoEntityManager {
       }
       return null;
     }
-
     const clean = modelId.toLowerCase();
     if (!this.localRig || this.localSpecies !== clean) {
       this.localRig?.dispose(this.scene);
@@ -91,6 +89,7 @@ export class DinoEntityManager {
     } else {
       this.localRig.setQuality(quality);
     }
+    this.localRig.setDistanceLod(false);
     return this.localRig;
   }
 
@@ -128,8 +127,12 @@ export class DinoEntityManager {
 
       const speciesId = (p.model || "trex").toLowerCase();
       const rig = new DinoRig(speciesId, this.cache, quality);
-      const y = this.math.get_entity_ground_height(p.x, p.z);
-      rig.root.position.set(p.x, y, p.z);
+      const groundY = this.math.get_entity_ground_height(p.x, p.z);
+      const startY =
+        typeof p.y === "number" && Number.isFinite(p.y)
+          ? Math.max(groundY, p.y)
+          : groundY;
+      rig.root.position.set(p.x, startY, p.z);
       rig.root.rotation.y = p.rot;
       this.scene.add(rig.root);
 
@@ -138,6 +141,7 @@ export class DinoEntityManager {
         speciesId,
         wasCulled: false,
         x: p.x,
+        y: startY,
         z: p.z,
         rot: p.rot,
         restBlend: 0,
@@ -156,6 +160,7 @@ export class DinoEntityManager {
     this.frustum.setFromProjectionMatrix(this.projScreenMat);
 
     const posLerp = Math.min(1, dt * 12);
+    const yLerp = Math.min(1, dt * 14);
     const rotLerp = Math.min(1, dt * 10);
 
     for (const [id, entry] of this.remotes) {
@@ -168,7 +173,6 @@ export class DinoEntityManager {
         entry.combatShowUntil = now + 6000;
       }
       entry.lastHp = curHp;
-
       if (
         p.aiState === "ATTACK" ||
         p.anim === "bite" ||
@@ -194,17 +198,30 @@ export class DinoEntityManager {
         entry.x = p.x;
         entry.z = p.z;
         entry.rot = p.rot;
+        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
+        entry.y =
+          typeof p.y === "number" && Number.isFinite(p.y)
+            ? Math.max(gy, p.y)
+            : gy;
       } else {
         entry.x += (p.x - entry.x) * posLerp;
         entry.z += (p.z - entry.z) * posLerp;
         entry.rot = lerpAngle(entry.rot, p.rot, rotLerp);
+        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
+        const targetY =
+          typeof p.y === "number" && Number.isFinite(p.y)
+            ? Math.max(gy, p.y)
+            : gy;
+        entry.y =
+          Math.abs(targetY - entry.y) > 5.0
+            ? targetY
+            : entry.y + (targetY - entry.y) * yLerp;
       }
 
-      const ny = this.math.get_entity_ground_height(entry.x, entry.z);
-      entry.rig.root.position.set(entry.x, ny, entry.z);
+      entry.rig.root.position.set(entry.x, entry.y, entry.z);
       entry.rig.root.rotation.y = entry.rot;
 
-      this.testSphere.center.set(entry.x, ny + 2.5, entry.z);
+      this.testSphere.center.set(entry.x, entry.y + 2.5, entry.z);
       this.testSphere.radius = 7.5;
       if (!this.frustum.intersectsSphere(this.testSphere)) {
         entry.rig.root.visible = false;
@@ -213,6 +230,7 @@ export class DinoEntityManager {
 
       entry.rig.root.visible = true;
       entry.rig.setQuality(quality);
+      entry.rig.setDistanceLod(distSq > 45 * 45);
 
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
       const visualMult =

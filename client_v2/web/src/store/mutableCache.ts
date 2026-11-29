@@ -17,6 +17,8 @@ export const syncGuardsMutable = {
 export const localEngineMutable = {
   inputBlockedByUi: false,
   scentRemaining: 0,
+  foodsVersion: 0,
+  bloodVersion: 0,
   modelYawOffsets: {} as Record<string, number>,
   pendingSpecialFromHud: false,
   lastDamagedAtMs: 0,

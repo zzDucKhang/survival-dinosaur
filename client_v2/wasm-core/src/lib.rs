@@ -36,7 +36,6 @@ impl WorldEngine {
             std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
         let far_matrices =
             std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
-
         Ok(Self {
             cfg,
             heightfield,
@@ -116,8 +115,29 @@ impl WorldEngine {
     }
 
     pub fn resolve_player_pos(&self, x: f64, z: f64, radius: f64, out_xyz: &mut [f64]) {
-        let (rx, rz) = self.props.resolve_collision(x, z, radius, self.cfg.island_limit);
-        let ry = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        self.resolve_entity_pos_3d(x, z, radius, 0.0, out_xyz);
+    }
+
+    /// Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
+    pub fn resolve_entity_pos_3d(
+        &self,
+        x: f64,
+        z: f64,
+        radius: f64,
+        step_height: f64,
+        out_xyz: &mut [f64],
+    ) {
+        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+            x,
+            z,
+            radius,
+            step_height,
+            base_ground,
+            self.cfg.island_limit,
+        );
+        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        let ry = final_ground.max(rock_y);
         if out_xyz.len() >= 3 {
             out_xyz[0] = rx;
             out_xyz[1] = ry;
@@ -159,7 +179,6 @@ impl WorldEngine {
         );
     }
 
-    /// Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
     #[allow(clippy::too_many_arguments)]
     pub fn cull_props_frustum(
         &mut self,
@@ -176,13 +195,11 @@ impl WorldEngine {
         let has_frustum = frustum_planes.len() >= 24;
         let tree_near_sq = tree_near * tree_near;
         let rock_near_sq = rock_near * rock_near;
-
         for layer_idx in 0..LAYER_COUNT {
             let near_out = &mut self.near_matrices[layer_idx];
             let far_out = &mut self.far_matrices[layer_idx];
             near_out.clear();
             far_out.clear();
-
             for item in &self.props.layers[layer_idx] {
                 let within_density = match item.tier {
                     CullTier::Tree | CullTier::Detail => item.density_rank <= density_limit,
@@ -191,7 +208,6 @@ impl WorldEngine {
                 if !within_density {
                     continue;
                 }
-
                 let max_d = match item.tier {
                     CullTier::Tree => tree_far,
                     CullTier::Rock => rock_far,
@@ -200,7 +216,6 @@ impl WorldEngine {
                 if max_d <= 0.0 {
                     continue;
                 }
-
                 let dx = item.x - cam_x;
                 let dz = item.z - cam_z;
                 let dist_sq = dx * dx + dz * dz;
@@ -208,8 +223,6 @@ impl WorldEngine {
                 if dist_sq > limit * limit {
                     continue;
                 }
-
-                // Kiểm tra cắt 6 mặt phẳng hình chóp tầm nhìn Camera
                 if has_frustum {
                     let neg_r = -item.cull_radius;
                     let mut inside = true;
@@ -228,8 +241,6 @@ impl WorldEngine {
                         continue;
                     }
                 }
-
-                // Tách LOD Gần (model .glb thật) vs LOD Xa (model đa giác thấp siêu nhẹ)
                 match item.tier {
                     CullTier::Tree => {
                         if dist_sq <= tree_near_sq {

@@ -20,7 +20,9 @@ export const DamageOverlay: React.FC = () => {
         position: "fixed",
         inset: 0,
         pointerEvents: "none",
-        boxShadow: "inset 0 0 95px 35px rgba(220, 38, 38, 0.55)",
+        background:
+          "radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.48) 100%)",
+        willChange: "opacity",
         transition: "opacity 0.25s ease-out",
         zIndex: 60,
       }}

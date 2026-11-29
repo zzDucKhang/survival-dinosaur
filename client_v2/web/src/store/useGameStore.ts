@@ -13,6 +13,7 @@ import {
   bloodTrailsMutable,
   combatEventsQueue,
   foodsMutable,
+  localEngineMutable,
   localTransformMutable,
   playersMutable,
   syncGuardsMutable,
@@ -269,6 +270,7 @@ export const useGameStore = create<GameStore>()((...a) => {
           foodsMutable[id] = foods[id];
           incomingFoodIds.push(id);
         }
+        localEngineMutable.foodsVersion++;
         if (!arraysEqual(state.foodIds, incomingFoodIds)) {
           patch.foodIds = incomingFoodIds;
         }
@@ -279,6 +281,7 @@ export const useGameStore = create<GameStore>()((...a) => {
         for (let i = 0; i < bloodTrails.length; i++) {
           bloodTrailsMutable.push(bloodTrails[i]);
         }
+        localEngineMutable.bloodVersion++;
         patch.bloodTrailsVersion = state.bloodTrailsVersion + 1;
       }
 
