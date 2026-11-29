@@ -2,6 +2,7 @@
 /* eslint-disable */
 export const memory: WebAssembly.Memory;
 export const __wbg_worldengine_free: (a: number, b: number) => void;
+export const worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
 export const worldengine_build_terrain: (a: number) => void;
 export const worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
 export const worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
@@ -15,6 +16,11 @@ export const worldengine_is_near_water: (a: number, b: number, c: number) => num
 export const worldengine_layer_capacity: (a: number, b: number) => number;
 export const worldengine_new: () => [number, number, number];
 export const worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+export const worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+export const worldengine_take_opt_indices: (a: number) => [number, number];
+export const worldengine_take_opt_normals: (a: number) => [number, number];
+export const worldengine_take_opt_positions: (a: number) => [number, number];
+export const worldengine_take_opt_uvs: (a: number) => [number, number];
 export const worldengine_take_terrain_colors: (a: number) => [number, number];
 export const worldengine_take_terrain_indices: (a: number) => [number, number];
 export const worldengine_take_terrain_normals: (a: number) => [number, number];
@@ -24,7 +30,7 @@ export const worldengine_write_layer_far_matrices: (a: number, b: number, c: any
 export const worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
 export const worldengine_write_layer_near_matrices: (a: number, b: number, c: any) => number;
 export const __wbindgen_externrefs: WebAssembly.Table;
-export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __wbindgen_free: (a: number, b: number, c: number) => void;
+export const __wbindgen_malloc: (a: number, b: number) => number;
 export const __externref_table_dealloc: (a: number) => void;
 export const __wbindgen_start: () => void;

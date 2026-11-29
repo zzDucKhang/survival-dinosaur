@@ -12,6 +12,16 @@ export class WorldEngine {
         wasm.__wbg_worldengine_free(ptr, 0);
     }
     /**
+     * @param {number} px_size
+     * @returns {Uint8Array}
+     */
+    build_minimap_rgba(px_size) {
+        const ret = wasm.worldengine_build_minimap_rgba(this.__wbg_ptr, px_size);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * @param {number} cx
      * @param {number} cz
      * @param {number} grid_size
@@ -141,6 +151,74 @@ export class WorldEngine {
         var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
         wasm.worldengine_resolve_player_pos(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_xyz);
+    }
+    /**
+     * @param {Float32Array | number[]} positions
+     * @param {Float32Array | number[]} normals
+     * @param {Float32Array | number[]} uvs
+     * @param {Uint32Array | number[]} indices
+     * @param {number} target_tris
+     * @param {boolean} alpha_mask
+     * @returns {number}
+     */
+    simplify_env_mesh(positions, normals, uvs, indices, target_tris, alpha_mask) {
+        const val5 = +target_tris;
+        const val6 = +alpha_mask;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passArrayF32ToWasm0(positions, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(normals, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(uvs, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArray32ToWasm0(indices, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 4, 4); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.worldengine_simplify_env_mesh(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5, val6);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {Uint32Array}
+     */
+    take_opt_indices() {
+        const ret = wasm.worldengine_take_opt_indices(this.__wbg_ptr);
+        var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_opt_normals() {
+        const ret = wasm.worldengine_take_opt_normals(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_opt_positions() {
+        const ret = wasm.worldengine_take_opt_positions(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
+    take_opt_uvs() {
+        const ret = wasm.worldengine_take_opt_uvs(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * @returns {Float32Array}
@@ -307,6 +385,13 @@ function getUint8ArrayMemory0() {
         cachedUint8ArrayMemory0 = new Uint8Array(wasm.memory.buffer);
     }
     return cachedUint8ArrayMemory0;
+}
+
+function passArray32ToWasm0(arg, malloc) {
+    const ptr = malloc(arg.length * 4, 4) >>> 0;
+    getUint32ArrayMemory0().set(arg, ptr / 4);
+    WASM_VECTOR_LEN = arg.length;
+    return ptr;
 }
 
 function passArrayF32ToWasm0(arg, malloc) {

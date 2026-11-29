@@ -4,6 +4,7 @@
 export class WorldEngine {
     free(): void;
     [Symbol.dispose](): void;
+    build_minimap_rgba(px_size: number): Uint8Array;
     build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
     calc_growth_visual_scale(growth: number): number;
@@ -20,6 +21,11 @@ export class WorldEngine {
     layer_capacity(layer_id: number): number;
     constructor();
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
+    simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
+    take_opt_indices(): Uint32Array;
+    take_opt_normals(): Float32Array;
+    take_opt_positions(): Float32Array;
+    take_opt_uvs(): Float32Array;
     take_terrain_colors(): Float32Array;
     take_terrain_indices(): Uint32Array;
     take_terrain_normals(): Float32Array;
@@ -35,6 +41,7 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_worldengine_free: (a: number, b: number) => void;
+    readonly worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
     readonly worldengine_build_terrain: (a: number) => void;
     readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
@@ -48,6 +55,11 @@ export interface InitOutput {
     readonly worldengine_layer_capacity: (a: number, b: number) => number;
     readonly worldengine_new: () => [number, number, number];
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+    readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly worldengine_take_opt_indices: (a: number) => [number, number];
+    readonly worldengine_take_opt_normals: (a: number) => [number, number];
+    readonly worldengine_take_opt_positions: (a: number) => [number, number];
+    readonly worldengine_take_opt_uvs: (a: number) => [number, number];
     readonly worldengine_take_terrain_colors: (a: number) => [number, number];
     readonly worldengine_take_terrain_indices: (a: number) => [number, number];
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
@@ -57,8 +69,8 @@ export interface InitOutput {
     readonly worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_layer_near_matrices: (a: number, b: number, c: any) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
-    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
+    readonly __wbindgen_malloc: (a: number, b: number) => number;
     readonly __externref_table_dealloc: (a: number) => void;
     readonly __wbindgen_start: () => void;
 }
