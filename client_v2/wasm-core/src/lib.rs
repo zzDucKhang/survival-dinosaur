@@ -118,7 +118,6 @@ impl WorldEngine {
         self.resolve_entity_pos_3d(x, z, radius, 0.0, out_xyz);
     }
 
-    /// Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
     pub fn resolve_entity_pos_3d(
         &self,
         x: f64,
@@ -142,6 +141,78 @@ impl WorldEngine {
             out_xyz[0] = rx;
             out_xyz[1] = ry;
             out_xyz[2] = rz;
+        }
+    }
+
+    /// Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+    /// `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_entity_pose_3d(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        radius: f64,
+        step_height: f64,
+        half_len: f64,
+        half_width: f64,
+        out_pose: &mut [f64],
+    ) {
+        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+            x,
+            z,
+            radius,
+            step_height,
+            base_ground,
+            self.cfg.island_limit,
+        );
+        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        let ry = final_ground.max(rock_y);
+        let (pitch, roll) = self.props.compute_surface_tilt(
+            rx,
+            rz,
+            rot,
+            half_len,
+            half_width,
+            step_height,
+            &self.heightfield,
+            &self.cfg,
+        );
+        if out_pose.len() >= 5 {
+            out_pose[0] = rx;
+            out_pose[1] = ry;
+            out_pose[2] = rz;
+            out_pose[3] = pitch as f64;
+            out_pose[4] = roll as f64;
+        }
+    }
+
+    /// Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sample_surface_tilt(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        half_len: f64,
+        half_width: f64,
+        step_height: f64,
+        out_tilt: &mut [f32],
+    ) {
+        let (pitch, roll) = self.props.compute_surface_tilt(
+            x,
+            z,
+            rot,
+            half_len,
+            half_width,
+            step_height,
+            &self.heightfield,
+            &self.cfg,
+        );
+        if out_tilt.len() >= 2 {
+            out_tilt[0] = pitch;
+            out_tilt[1] = roll;
         }
     }
 

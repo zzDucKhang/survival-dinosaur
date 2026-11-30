@@ -11,14 +11,43 @@ pub enum CullTier {
     Detail,
 }
 
-#[derive(Clone)]
-pub struct RockObstacle {
-    pub x: f64,
-    pub z: f64,
-    pub radius: f64,
-    pub base_y: f64,
-    pub top_y: f64,
-    pub is_tree: bool,
+/// Cấu trúc SoA (Structure of Arrays) xếp dữ liệu liền kề trong RAM để tối ưu CPU Cache L1 & WASM SIMD128.
+#[derive(Default)]
+pub struct ObstacleStore {
+    pub x: Vec<f32>,
+    pub z: Vec<f32>,
+    pub radius: Vec<f32>,
+    pub base_y: Vec<f32>,
+    pub top_y: Vec<f32>,
+    pub is_tree: Vec<u8>,
+}
+
+impl ObstacleStore {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            x: Vec::with_capacity(cap),
+            z: Vec::with_capacity(cap),
+            radius: Vec::with_capacity(cap),
+            base_y: Vec::with_capacity(cap),
+            top_y: Vec::with_capacity(cap),
+            is_tree: Vec::with_capacity(cap),
+        }
+    }
+
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.x.len()
+    }
+
+    #[inline]
+    pub fn push(&mut self, x: f64, z: f64, radius: f64, base_y: f64, top_y: f64, is_tree: bool) {
+        self.x.push(x as f32);
+        self.z.push(z as f32);
+        self.radius.push(radius as f32);
+        self.base_y.push(base_y as f32);
+        self.top_y.push(top_y as f32);
+        self.is_tree.push(if is_tree { 1 } else { 0 });
+    }
 }
 
 #[derive(Clone)]
@@ -34,12 +63,12 @@ pub struct PropInstance {
 }
 
 pub struct WorldProps {
-    pub rocks: Vec<RockObstacle>,
+    pub obs: ObstacleStore,
     pub layers: [Vec<PropInstance>; LAYER_COUNT],
     grid_cells: Vec<Vec<u16>>,
-    grid_limit: f64,
-    grid_inv_cell: f64,
-    max_rock_radius: f64,
+    grid_limit: f32,
+    grid_inv_cell: f32,
+    max_rock_radius: f32,
     chunk_matrices: Vec<[Vec<f32>; LAYER_COUNT]>,
     chunk_bounds: Vec<[[f32; 6]; LAYER_COUNT]>,
 }
@@ -76,11 +105,11 @@ fn sample_footprint(x: f64, z: f64, r: f64, hf: &TerrainHeightfield) -> Footprin
 
 impl WorldProps {
     pub fn build(cfg: &WorldConfig, hf: &TerrainHeightfield) -> Self {
-        let mut rocks = Vec::with_capacity(cfg.rock_count.max(1) * 2);
-        let mut layers: [Vec<PropInstance>; LAYER_COUNT] = Default::default();
         let count = cfg.rock_count.max(1);
+        let mut obs = ObstacleStore::with_capacity(count * 2);
+        let mut layers: [Vec<PropInstance>; LAYER_COUNT] = Default::default();
 
-        // 1. Sinh 140 tảng đá chuẩn hóa 1:1 (mesh đá ở client có bán kính XZ = 1.0, cao Y = 1.0, đáy Y = 0)
+        // 1. Sinh 140 tảng đá chuẩn hóa 1:1 (bán kính XZ = 1.0, chiều cao Y = 1.0, đáy Y = 0)
         for i in 0..count {
             let fi = i as f64;
             let angle = fi * 2.3999632 + (i % 5) as f64 * 0.11;
@@ -99,13 +128,12 @@ impl WorldProps {
                 continue;
             }
 
-            let rx = 1.15 + (i % 4) as f64 * 0.72; // Bán kính 1.15m .. 3.31m
-            let ry = 0.75 + (i % 5) as f64 * 0.58; // Chiều cao 0.75m .. 3.07m
+            let rx = 1.15 + (i % 4) as f64 * 0.72;
+            let ry = 0.75 + (i % 5) as f64 * 0.58;
             let rz = 1.15 + (i % 3) as f64 * 0.78;
             let max_xz = rx.max(rz);
 
             let fp = sample_footprint(x, z, max_xz * 0.65, hf);
-            // Bỏ qua vị trí quá dốc để đá không bao giờ bị treo lơ lửng hoặc chìm ngầm dưới đất
             if fp.h_max - fp.h_min > ry * 0.55 + 0.25 {
                 continue;
             }
@@ -117,15 +145,8 @@ impl WorldProps {
             }
 
             let radius = max_xz * 0.86;
-            let rock_idx = rocks.len();
-            rocks.push(RockObstacle {
-                x,
-                z,
-                radius,
-                base_y,
-                top_y,
-                is_tree: false,
-            });
+            let rock_idx = obs.len();
+            obs.push(x, z, radius, base_y, top_y, false);
 
             let layer_idx = if rock_idx % 3 == 0 { 1 } else { 0 };
             let mat = compose_slope_aligned_mat4(
@@ -174,7 +195,6 @@ impl WorldProps {
         }
 
         let specs = [
-            // Cây lớn spruce_tree: thân cây cổ thụ chặn sát lõi thân (0.34), không vướng không khí
             LayerSpec {
                 layer_idx: 2,
                 count: 135,
@@ -196,7 +216,6 @@ impl WorldProps {
                 trunk_radius_mult: 0.34,
                 tier: CullTier::Tree,
             },
-            // Cây thông non -> cây cao lớn
             LayerSpec {
                 layer_idx: 3,
                 count: 95,
@@ -218,7 +237,6 @@ impl WorldProps {
                 trunk_radius_mult: 0.12,
                 tier: CullTier::Tree,
             },
-            // Dương xỉ tiền sử
             LayerSpec {
                 layer_idx: 4,
                 count: 180,
@@ -240,7 +258,6 @@ impl WorldProps {
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
             },
-            // Bụi cỏ dại tiền sử
             LayerSpec {
                 layer_idx: 5,
                 count: 190,
@@ -283,14 +300,7 @@ impl WorldProps {
                     continue;
                 }
                 if s >= sp.solid_threshold && sp.trunk_radius_mult > 0.0 {
-                    rocks.push(RockObstacle {
-                        x,
-                        z,
-                        radius: (s as f64) * sp.trunk_radius_mult,
-                        base_y: fp.h_min,
-                        top_y: fp.h_min + 25.0,
-                        is_tree: true,
-                    });
+                    obs.push(x, z, (s as f64) * sp.trunk_radius_mult, fp.h_min, fp.h_min + 25.0, true);
                 }
                 let yaw = (i as f32) * 1.43;
                 let (base_y, mat) = if sp.align_to_slope {
@@ -342,23 +352,27 @@ impl WorldProps {
             32,
         );
 
-        // 2. Xây Uniform Spatial Hash Grid (30x30 ô) cho va chạm O(1)
-        let grid_limit = cfg.island_limit.max(1.0);
-        let grid_inv_cell = (COLLISION_GRID_DIM as f64) / (2.0 * grid_limit);
+        // 2. Uniform Spatial Hash Grid 30x30 trên dữ liệu SoA
+        let grid_limit = cfg.island_limit.max(1.0) as f32;
+        let grid_inv_cell = (COLLISION_GRID_DIM as f32) / (2.0 * grid_limit);
         let max_g = (COLLISION_GRID_DIM - 1) as isize;
         let mut grid_cells = vec![Vec::new(); COLLISION_GRID_DIM * COLLISION_GRID_DIM];
-        let mut max_rock_radius = 0.0f64;
-        for (idx, rock) in rocks.iter().enumerate() {
-            if rock.radius > max_rock_radius {
-                max_rock_radius = rock.radius;
+        let mut max_rock_radius = 0.0f32;
+
+        for idx in 0..obs.len() {
+            let ox = obs.x[idx];
+            let oz = obs.z[idx];
+            let orad = obs.radius[idx];
+            if orad > max_rock_radius {
+                max_rock_radius = orad;
             }
-            let gx0 = (((rock.x - rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gx0 = (((ox - orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gx1 = (((rock.x + rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gx1 = (((ox + orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gz0 = (((rock.z - rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gz0 = (((oz - orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gz1 = (((rock.z + rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gz1 = (((oz + orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
             let rock_u16 = idx as u16;
             for gz in gz0..=gz1 {
@@ -369,7 +383,7 @@ impl WorldProps {
             }
         }
 
-        // 3. Chia toàn bộ 6 lớp vật thể môi trường vào lưới Static Prop Chunks 10x10 (mỗi ô 90m x 90m)
+        // 3. Chia toàn bộ 6 lớp vật thể vào lưới Static Prop Chunks 10x10 (mỗi ô 90m x 90m)
         let chunk_count = PROP_CHUNK_GRID * PROP_CHUNK_GRID;
         let mut chunk_matrices: Vec<[Vec<f32>; LAYER_COUNT]> =
             (0..chunk_count).map(|_| Default::default()).collect();
@@ -377,13 +391,15 @@ impl WorldProps {
             [[f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN]; LAYER_COUNT];
             chunk_count
         ];
-        let inv_chunk_span = (PROP_CHUNK_GRID as f64) / (2.0 * grid_limit);
+        let inv_chunk_span = (PROP_CHUNK_GRID as f64) / (2.0 * cfg.island_limit.max(1.0));
+        let limit_f64 = cfg.island_limit.max(1.0);
         let max_c = (PROP_CHUNK_GRID - 1) as isize;
+
         for (layer_idx, items) in layers.iter().enumerate() {
             for item in items {
-                let cx = (((item.x as f64 + grid_limit) * inv_chunk_span).floor() as isize)
+                let cx = (((item.x as f64 + limit_f64) * inv_chunk_span).floor() as isize)
                     .clamp(0, max_c) as usize;
-                let cz = (((item.z as f64 + grid_limit) * inv_chunk_span).floor() as isize)
+                let cz = (((item.z as f64 + limit_f64) * inv_chunk_span).floor() as isize)
                     .clamp(0, max_c) as usize;
                 let chunk_idx = cz * PROP_CHUNK_GRID + cx;
                 chunk_matrices[chunk_idx][layer_idx].extend_from_slice(&item.matrix);
@@ -399,7 +415,7 @@ impl WorldProps {
         }
 
         Self {
-            rocks,
+            obs,
             layers,
             grid_cells,
             grid_limit,
@@ -429,30 +445,24 @@ impl WorldProps {
         Some(self.chunk_bounds[chunk_idx][layer_id])
     }
 
-    #[allow(dead_code)]
-    pub fn resolve_collision(
-        &self,
-        x: f64,
-        z: f64,
-        entity_radius: f64,
-        island_limit: f64,
-    ) -> (f64, f64) {
-        let (rx, rz, _) = self.resolve_collision_3d(x, z, entity_radius, 0.0, 0.0, island_limit);
-        (rx, rz)
-    }
-
-    /// Giải va chạm 3D O(1): nếu độ nhô của đá <= `step_height`, cho khủng long bước mượt lên đỉnh vòm đá.
+    /// Giải va chạm 3D O(1) trên cấu trúc SoA: nếu độ nhô của đá <= `step_height`, cho bước lên đỉnh vòm đá.
     pub fn resolve_collision_3d(
         &self,
-        mut x: f64,
-        mut z: f64,
+        x_in: f64,
+        z_in: f64,
         entity_radius: f64,
         step_height: f64,
         ground_y: f64,
         island_limit: f64,
     ) -> (f64, f64, f64) {
-        let search_r = entity_radius + self.max_rock_radius;
+        let mut x = x_in as f32;
+        let mut z = z_in as f32;
+        let e_rad = entity_radius as f32;
+        let step_h = step_height as f32;
+        let g_y = ground_y as f32;
+        let search_r = e_rad + self.max_rock_radius;
         let max_g = (COLLISION_GRID_DIM - 1) as isize;
+
         let gx0 = (((x - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
             .clamp(0, max_g) as usize;
         let gx1 = (((x + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
@@ -462,8 +472,15 @@ impl WorldProps {
         let gz1 = (((z + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
             .clamp(0, max_g) as usize;
 
+        let obs_x = &self.obs.x;
+        let obs_z = &self.obs.z;
+        let obs_r = &self.obs.radius;
+        let obs_base = &self.obs.base_y;
+        let obs_top = &self.obs.top_y;
+        let obs_tree = &self.obs.is_tree;
+
         let mut visited_bits = [0u64; 16];
-        let mut support_y = f64::NEG_INFINITY;
+        let mut support_y = f32::NEG_INFINITY;
 
         for gz in gz0..=gz1 {
             let row_off = gz * COLLISION_GRID_DIM;
@@ -478,19 +495,22 @@ impl WorldProps {
                         }
                         visited_bits[word] |= mask;
                     }
-                    let rock = &self.rocks[idx];
-                    let dx = x - rock.x;
-                    let dz = z - rock.z;
-                    let dist_sq = dx * dx + dz * dz;
-                    let protrusion = (rock.top_y - ground_y).max(0.0);
 
-                    if !rock.is_tree && step_height > 0.0 && protrusion <= step_height {
-                        let walk_r = rock.radius + entity_radius * 0.35;
+                    let dx = x - obs_x[idx];
+                    let dz = z - obs_z[idx];
+                    let dist_sq = dx * dx + dz * dz;
+                    let r = obs_r[idx];
+                    let top = obs_top[idx];
+                    let protrusion = (top - g_y).max(0.0);
+
+                    if obs_tree[idx] == 0 && step_h > 0.0 && protrusion <= step_h {
+                        let walk_r = r + e_rad * 0.35;
                         let walk_r_sq = walk_r * walk_r;
                         if dist_sq < walk_r_sq {
                             let t = (1.0 - dist_sq / walk_r_sq).clamp(0.0, 1.0);
-                            let rock_h = (rock.top_y - rock.base_y).max(0.0);
-                            let surface_y = rock.base_y + rock_h * t.sqrt();
+                            let base = obs_base[idx];
+                            let rock_h = (top - base).max(0.0);
+                            let surface_y = base + rock_h * t.sqrt();
                             if surface_y > support_y {
                                 support_y = surface_y;
                             }
@@ -498,9 +518,9 @@ impl WorldProps {
                         continue;
                     }
 
-                    let min_dist = rock.radius + entity_radius;
+                    let min_dist = r + e_rad;
                     if dist_sq < min_dist * min_dist {
-                        if dist_sq < 0.000001 {
+                        if dist_sq < 1e-6 {
                             x += min_dist;
                         } else {
                             let dist = dist_sq.sqrt();
@@ -513,9 +533,106 @@ impl WorldProps {
             }
         }
 
-        x = x.clamp(-island_limit, island_limit);
-        z = z.clamp(-island_limit, island_limit);
-        (x, z, support_y)
+        let lim = island_limit as f32;
+        x = x.clamp(-lim, lim);
+        z = z.clamp(-lim, lim);
+        let sup_out = if support_y.is_finite() {
+            support_y as f64
+        } else {
+            f64::NEG_INFINITY
+        };
+        (x as f64, z as f64, sup_out)
+    }
+
+    /// Lấy độ cao bề mặt hỗ trợ (mặt đất hoặc đỉnh vòm đá bước qua được) tại 1 điểm chân bất kỳ.
+    pub fn sample_support_height(
+        &self,
+        x_in: f64,
+        z_in: f64,
+        step_height: f64,
+        hf: &TerrainHeightfield,
+        cfg: &WorldConfig,
+    ) -> f64 {
+        let base_ground = hf.sample_entity_ground(x_in, z_in, cfg);
+        if step_height <= 0.0 {
+            return base_ground;
+        }
+
+        let x = x_in as f32;
+        let z = z_in as f32;
+        let step_h = step_height as f32;
+        let g_y = base_ground as f32;
+        let search_r = self.max_rock_radius + 0.5;
+        let max_g = (COLLISION_GRID_DIM - 1) as isize;
+
+        let gx0 = (((x - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gx1 = (((x + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gz0 = (((z - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gz1 = (((z + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+
+        let mut best_y = g_y;
+        for gz in gz0..=gz1 {
+            let row_off = gz * COLLISION_GRID_DIM;
+            for gx in gx0..=gx1 {
+                for &idx_u16 in &self.grid_cells[row_off + gx] {
+                    let idx = idx_u16 as usize;
+                    if self.obs.is_tree[idx] != 0 {
+                        continue;
+                    }
+                    let top = self.obs.top_y[idx];
+                    if (top - g_y).max(0.0) > step_h {
+                        continue;
+                    }
+                    let dx = x - self.obs.x[idx];
+                    let dz = z - self.obs.z[idx];
+                    let r = self.obs.radius[idx];
+                    let r_sq = r * r;
+                    let d_sq = dx * dx + dz * dz;
+                    if d_sq < r_sq {
+                        let t = (1.0 - d_sq / r_sq).clamp(0.0, 1.0);
+                        let base = self.obs.base_y[idx];
+                        let sy = base + (top - base).max(0.0) * t.sqrt();
+                        if sy > best_y {
+                            best_y = sy;
+                        }
+                    }
+                }
+            }
+        }
+        best_y as f64
+    }
+
+    /// Tính góc nghiêng bám địa hình/đá (pitch, roll) từ 4 điểm chân quanh thân khủng long (O(1)).
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute_surface_tilt(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        half_len: f64,
+        half_width: f64,
+        step_height: f64,
+        hf: &TerrainHeightfield,
+        cfg: &WorldConfig,
+    ) -> (f32, f32) {
+        let len = half_len.max(0.5);
+        let wid = half_width.max(0.35);
+        let (sin_r, cos_r) = rot.sin_cos();
+
+        // Forward = (sin_r, cos_r), Left (+X cục bộ) = (cos_r, -sin_r)
+        let h_front = self.sample_support_height(x + sin_r * len, z + cos_r * len, step_height, hf, cfg);
+        let h_back = self.sample_support_height(x - sin_r * len, z - cos_r * len, step_height, hf, cfg);
+        let h_left = self.sample_support_height(x + cos_r * wid, z - sin_r * wid, step_height, hf, cfg);
+        let h_right = self.sample_support_height(x - cos_r * wid, z + sin_r * wid, step_height, hf, cfg);
+
+        // Trong Three.js: rotation.x âm ngẩng đầu lên dốc; rotation.z dương nâng bên trái (+X)
+        let pitch = (-(h_front - h_back).atan2(2.0 * len) as f32).clamp(-0.42, 0.42);
+        let roll = ((h_left - h_right).atan2(2.0 * wid) as f32).clamp(-0.28, 0.28);
+        (pitch, roll)
     }
 }
 
