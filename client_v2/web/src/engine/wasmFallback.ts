@@ -3,13 +3,14 @@ import {
   isInsideLake as isInsideLakeTs,
   WORLD_CONFIG,
 } from "../config/world";
-import type { IWorldMathEngine } from "./wasmBridge";
+import type { IWorldMathEngine } from "./wasmTypes";
 
 export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly isWasm = false;
   public readonly hasMeshOpt = false;
   public readonly hasMinimap = false;
   public readonly hasStaticChunks = false;
+  public readonly hasPoseTilt = false;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uvs = new Float32Array(0);
@@ -54,24 +55,15 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     const r1 = cfg.oasisRadius + 6;
     if ((x - cfg.oasisX) ** 2 + (z - cfg.oasisZ) ** 2 <= r1 * r1) return true;
     const r2 = cfg.highlandLakeRadius + 6;
-    return (
-      (x - cfg.highlandLakeX) ** 2 + (z - cfg.highlandLakeZ) ** 2 <= r2 * r2
-    );
+    return (x - cfg.highlandLakeX) ** 2 + (z - cfg.highlandLakeZ) ** 2 <= r2 * r2;
   }
 
   public get_entity_ground_height(x: number, z: number): number {
     const gy = this.get_mesh_terrain_height(x, z);
-    return this.is_inside_lake(x, z)
-      ? Math.max(WORLD_CONFIG.waterLevel - 0.85, gy)
-      : gy;
+    return this.is_inside_lake(x, z) ? Math.max(WORLD_CONFIG.waterLevel - 0.85, gy) : gy;
   }
 
-  public resolve_player_pos(
-    x: number,
-    z: number,
-    _radius: number,
-    outXyz: Float64Array,
-  ): void {
+  public resolve_player_pos(x: number, z: number, _r: number, outXyz: Float64Array): void {
     const lim = WORLD_CONFIG.islandLimit;
     const rx = Math.max(-lim, Math.min(lim, x));
     const rz = Math.max(-lim, Math.min(lim, z));
@@ -88,6 +80,44 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     outXyz: Float64Array,
   ): void {
     this.resolve_player_pos(x, z, radius, outXyz);
+  }
+
+  public resolve_entity_pose_3d(
+    x: number,
+    z: number,
+    rot: number,
+    radius: number,
+    stepHeight: number,
+    halfLen: number,
+    halfWidth: number,
+    outPose: Float64Array,
+  ): void {
+    this.resolve_player_pos(x, z, radius, outPose);
+    const tilt = new Float32Array(2);
+    this.sample_surface_tilt(outPose[0], outPose[2], rot, halfLen, halfWidth, stepHeight, tilt);
+    outPose[3] = tilt[0];
+    outPose[4] = tilt[1];
+  }
+
+  public sample_surface_tilt(
+    x: number,
+    z: number,
+    rot: number,
+    halfLen: number,
+    halfWidth: number,
+    _stepHeight: number,
+    outTilt: Float32Array,
+  ): void {
+    const len = Math.max(0.5, halfLen);
+    const wid = Math.max(0.35, halfWidth);
+    const s = Math.sin(rot);
+    const c = Math.cos(rot);
+    const hf = this.get_entity_ground_height(x + s * len, z + c * len);
+    const hb = this.get_entity_ground_height(x - s * len, z - c * len);
+    const hl = this.get_entity_ground_height(x + c * wid, z - s * wid);
+    const hr = this.get_entity_ground_height(x - c * wid, z + s * wid);
+    outTilt[0] = Math.max(-0.42, Math.min(0.42, -Math.atan2(hf - hb, 2 * len)));
+    outTilt[1] = Math.max(-0.28, Math.min(0.28, Math.atan2(hl - hr, 2 * wid)));
   }
 
   public calc_growth_visual_scale(growth: number): number {
@@ -126,9 +156,8 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
       for (let ix = ixStart; ix <= ixEnd; ix++) {
         const x = ix * step - half;
         const u = ix / totalSegs;
-        const y = getTerrainHeightTs(x, z);
         this.positions[p] = x;
-        this.positions[p + 1] = y;
+        this.positions[p + 1] = getTerrainHeightTs(x, z);
         this.positions[p + 2] = z;
         const nx = getTerrainHeightTs(x - eps, z) - getTerrainHeightTs(x + eps, z);
         const ny = 2 * eps;
@@ -168,7 +197,7 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public take_terrain_colors(): Float32Array { return this.colors; }
   public take_terrain_indices(): Uint32Array { return this.indices; }
   public layer_capacity(): number { return 0; }
-  public cull_props_frustum(): void { }
+  public cull_props_frustum(): void {}
   public write_layer_near_matrices(): number { return 0; }
   public write_layer_far_matrices(): number { return 0; }
   public build_minimap_rgba(): Uint8Array | null { return null; }

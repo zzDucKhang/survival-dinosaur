@@ -1,9 +1,11 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { getDinoSpec } from "../../config/species";
 import { localEngineMutable, playersMutable } from "../../store/mutableCache";
 import type { AnimState, GraphicsQuality } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
-import { DinoAssetCache, DinoRig } from "./dinoRig";
+import { calcDinoBodyMetrics, DinoAssetCache } from "./dinoMaterials";
+import { DinoRig } from "./dinoRig";
 
 interface RemoteEntry {
   rig: DinoRig;
@@ -56,6 +58,7 @@ export class DinoEntityManager {
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMat = new THREE.Matrix4();
   private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
+  private readonly tiltBuffer = new Float32Array(2);
 
   constructor(
     scene: THREE.Scene,
@@ -169,15 +172,9 @@ export class DinoEntityManager {
 
       const curHp = p.hp ?? entry.lastHp;
       const maxHp = Math.max(1, p.maxHp ?? 100);
-      if (curHp < entry.lastHp) {
-        entry.combatShowUntil = now + 6000;
-      }
+      if (curHp < entry.lastHp) entry.combatShowUntil = now + 6000;
       entry.lastHp = curHp;
-      if (
-        p.aiState === "ATTACK" ||
-        p.anim === "bite" ||
-        p.anim === "tail"
-      ) {
+      if (p.aiState === "ATTACK" || p.anim === "bite" || p.anim === "tail") {
         entry.combatShowUntil = Math.max(entry.combatShowUntil, now + 6000);
       }
 
@@ -233,17 +230,31 @@ export class DinoEntityManager {
       entry.rig.setDistanceLod(distSq > 45 * 45);
 
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
-      const visualMult =
-        this.math.calc_growth_visual_scale(growth) * dinoScaleMultiplier;
+      const spec = getDinoSpec(entry.speciesId);
+      const body = calcDinoBodyMetrics(spec.client.targetSize, growth);
+      const visualMult = body.visualScale * dinoScaleMultiplier;
 
-      entry.restBlend +=
-        ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
+      entry.restBlend += ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
       entry.crouchBlend +=
-        ((!p.isResting && p.isCrouching ? 1 : 0) - entry.crouchBlend) *
-        Math.min(1, dt * 9);
+        ((!p.isResting && p.isCrouching ? 1 : 0) - entry.crouchBlend) * Math.min(1, dt * 9);
 
-      const extraYaw =
-        localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
+      let pitch = 0;
+      let roll = 0;
+      if (distSq <= 55 * 55) {
+        this.math.sample_surface_tilt(
+          entry.x,
+          entry.z,
+          entry.rot,
+          body.halfLen,
+          body.halfWidth,
+          body.stepHeight,
+          this.tiltBuffer,
+        );
+        pitch = this.tiltBuffer[0];
+        roll = this.tiltBuffer[1];
+      }
+
+      const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
       const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
       entry.rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
 
@@ -267,9 +278,10 @@ export class DinoEntityManager {
         entry.restBlend,
         entry.crouchBlend,
         extraYaw,
+        pitch,
+        roll,
       );
 
-      // Chỉ hiện thanh máu trên đầu khi đang giao chiến (trong vòng 6s)
       const showHp = now < entry.combatShowUntil && curHp > 0;
       entry.rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
     }

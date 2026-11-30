@@ -2,11 +2,12 @@ import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WORLD_CONFIG } from "../../config/world";
 import type { GraphicsQuality } from "../../types";
+import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   createStaticChunkMesh,
-  disposePreparedSubMeshes,
-  type PreparedSubMesh,
+  disposePreparedLayerAssets,
+  type PreparedLayerAssets,
   prepareLayerSubMeshes,
 } from "./propLayerBuilder";
 import {
@@ -14,11 +15,15 @@ import {
   PROP_LAYER_CONFIGS,
   QUALITY_LOD_SETTINGS,
 } from "./propLayerConfig";
+import {
+  type BakedTreeImpostor,
+  createImpostorChunkMesh,
+} from "./treeImpostorBaker";
 
 interface ChunkLayerEntry {
   layerId: number;
   near: THREE.InstancedMesh[];
-  far: THREE.InstancedMesh[];
+  far: THREE.Mesh[];
 }
 
 interface StaticChunkCell {
@@ -33,7 +38,7 @@ interface StaticChunkCell {
 
 const BOUNDS_PADDING_M = 8;
 
-function setVisibility(list: THREE.InstancedMesh[], visible: boolean): void {
+function setVisibility(list: THREE.Mesh[], visible: boolean): void {
   for (const m of list) {
     if (m.visible !== visible) m.visible = visible;
   }
@@ -43,7 +48,9 @@ export class PropInstancer {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
   private readonly loader: GLTFLoader;
+  private readonly renderer: GameRenderer;
   private readonly chunkCells: StaticChunkCell[] = [];
+  private readonly impostors: BakedTreeImpostor[] = [];
   private readonly gridSize: number;
   private readonly timers: number[] = [];
   private readonly boundsBuf = new Float32Array(6);
@@ -57,11 +64,13 @@ export class PropInstancer {
     scene: THREE.Scene,
     math: IWorldMathEngine,
     loader: GLTFLoader,
+    renderer: GameRenderer,
     initialQuality: GraphicsQuality,
   ) {
     this.scene = scene;
     this.math = math;
     this.loader = loader;
+    this.renderer = renderer;
     this.lastQuality = initialQuality;
     this.gridSize = Math.max(0, math.prop_chunk_grid());
     if (this.gridSize > 0) {
@@ -97,26 +106,29 @@ export class PropInstancer {
 
   private async loadLayer(cfg: LayerConfig): Promise<void> {
     if (this.math.layer_capacity(cfg.layerId) <= 0) return;
-    let subMeshes: PreparedSubMesh[] = [];
+    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null };
     try {
       const gltf = await this.loader.loadAsync(cfg.url);
       if (this.disposed) return;
-      subMeshes = await prepareLayerSubMeshes(
+      assets = await prepareLayerSubMeshes(
         gltf.scene,
         cfg,
         this.math,
+        this.renderer,
         () => this.disposed,
       );
-      if (this.disposed || subMeshes.length === 0) {
-        disposePreparedSubMeshes(subMeshes);
+      if (this.disposed || assets.subMeshes.length === 0) {
+        disposePreparedLayerAssets(assets);
         return;
       }
+
       const allowShadow = this.lastQuality !== "low";
       const isRock = cfg.layerId === 0 || cfg.layerId === 1;
       const isDetail = cfg.layerId >= 4;
       const castShadow = allowShadow && !isDetail;
       const receiveShadow = allowShadow && isRock;
       let mountedChunks = 0;
+
       for (const cell of this.chunkCells) {
         const count = this.math.chunk_layer_count(cell.cx, cell.cz, cfg.layerId);
         if (count <= 0) continue;
@@ -128,25 +140,11 @@ export class PropInstancer {
           matrixBuf,
         );
         if (written <= 0) continue;
+
         const chunkBox = new THREE.Box3();
-        if (
-          this.math.get_chunk_layer_bounds(
-            cell.cx,
-            cell.cz,
-            cfg.layerId,
-            this.boundsBuf,
-          )
-        ) {
-          chunkBox.min.set(
-            this.boundsBuf[0],
-            this.boundsBuf[1],
-            this.boundsBuf[2],
-          );
-          chunkBox.max.set(
-            this.boundsBuf[3],
-            this.boundsBuf[4],
-            this.boundsBuf[5],
-          );
+        if (this.math.get_chunk_layer_bounds(cell.cx, cell.cz, cfg.layerId, this.boundsBuf)) {
+          chunkBox.min.set(this.boundsBuf[0], this.boundsBuf[1], this.boundsBuf[2]);
+          chunkBox.max.set(this.boundsBuf[3], this.boundsBuf[4], this.boundsBuf[5]);
         } else {
           chunkBox.min.set(cell.minX, -30, cell.minZ);
           chunkBox.max.set(cell.maxX, 60, cell.maxZ);
@@ -157,8 +155,8 @@ export class PropInstancer {
         chunkBox.expandByScalar(BOUNDS_PADDING_M);
 
         const nears: THREE.InstancedMesh[] = [];
-        const fars: THREE.InstancedMesh[] = [];
-        for (const sub of subMeshes) {
+        const fars: THREE.Mesh[] = [];
+        for (const sub of assets.subMeshes) {
           const nearInst = createStaticChunkMesh(
             sub.nearGeom,
             sub.material,
@@ -171,7 +169,8 @@ export class PropInstancer {
           );
           this.scene.add(nearInst);
           nears.push(nearInst);
-          if (sub.farGeom) {
+
+          if (!assets.impostor && sub.farGeom) {
             const farInst = createStaticChunkMesh(
               sub.farGeom,
               sub.material,
@@ -186,14 +185,38 @@ export class PropInstancer {
             fars.push(farInst);
           }
         }
+
+        if (assets.impostor) {
+          const impMesh = createImpostorChunkMesh(
+            assets.impostor,
+            written,
+            matrixBuf,
+            chunkBox,
+            chunkSphere,
+          );
+          this.scene.add(impMesh);
+          fars.push(impMesh);
+        }
+
         cell.layers.push({ layerId: cfg.layerId, near: nears, far: fars });
         mountedChunks++;
       }
-      if (mountedChunks === 0) disposePreparedSubMeshes(subMeshes);
-      else this.dirty = true;
+
+      if (mountedChunks === 0) {
+        disposePreparedLayerAssets(assets);
+      } else {
+        if (assets.impostor) this.impostors.push(assets.impostor);
+        this.dirty = true;
+      }
     } catch (err) {
-      disposePreparedSubMeshes(subMeshes);
+      disposePreparedLayerAssets(assets);
       console.warn(`[PropInstancer] Không tải được ${cfg.url}:`, err);
+    }
+  }
+
+  public syncImpostorLighting(lightTint: THREE.Color): void {
+    for (const imp of this.impostors) {
+      imp.lightTintUniform.value.copy(lightTint);
     }
   }
 
@@ -233,25 +256,13 @@ export class PropInstancer {
     const rockFar = Math.min(qs.rockFar, fogCap);
     const treeNear = Math.min(qs.treeNear, treeFar);
     const rockNear = Math.min(qs.rockNear, rockFar);
-    const detailDist =
-      qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
-
+    const detailDist = qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
     const camX = camera.position.x;
     const camZ = camera.position.z;
 
     for (const cell of this.chunkCells) {
-      const dx =
-        camX < cell.minX
-          ? cell.minX - camX
-          : camX > cell.maxX
-            ? camX - cell.maxX
-            : 0;
-      const dz =
-        camZ < cell.minZ
-          ? cell.minZ - camZ
-          : camZ > cell.maxZ
-            ? camZ - cell.maxZ
-            : 0;
+      const dx = camX < cell.minX ? cell.minX - camX : camX > cell.maxX ? camX - cell.maxX : 0;
+      const dz = camZ < cell.minZ ? cell.minZ - camZ : camZ > cell.maxZ ? camZ - cell.maxZ : 0;
       const distToChunkEdge = Math.hypot(dx, dz);
 
       for (const entry of cell.layers) {
@@ -277,25 +288,22 @@ export class PropInstancer {
     this.disposed = true;
     for (const id of this.timers) window.clearTimeout(id);
     this.timers.length = 0;
+
     const disposedGeoms = new Set<THREE.BufferGeometry>();
     const disposedMats = new Set<THREE.Material>();
     const disposedMaps = new Set<THREE.Texture>();
     for (const cell of this.chunkCells) {
       for (const entry of cell.layers) {
-        for (const inst of [...entry.near, ...entry.far]) {
-          this.scene.remove(inst);
-          if (!disposedGeoms.has(inst.geometry)) {
-            disposedGeoms.add(inst.geometry);
-            inst.geometry.dispose();
+        for (const m of [...entry.near, ...entry.far]) {
+          this.scene.remove(m);
+          if (!disposedGeoms.has(m.geometry)) {
+            disposedGeoms.add(m.geometry);
+            m.geometry.dispose();
           }
-          const mat = inst.material as THREE.Material;
+          const mat = m.material as THREE.Material;
           if (!disposedMats.has(mat)) {
             disposedMats.add(mat);
-            if (
-              mat instanceof THREE.MeshLambertMaterial &&
-              mat.map &&
-              !disposedMaps.has(mat.map)
-            ) {
+            if (mat instanceof THREE.MeshLambertMaterial && mat.map && !disposedMaps.has(mat.map)) {
               disposedMaps.add(mat.map);
               mat.map.dispose();
             }
@@ -305,6 +313,10 @@ export class PropInstancer {
       }
       cell.layers.length = 0;
     }
+    for (const imp of this.impostors) {
+      imp.renderTarget.dispose();
+    }
+    this.impostors.length = 0;
     this.chunkCells.length = 0;
   }
 }

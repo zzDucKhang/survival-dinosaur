@@ -2,15 +2,16 @@ import * as THREE from "three";
 import { getDinoSpec } from "../../config/species";
 import { ipcSocket } from "../../services/ipcSocket";
 import {
-  foodsMutable,
   localEngineMutable,
   localTransformMutable,
   playersMutable,
 } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
+import { calcDinoBodyMetrics } from "../entities/dinoMaterials";
 import type { DinoRig } from "../entities/dinoRig";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { computeActionHint } from "./interactionHints";
 import type { PlayerInputController } from "./playerInput";
 
 function parseAnim(name: string): AnimState {
@@ -34,7 +35,7 @@ function parseAnim(name: string): AnimState {
 
 export class PlayerMovementController {
   private readonly math: IWorldMathEngine;
-  private readonly posBuffer = new Float64Array(3);
+  private readonly poseBuffer = new Float64Array(5); // [rx, ry, rz, pitch, roll]
   public readonly pos = new THREE.Vector3();
   public rot = 0;
   public stamina = 100;
@@ -76,23 +77,6 @@ export class PlayerMovementController {
     localTransformMutable.rot = 0;
   }
 
-  /** Tính bán kính & chiều cao bước qua đá khớp 100% với domain.CalcEntityBody trên Go Server. */
-  private calcBodyMetrics(
-    targetSize: number,
-    growth: number,
-  ): { radius: number; stepHeight: number; visualScale: number } {
-    const visualScale = this.math.calc_growth_visual_scale(growth);
-    const sizeFactor = Math.max(
-      0.72,
-      Math.min(1.25, (targetSize > 0 ? targetSize : 4.2) / 4.2),
-    );
-    return {
-      visualScale,
-      radius: 0.85 * visualScale * sizeFactor,
-      stepHeight: 1.15 * visualScale * sizeFactor,
-    };
-  }
-
   public update(
     dt: number,
     nowMs: number,
@@ -108,10 +92,7 @@ export class PlayerMovementController {
         localEngineMutable.scentRemaining - dt,
       );
       this.scentUiAccum += dt;
-      if (
-        this.scentUiAccum >= 0.1 ||
-        localEngineMutable.scentRemaining === 0
-      ) {
+      if (this.scentUiAccum >= 0.1 || localEngineMutable.scentRemaining === 0) {
         this.scentUiAccum = 0;
         const rounded = Math.round(localEngineMutable.scentRemaining * 10) / 10;
         if (st.scentRemaining !== rounded) {
@@ -122,8 +103,7 @@ export class PlayerMovementController {
 
     const spec = getDinoSpec(st.selectedModel);
     const me = st.myId ? playersMutable[st.myId] : undefined;
-    const isDead = Boolean(me?.isDead);
-    if (isDead) {
+    if (me?.isDead) {
       input.clearMovement();
       rig.root.visible = false;
       return;
@@ -137,10 +117,10 @@ export class PlayerMovementController {
     const specialCd = me?.specialCd ?? 0;
 
     this.growth = Math.max(0.3, me?.growth ?? 0.45);
-    const body = this.calcBodyMetrics(spec.client.targetSize, this.growth);
+    const body = calcDinoBodyMetrics(spec.client.targetSize, this.growth);
     const totalMult = body.visualScale * st.dinoScaleMultiplier;
 
-    // 2. Xử lý kỹ năng đặc trưng [V] (từ bàn phím hoặc nút ActionBar HUD)
+    // 2. Xử lý kỹ năng đặc trưng [V]
     if (localEngineMutable.pendingSpecialFromHud) {
       localEngineMutable.pendingSpecialFromHud = false;
       if (!isResting && specialCd <= 0) {
@@ -157,14 +137,14 @@ export class PlayerMovementController {
             nz,
             body.radius,
             body.stepHeight,
-            this.posBuffer,
+            this.poseBuffer,
           );
-          this.pos.set(this.posBuffer[0], this.posBuffer[1], this.posBuffer[2]);
+          this.pos.set(this.poseBuffer[0], this.poseBuffer[1], this.poseBuffer[2]);
         }
       }
     }
 
-    // 3. Đồng bộ hồi sinh & hiệu ứng húc văng từ Server Go
+    // 3. Đồng bộ hồi sinh & húc văng từ Server Go
     if (me) {
       const dist = Math.hypot(me.x - this.pos.x, me.z - this.pos.z);
       const recentlyHit = nowMs - localEngineMutable.lastDamagedAtMs < 500;
@@ -183,7 +163,7 @@ export class PlayerMovementController {
       }
     }
 
-    // 4. Stamina & Di chuyển WASD
+    // 4. Stamina & Di chuyển
     const blocked = localEngineMutable.inputBlockedByUi;
     const movingFwd = !blocked && !isResting && input.forward && !input.backward;
     const movingBack = !blocked && !isResting && input.backward && !input.forward;
@@ -202,11 +182,10 @@ export class PlayerMovementController {
 
     const nearWater = this.math.is_near_water(this.pos.x, this.pos.z);
     const regenRate = isResting ? 40 : nearWater ? 28 : 16;
-    if (isSprinting) {
-      this.stamina = Math.max(0, this.stamina - dt * 8.0);
-    } else {
-      this.stamina = Math.min(100, this.stamina + dt * regenRate);
-    }
+    this.stamina = isSprinting
+      ? Math.max(0, this.stamina - dt * 8.0)
+      : Math.min(100, this.stamina + dt * regenRate);
+
     const roundedStamina = Math.round(this.stamina);
     if (st.stamina !== roundedStamina) {
       useGameStore.setState({ stamina: roundedStamina });
@@ -246,17 +225,23 @@ export class PlayerMovementController {
       }
     }
 
-    // 5. Giải va chạm 3D (bước lên đỉnh đá thấp, chặn sát mép đá cao & thân cây) qua Rust WASM
-    this.math.resolve_entity_pos_3d(
+    // 5. Giải va chạm 3D + lấy góc nghiêng bám dốc 4 điểm chân trong 1 lần gọi Rust WASM
+    this.math.resolve_entity_pose_3d(
       this.pos.x,
       this.pos.z,
+      this.rot,
       body.radius,
       body.stepHeight,
-      this.posBuffer,
+      body.halfLen,
+      body.halfWidth,
+      this.poseBuffer,
     );
-    const rx = this.posBuffer[0];
-    const targetY = this.posBuffer[1];
-    const rz = this.posBuffer[2];
+    const rx = this.poseBuffer[0];
+    const targetY = this.poseBuffer[1];
+    const rz = this.poseBuffer[2];
+    const targetPitch = this.poseBuffer[3];
+    const targetRoll = this.poseBuffer[4];
+
     const ry =
       Math.abs(targetY - this.pos.y) > 4.0
         ? targetY
@@ -269,11 +254,9 @@ export class PlayerMovementController {
     localTransformMutable.rot = this.rot;
 
     // 6. Tư thế nghỉ/rón rén & Animation
-    this.restBlend +=
-      ((isResting ? 1 : 0) - this.restBlend) * Math.min(1, dt * 7);
+    this.restBlend += ((isResting ? 1 : 0) - this.restBlend) * Math.min(1, dt * 7);
     this.crouchBlend +=
-      ((!isResting && isCrouching ? 1 : 0) - this.crouchBlend) *
-      Math.min(1, dt * 9);
+      ((!isResting && isCrouching ? 1 : 0) - this.crouchBlend) * Math.min(1, dt * 9);
 
     if (input.pendingOneShot) {
       const shot = input.pendingOneShot;
@@ -294,77 +277,59 @@ export class PlayerMovementController {
     } else {
       this.desiredAnim =
         isMoving || isTurning ? (isSprinting ? "run" : "walk") : "idle";
-      if (this.desiredAnim === "walk" || this.desiredAnim === "run") {
-        this.animSpeed = hasBoneBreak
-          ? 0.52
-          : isCrouching
-            ? 0.65
-            : movingBack
-              ? 0.8
-              : isSprinting
-                ? 1.25
-                : 1.0;
-      } else {
-        this.animSpeed = 1.0;
-      }
+      this.animSpeed =
+        this.desiredAnim === "walk" || this.desiredAnim === "run"
+          ? hasBoneBreak
+            ? 0.52
+            : isCrouching
+              ? 0.65
+              : movingBack
+                ? 0.8
+                : isSprinting
+                  ? 1.25
+                  : 1.0
+          : 1.0;
     }
 
     rig.root.position.set(rx, ry, rz);
     rig.root.rotation.y = this.rot;
-    const extraYaw =
-      localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
+    const extraYaw = localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
     rig.setAnimation(this.desiredAnim, this.animSpeed);
-    rig.updateVisual(dt, totalMult, this.restBlend, this.crouchBlend, extraYaw);
+    rig.updateVisual(
+      dt,
+      totalMult,
+      this.restBlend,
+      this.crouchBlend,
+      extraYaw,
+      targetPitch,
+      targetRoll,
+    );
 
-    // 7. Gợi ý hành động (4Hz) đẩy sang HUD
+    // 7. Gợi ý hành động (4Hz) + tự xóa Waypoint
     this.hintCheckAccum += dt;
     if (this.hintCheckAccum >= 0.25) {
       this.hintCheckAccum = 0;
-      let nextHint: string | null = null;
-      if (isResting) {
-        nextHint =
-          restUnlockLeft > 0
-            ? `💤 Đang nghỉ ngơi (+20 HP/s) — Mở khóa đứng dậy sau ${restUnlockLeft.toFixed(1)}s`
-            : "💤 Đang nghỉ ngơi (+20 HP/s) — Bấm [H] để đứng dậy";
-      } else if (nearWater && (me?.thirst ?? 90) < 99) {
-        nextHint = "💧 Bấm [G] để Uống nước (+Khát & Cầm máu)";
-      } else {
-        const desiredFood = spec.diet === "carnivore" ? "meat" : "plant";
-        let nearFood = false;
-        for (const id in foodsMutable) {
-          const f = foodsMutable[id];
-          if (
-            f &&
-            f.type === desiredFood &&
-            f.amount > 0 &&
-            Math.hypot(f.x - rx, f.z - rz) < 8
-          ) {
-            nearFood = true;
-            break;
-          }
-        }
-        if (nearFood) {
-          nextHint =
-            desiredFood === "meat"
-              ? "🥩 Bấm [G] để Ăn thịt (+Máu & +11% Trưởng thành)"
-              : "🌿 Bấm [G] để Ăn bụi quả (+Máu & +11% Trưởng thành)";
-        }
-      }
+      const nextHint = computeActionHint(
+        rx,
+        rz,
+        spec.diet,
+        nearWater,
+        me?.thirst ?? 90,
+        isResting,
+        restUnlockLeft,
+      );
       if (st.actionHint !== nextHint) {
         useGameStore.setState({ actionHint: nextHint });
       }
     }
 
-    // 8. Tự xóa Waypoint khi đã tới gần (< 6m)
     if (st.mapWaypoint) {
       const dx = rx - st.mapWaypoint.x;
       const dz = rz - st.mapWaypoint.z;
-      if (dx * dx + dz * dz < 36) {
-        st.setMapWaypoint(null);
-      }
+      if (dx * dx + dz * dz < 36) st.setMapWaypoint(null);
     }
 
-    // 9. Đồng bộ vị trí lên Go Server (:8080) ở 20Hz hoặc heartbeat 4Hz
+    // 8. Đồng bộ Go Server ở 20Hz / heartbeat 4Hz
     this.moveSyncAccum += dt;
     this.idleHeartbeatAccum += dt;
     if (!isResting && this.moveSyncAccum >= 0.05) {

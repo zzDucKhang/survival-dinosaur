@@ -1,7 +1,114 @@
-**/target/
+# ==============================================================================
+# DINO ISLE v2 — ROOT .GITIGNORE (Go Server + Rust WASM + Three.js WebGPU)
+# ==============================================================================
+
+# ------------------------------------------------------------------------------
+# 1. Tài nguyên 3D nặng & Backup (public/)
+# ------------------------------------------------------------------------------
+public/models/
+public/models_backup/
+public/textures/
+client/public/models/
+client/public/models_backup/
+client/public/textures/
+
+*.glb
+*.gltf
+*.bin
+*.fbx
+*.obj
+*.mtl
+*.ktx2
+*.basis
+*.dds
+*.webp
+*.hdr
+*.exr
+*.mp3
+*.ogg
+*.wav
+
+# Giữ lại bộ giải mã KTX2/Basis (~250KB) để chạy offline/LAN ngay sau khi clone
+!public/basis/
+!public/basis/**
+
+# ------------------------------------------------------------------------------
+# 2. Web Client — Node.js / Vite / TypeScript (client_v2/web/)
+# ------------------------------------------------------------------------------
+node_modules/
 **/node_modules/
+dist/
 **/dist/
-public/
-client/public/
+dist-ssr/
+.vite/
+*.tsbuildinfo
+*.local
+
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# ------------------------------------------------------------------------------
+# 3. Rust WASM Build Artifacts (client_v2/wasm-core/)
+# ------------------------------------------------------------------------------
+target/
+**/target/
+client_v2/wasm-core/pkg/
+**/*.rs.bk
+*.rlib
+*.rmeta
+
+# QUAN TRỌNG: Không ignore client_v2/web/src/wasm-pkg/
+# Vì GitHub Actions biên dịch .wasm và commit vào thư mục này để máy local git pull
+!client_v2/web/src/wasm-pkg/
+!client_v2/web/src/wasm-pkg/**
+
+# ------------------------------------------------------------------------------
+# 4. Go Authoritative Server (server_v2/)
+# ------------------------------------------------------------------------------
 *.exe
+*.exe~
+*.dll
+*.so
+*.dylib
 *.pdb
+*.test
+*.out
+server_v2/dino-server*
+server_v2/server*
+go.work
+go.work.sum
+
+# ------------------------------------------------------------------------------
+# 5. Biến môi trường, Log & File tạm
+# ------------------------------------------------------------------------------
+.env
+.env.*
+!.env.example
+*.log
+*.tmp
+*.temp
+*.bak
+*.swp
+*.swo
+
+# ------------------------------------------------------------------------------
+# 6. Hệ điều hành & Trình soạn thảo (Windows / VS Code / IDE)
+# ------------------------------------------------------------------------------
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+.DS_Store
+
+.vscode/*
+!.vscode/settings.json
+!.vscode/tasks.json
+!.vscode/launch.json
+!.vscode/extensions.json
+.idea/
+*.suo
+*.ntvs*
+*.njsproj
+*.sln

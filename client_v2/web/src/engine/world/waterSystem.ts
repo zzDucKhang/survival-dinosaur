@@ -1,65 +1,34 @@
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
-
-interface WaterEntry {
-  mesh: THREE.Mesh;
-  foam: THREE.Mesh;
-  baseY: number;
-  phase: number;
-}
+import {
+  createTslWaterMaterial,
+  createWaterDiscGeometry,
+  type WaterMaterialBundle,
+} from "./waterMaterial";
 
 export class WaterSystem {
   private readonly group = new THREE.Group();
-  private readonly entries: WaterEntry[] = [];
-  private readonly waterMat: THREE.MeshLambertMaterial;
-  private readonly foamMat: THREE.MeshBasicMaterial;
+  private readonly bundle: WaterMaterialBundle;
   private readonly geometries: THREE.BufferGeometry[] = [];
 
   constructor(scene: THREE.Scene) {
-    this.waterMat = new THREE.MeshLambertMaterial({
-      color: new THREE.Color(0.05, 0.42, 0.56),
-      transparent: true,
-      opacity: 0.82,
-      side: THREE.DoubleSide,
-    });
-    this.foamMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.84, 0.96, 1.0),
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
-
+    this.bundle = createTslWaterMaterial();
     const w = WORLD_CONFIG;
     const specs = [
-      { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 5.5, phase: 0 },
-      {
-        x: w.highlandLakeX,
-        z: w.highlandLakeZ,
-        r: w.highlandLakeRadius + 6.5,
-        phase: 1.7,
-      },
+      { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 6.2 },
+      { x: w.highlandLakeX, z: w.highlandLakeZ, r: w.highlandLakeRadius + 7.2 },
     ];
 
     for (const sp of specs) {
-      const waterGeom = new THREE.CircleGeometry(sp.r, 36);
-      const foamGeom = new THREE.RingGeometry(
-        Math.max(1, sp.r - 1.5),
-        sp.r + 0.45,
-        36,
-      );
-      this.geometries.push(waterGeom, foamGeom);
+      const geom = createWaterDiscGeometry(sp.r, 40, 8);
+      this.geometries.push(geom);
 
-      const mesh = new THREE.Mesh(waterGeom, this.waterMat);
-      mesh.rotation.x = -Math.PI / 2;
+      const mesh = new THREE.Mesh(geom, this.bundle.material);
       mesh.position.set(sp.x, w.waterLevel, sp.z);
-
-      const foam = new THREE.Mesh(foamGeom, this.foamMat);
-      foam.rotation.x = -Math.PI / 2;
-      foam.position.set(sp.x, w.waterLevel + 0.03, sp.z);
-
-      this.group.add(mesh, foam);
-      this.entries.push({ mesh, foam, baseY: w.waterLevel, phase: sp.phase });
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
     }
 
     scene.add(this.group);
@@ -70,42 +39,45 @@ export class WaterSystem {
     day: number,
     storm: number,
     nvStrength: number,
+    skyColor: THREE.Color,
+    sunColor: THREE.Color,
+    sunDir: THREE.Vector3,
   ): void {
-    const waveAmp = 0.035 + storm * 0.055;
-    for (const w of this.entries) {
-      const wave = Math.sin(elapsed * 1.5 + w.phase);
-      w.mesh.position.y = w.baseY + wave * waveAmp;
-      w.foam.position.y = w.baseY + 0.03 + wave * waveAmp;
-      const fs = 1 + wave * 0.008;
-      w.foam.scale.set(fs, fs, 1);
-    }
+    const b = this.bundle;
+    b.uTime.value = elapsed;
+    b.uStorm.value = storm;
+    b.uDayFactor.value = day;
+    b.uSkyColor.value.copy(skyColor);
+    b.uSunColor.value.copy(sunColor);
+    b.uSunDir.value.copy(sunDir);
 
-    const dayR = 0.05 * (1 - storm * 0.45);
-    const dayG = 0.42 * (1 - storm * 0.42);
-    const dayB = 0.56 * (1 - storm * 0.38);
-    let r = 0.02 + (dayR - 0.02) * day;
-    let g = 0.08 + (dayG - 0.08) * day;
-    let b = 0.17 + (dayB - 0.17) * day;
+    const stormDim = 1 - storm * 0.42;
+    let dR = 0.015 + (0.03 * stormDim - 0.015) * day;
+    let dG = 0.06 + (0.26 * stormDim - 0.06) * day;
+    let dB = 0.13 + (0.4 * stormDim - 0.13) * day;
+
+    let sR = 0.03 + (0.08 * stormDim - 0.03) * day;
+    let sG = 0.12 + (0.5 * stormDim - 0.12) * day;
+    let sB = 0.2 + (0.6 * stormDim - 0.2) * day;
 
     if (nvStrength > 0.01) {
-      const nv = nvStrength * 0.5;
-      r = r * (1 - nv) + 0.08 * nv;
-      g = g * (1 - nv) + 0.42 * nv;
-      b = b * (1 - nv) + 0.3 * nv;
+      const nv = nvStrength * 0.55;
+      dR = dR * (1 - nv) + 0.04 * nv;
+      dG = dG * (1 - nv) + 0.34 * nv;
+      dB = dB * (1 - nv) + 0.24 * nv;
+      sR = sR * (1 - nv) + 0.1 * nv;
+      sG = sG * (1 - nv) + 0.58 * nv;
+      sB = sB * (1 - nv) + 0.42 * nv;
     }
 
-    this.waterMat.color.setRGB(r, g, b);
-    this.foamMat.opacity = Math.max(
-      0.08,
-      Math.min(0.4, 0.12 + 0.2 * day + 0.1 * storm),
-    );
+    b.uDeepColor.value.setRGB(dR, dG, dB);
+    b.uShallowColor.value.setRGB(sR, sG, sB);
   }
 
   public dispose(scene: THREE.Scene): void {
     scene.remove(this.group);
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
-    this.waterMat.dispose();
-    this.foamMat.dispose();
+    this.bundle.material.dispose();
   }
 }

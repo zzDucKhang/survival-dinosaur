@@ -12,6 +12,7 @@ import {
   disposeUnusedStandardMaps,
   simplifyGeometryCached,
 } from "../world/meshSimplify";
+import { bindShadowMaterial } from "../world/shadowCascades";
 
 const MAX_BUSHES = 64;
 const MAX_MEATS = 64;
@@ -122,6 +123,8 @@ export class WorldItemsManager {
     this.boneInst.frustumCulled = false;
     this.boneInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
 
+    bindShadowMaterial([bushFallbackMat, berryMat, meatMat, boneMat]);
+
     const bloodGeom = new THREE.CircleGeometry(0.72, 12);
     bloodGeom.rotateX(-Math.PI / 2);
     const bloodMat = new THREE.MeshBasicMaterial({
@@ -217,6 +220,7 @@ export class WorldItemsManager {
           mat.alphaTest = 0.42;
           mat.transparent = false;
         }
+        bindShadowMaterial(mat);
 
         const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
         inst.count = 0;

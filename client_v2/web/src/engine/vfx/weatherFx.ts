@@ -1,4 +1,6 @@
 import * as THREE from "three";
+import { attribute, float, mod, positionLocal, select, uniform, vec3 } from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 import type { GraphicsQuality, WeatherType } from "../../types";
 
 const MAX_RAIN_DROPS = 840;
@@ -10,42 +12,18 @@ function hash01(v: number): number {
   return Math.abs((Math.sin(v) * 43758.545) % 1);
 }
 
-const RAIN_VERTEX_SHADER = /* glsl */ `
-attribute vec4 aSeed;
-uniform float uTime;
-uniform vec3 uPlayerPos;
-uniform float uWindX;
-uniform float uFallMult;
-uniform float uStreakLen;
-
-void main() {
-  float y = mod(aSeed.y - uTime * aSeed.w * uFallMult, 30.0) - 2.0;
-  float x = mod(aSeed.x + uTime * uWindX + 32.0, 64.0) - 32.0;
-  float z = aSeed.z;
-  vec3 tipOffset = position.y > 0.5
-    ? vec3(position.x - uWindX * 0.05, uStreakLen, position.z)
-    : vec3(0.0);
-  vec3 worldPos = uPlayerPos + vec3(x, y, z) + tipOffset;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
-}
-`;
-
-const RAIN_FRAGMENT_SHADER = /* glsl */ `
-uniform vec3 uColor;
-uniform float uOpacity;
-
-void main() {
-  gl_FragColor = vec4(uColor, uOpacity);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
-
 export class WeatherFxManager {
   private readonly scene: THREE.Scene;
   private readonly mesh: THREE.Mesh;
   private readonly geom: THREE.BufferGeometry;
-  private readonly mat: THREE.ShaderMaterial;
+  private readonly mat: MeshBasicNodeMaterial;
+
+  private readonly uTime = uniform(0);
+  private readonly uPlayerPos = uniform(new THREE.Vector3());
+  private readonly uWindX = uniform(1.6);
+  private readonly uFallMult = uniform(1.0);
+  private readonly uStreakLen = uniform(1.0);
+  private readonly uOpacity = uniform(0.3);
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -83,23 +61,32 @@ export class WeatherFxManager {
     this.geom.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
     this.geom.setDrawRange(0, 0);
 
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uPlayerPos: { value: new THREE.Vector3() },
-        uWindX: { value: 1.6 },
-        uFallMult: { value: 1.0 },
-        uStreakLen: { value: 1.0 },
-        uOpacity: { value: 0.3 },
-        uColor: { value: new THREE.Color(0xccdbf0) },
-      },
-      vertexShader: RAIN_VERTEX_SHADER,
-      fragmentShader: RAIN_FRAGMENT_SHADER,
+    const aSeed = attribute("aSeed", "vec4");
+    const y = mod(
+      aSeed.y.sub(this.uTime.mul(aSeed.w).mul(this.uFallMult)),
+      float(RAIN_HEIGHT),
+    ).sub(2.0);
+    const x = mod(
+      aSeed.x.add(this.uTime.mul(this.uWindX)).add(RAIN_AREA * 0.5),
+      float(RAIN_AREA),
+    ).sub(RAIN_AREA * 0.5);
+    const isTop = positionLocal.y.greaterThan(0.5);
+    const tipOffset = select(
+      isTop,
+      vec3(positionLocal.x.sub(this.uWindX.mul(0.05)), this.uStreakLen, positionLocal.z),
+      vec3(0.0, 0.0, 0.0),
+    );
+
+    this.mat = new MeshBasicNodeMaterial({
+      color: 0xccdbf0,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      fog: false,
       toneMapped: true,
     });
+    this.mat.positionNode = this.uPlayerPos.add(vec3(x, y, aSeed.z)).add(tipOffset);
+    this.mat.opacityNode = this.uOpacity;
 
     this.mesh = new THREE.Mesh(this.geom, this.mat);
     this.mesh.visible = false;
@@ -136,13 +123,12 @@ export class WeatherFxManager {
             ? 840
             : 580;
 
-    const u = this.mat.uniforms;
-    u.uTime.value = elapsed;
-    (u.uPlayerPos.value as THREE.Vector3).copy(playerPos);
-    u.uWindX.value = isStorm ? 5.2 : 1.6;
-    u.uFallMult.value = isStorm ? 1.35 : 1.0;
-    u.uStreakLen.value = isStorm ? 1.45 : 1.0;
-    u.uOpacity.value = isStorm ? 0.44 : 0.3;
+    this.uTime.value = elapsed;
+    this.uPlayerPos.value.copy(playerPos);
+    this.uWindX.value = isStorm ? 5.2 : 1.6;
+    this.uFallMult.value = isStorm ? 1.35 : 1.0;
+    this.uStreakLen.value = isStorm ? 1.45 : 1.0;
+    this.uOpacity.value = isStorm ? 0.44 : 0.3;
     this.geom.setDrawRange(0, activeDrops * 3);
   }
 

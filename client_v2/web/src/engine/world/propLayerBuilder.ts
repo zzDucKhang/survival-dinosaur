@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   disposeUnusedStandardMaps,
@@ -6,6 +7,8 @@ import {
   simplifyGeometryCached,
 } from "./meshSimplify";
 import type { LayerConfig } from "./propLayerConfig";
+import { bindShadowMaterial } from "./shadowCascades";
+import { type BakedTreeImpostor, bakeTreeImpostor } from "./treeImpostorBaker";
 
 export interface PreparedSubMesh {
   nearGeom: THREE.BufferGeometry;
@@ -13,16 +16,13 @@ export interface PreparedSubMesh {
   material: THREE.MeshLambertMaterial;
 }
 
+export interface PreparedLayerAssets {
+  subMeshes: PreparedSubMesh[];
+  impostor: BakedTreeImpostor | null;
+}
+
 const EXCLUDED_KEYWORDS = [
-  "human",
-  "man",
-  "person",
-  "character",
-  "figure",
-  "scale",
-  "ref",
-  "dummy",
-  "mannequin",
+  "human", "man", "person", "character", "figure", "scale", "ref", "dummy", "mannequin",
 ];
 
 function isExcludedMesh(name: string): boolean {
@@ -30,9 +30,9 @@ function isExcludedMesh(name: string): boolean {
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
 
-export function disposePreparedSubMeshes(list: PreparedSubMesh[]): void {
+export function disposePreparedLayerAssets(assets: PreparedLayerAssets): void {
   const mats = new Set<THREE.Material>();
-  for (const item of list) {
+  for (const item of assets.subMeshes) {
     item.nearGeom.dispose();
     item.farGeom?.dispose();
     if (!mats.has(item.material)) {
@@ -40,6 +40,10 @@ export function disposePreparedSubMeshes(list: PreparedSubMesh[]): void {
       item.material.map?.dispose();
       item.material.dispose();
     }
+  }
+  if (assets.impostor) {
+    assets.impostor.material.dispose();
+    assets.impostor.renderTarget.dispose();
   }
 }
 
@@ -54,9 +58,7 @@ export function createStaticChunkMesh(
   receiveShadow: boolean,
 ): THREE.InstancedMesh {
   const inst = new THREE.InstancedMesh(geometry, material, count);
-  (inst.instanceMatrix.array as Float32Array).set(
-    matrices.subarray(0, count * 16),
-  );
+  (inst.instanceMatrix.array as Float32Array).set(matrices.subarray(0, count * 16));
   inst.count = count;
   inst.instanceMatrix.setUsage(THREE.StaticDrawUsage);
   inst.instanceMatrix.needsUpdate = true;
@@ -71,13 +73,13 @@ export function createStaticChunkMesh(
   return inst;
 }
 
-/** Chuẩn hóa tâm gốc (X, Z) + đáy Y=0 (và chuẩn hóa đá về bán kính XZ=1, cao Y=1), rút gọn LOD có cache IndexedDB. */
 export async function prepareLayerSubMeshes(
   gltfScene: THREE.Group,
   cfg: LayerConfig,
   math: IWorldMathEngine,
+  renderer: GameRenderer,
   isDisposed: () => boolean,
-): Promise<PreparedSubMesh[]> {
+): Promise<PreparedLayerAssets> {
   gltfScene.updateMatrixWorld(true);
   const keptMeshes: THREE.Mesh[] = [];
   gltfScene.traverse((obj) => {
@@ -118,7 +120,8 @@ export async function prepareLayerSubMeshes(
   }
 
   const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
-  const result: PreparedSubMesh[] = [];
+  const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3;
+  const subMeshes: PreparedSubMesh[] = [];
 
   for (let meshIdx = 0; meshIdx < keptMeshes.length; meshIdx++) {
     const obj = keptMeshes[meshIdx];
@@ -132,7 +135,6 @@ export async function prepareLayerSubMeshes(
     baseGeom.deleteAttribute("tangent");
     baseGeom.computeBoundingBox();
 
-    // Chuẩn hóa 1:1 cho Đá: bán kính ngang XZ = 1.0, chiều cao Y = 1.0, đáy chạm Y = 0
     if (isRockLayer && baseGeom.boundingBox) {
       const b = baseGeom.boundingBox;
       const halfX = Math.max(0.01, (b.max.x - b.min.x) * 0.5);
@@ -154,6 +156,7 @@ export async function prepareLayerSubMeshes(
       material.alphaTest = cfg.alphaCutoff;
       material.transparent = false;
     }
+    bindShadowMaterial(material);
 
     const nearGeom = await simplifyGeometryCached(
       math,
@@ -164,7 +167,7 @@ export async function prepareLayerSubMeshes(
     );
 
     let farGeom: THREE.BufferGeometry | null = null;
-    if (!isDisposed() && cfg.farTargetTris > 0) {
+    if (!isDisposed() && !isTreeLayer && cfg.farTargetTris > 0) {
       const candidate = await simplifyGeometryCached(
         math,
         baseGeom,
@@ -191,12 +194,20 @@ export async function prepareLayerSubMeshes(
       farGeom?.dispose();
       material.map?.dispose();
       material.dispose();
-      disposePreparedSubMeshes(result);
-      return [];
+      disposePreparedLayerAssets({ subMeshes, impostor: null });
+      return { subMeshes: [], impostor: null };
     }
 
-    result.push({ nearGeom, farGeom, material });
+    subMeshes.push({ nearGeom, farGeom, material });
   }
 
-  return result;
+  let impostor: BakedTreeImpostor | null = null;
+  if (isTreeLayer && subMeshes.length > 0 && !isDisposed()) {
+    impostor = bakeTreeImpostor(
+      renderer,
+      subMeshes.map((s) => ({ geometry: s.nearGeom, material: s.material })),
+    );
+  }
+
+  return { subMeshes, impostor };
 }

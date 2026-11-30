@@ -1,0 +1,232 @@
+import * as THREE from "three";
+import { WORLD_CONFIG } from "../../config/world";
+import { playersMutable } from "../../store/mutableCache";
+import type { GraphicsQuality, WeatherType } from "../../types";
+import type { IWorldMathEngine } from "../wasmBridge";
+import {
+  createGrassTuftGeometry,
+  createInteractiveGrassMaterial,
+  type GrassMaterialBundle,
+  MAX_GRASS_TRAMPLERS,
+} from "./grassMaterial";
+
+const FIELD_SPAN = 64;
+const HALF_SPAN = FIELD_SPAN * 0.5;
+const MAX_TUFTS = 4800;
+
+const QUALITY_COUNTS: Record<GraphicsQuality, number> = {
+  low: 1600,
+  medium: 3000,
+  high: MAX_TUFTS,
+};
+
+// Dãy R2 chuẩn blue-noise: mọi tiền tố 0..N đều rải đều mặt đất, không vón cục hay kẻ ô
+const R2_A1 = 0.7548776662466927;
+const R2_A2 = 0.5698402909980532;
+
+export class InteractiveGrassSystem {
+  private readonly scene: THREE.Scene;
+  private readonly math: IWorldMathEngine;
+  private readonly bundle: GrassMaterialBundle;
+  private readonly geom: THREE.InstancedBufferGeometry;
+  private readonly mesh: THREE.Mesh;
+
+  private readonly baseX = new Float32Array(MAX_TUFTS);
+  private readonly baseZ = new Float32Array(MAX_TUFTS);
+  private readonly posScale = new Float32Array(MAX_TUFTS * 4);
+  private readonly meta = new Float32Array(MAX_TUFTS * 3);
+  private readonly posAttr: THREE.InstancedBufferAttribute;
+  private readonly metaAttr: THREE.InstancedBufferAttribute;
+
+  private lastWrapX = 99999;
+  private lastWrapZ = 99999;
+  private lastQuality: GraphicsQuality | null = null;
+  private readonly nearestPool: Array<{
+    x: number;
+    y: number;
+    z: number;
+    r: number;
+    distSq: number;
+  }> = [];
+
+  constructor(scene: THREE.Scene, math: IWorldMathEngine) {
+    this.scene = scene;
+    this.math = math;
+    this.bundle = createInteractiveGrassMaterial();
+
+    const baseTuft = createGrassTuftGeometry();
+    this.geom = new THREE.InstancedBufferGeometry();
+    this.geom.index = baseTuft.index;
+    this.geom.setAttribute("position", baseTuft.getAttribute("position"));
+    this.geom.setAttribute("uv", baseTuft.getAttribute("uv"));
+    this.geom.instanceCount = QUALITY_COUNTS.low;
+
+    for (let i = 0; i < MAX_TUFTS; i++) {
+      const u = (0.5 + i * R2_A1) % 1;
+      const v = (0.5 + i * R2_A2) % 1;
+      this.baseX[i] = (u - 0.5) * FIELD_SPAN;
+      this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
+
+      this.posScale[i * 4] = Number.NaN;
+      this.posScale[i * 4 + 1] = 0;
+      this.posScale[i * 4 + 2] = Number.NaN;
+      this.posScale[i * 4 + 3] = 0.58 + ((i * 37) % 100) * 0.0052; // cao 0.58m .. 1.10m
+
+      this.meta[i * 3] = ((i * 2.3999632) % (Math.PI * 2));
+      this.meta[i * 3 + 1] = ((i * 73) % 100) / 100;
+      this.meta[i * 3 + 2] = 0;
+    }
+
+    this.posAttr = new THREE.InstancedBufferAttribute(this.posScale, 4);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.metaAttr = new THREE.InstancedBufferAttribute(this.meta, 3);
+    this.metaAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geom.setAttribute("aGrassPos", this.posAttr);
+    this.geom.setAttribute("aGrassMeta", this.metaAttr);
+
+    this.mesh = new THREE.Mesh(this.geom, this.bundle.material);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
+    this.scene.add(this.mesh);
+  }
+
+  private wrapFieldAround(
+    cx: number,
+    cz: number,
+    activeCount: number,
+    forceAll: boolean,
+  ): void {
+    const waterCut = WORLD_CONFIG.waterLevel + 0.18;
+    const islandLim = WORLD_CONFIG.islandLimit - 6;
+    let changed = false;
+
+    for (let i = 0; i < activeCount; i++) {
+      const bx = this.baseX[i];
+      const bz = this.baseZ[i];
+      const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
+      const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
+      const po = i * 4;
+
+      if (!forceAll && this.posScale[po] === wx && this.posScale[po + 2] === wz) {
+        continue;
+      }
+
+      changed = true;
+      this.posScale[po] = wx;
+      this.posScale[po + 2] = wz;
+
+      const outOfBounds = Math.abs(wx) > islandLim || Math.abs(wz) > islandLim;
+      if (outOfBounds || this.math.is_inside_lake(wx, wz)) {
+        this.posScale[po + 1] = -20;
+        this.meta[i * 3 + 2] = 0;
+        continue;
+      }
+
+      const wy = this.math.get_mesh_terrain_height(wx, wz);
+      const validTerrain = wy >= waterCut && wy <= 16.5;
+      this.posScale[po + 1] = wy - 0.04;
+      this.meta[i * 3 + 2] = validTerrain ? 1 : 0;
+    }
+
+    if (changed) {
+      this.posAttr.clearUpdateRanges();
+      this.posAttr.addUpdateRange(0, activeCount * 4);
+      this.posAttr.needsUpdate = true;
+      this.metaAttr.clearUpdateRanges();
+      this.metaAttr.addUpdateRange(0, activeCount * 3);
+      this.metaAttr.needsUpdate = true;
+    }
+  }
+
+  private syncTramplers(focusPos: THREE.Vector3): void {
+    const slots = this.bundle.uTramplers;
+    const focusGround = this.math.get_mesh_terrain_height(focusPos.x, focusPos.z);
+    const focusOnGround = Math.abs(focusPos.y - focusGround) < 4.5;
+
+    let slotIdx = 0;
+    if (focusOnGround) {
+      slots[0].value.set(focusPos.x, focusPos.y, focusPos.z, 1.85);
+      slotIdx = 1;
+    }
+
+    const pool = this.nearestPool;
+    pool.length = 0;
+    const maxDistSq = (HALF_SPAN + 4) * (HALF_SPAN + 4);
+
+    for (const id in playersMutable) {
+      const p = playersMutable[id];
+      if (!p || p.isDead) continue;
+      const dx = p.x - focusPos.x;
+      const dz = p.z - focusPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > maxDistSq) continue;
+      if (focusOnGround && dSq < 0.85) {
+        // Cập nhật bán kính rẽ cỏ chuẩn theo giai đoạn trưởng thành của người chơi
+        slots[0].value.w = 1.05 + (p.growth ?? 0.6) * 1.15;
+        continue;
+      }
+      pool.push({
+        x: p.x,
+        y: p.y ?? focusPos.y,
+        z: p.z,
+        r: 1.0 + (p.growth ?? 0.85) * 1.15,
+        distSq: dSq,
+      });
+    }
+
+    if (pool.length > 1) {
+      pool.sort((a, b) => a.distSq - b.distSq);
+    }
+
+    for (let i = 0; i < pool.length && slotIdx < MAX_GRASS_TRAMPLERS; i++) {
+      const d = pool[i];
+      slots[slotIdx++].value.set(d.x, d.y, d.z, d.r);
+    }
+
+    while (slotIdx < MAX_GRASS_TRAMPLERS) {
+      slots[slotIdx++].value.set(0, -999, 0, 0.001);
+    }
+  }
+
+  public update(
+    elapsed: number,
+    focusPos: THREE.Vector3,
+    weather: WeatherType,
+    quality: GraphicsQuality,
+    lightTint: THREE.Color,
+  ): void {
+    const activeCount = QUALITY_COUNTS[quality];
+    const qualityChanged = quality !== this.lastQuality;
+    if (qualityChanged) {
+      this.lastQuality = quality;
+      this.geom.instanceCount = activeCount;
+    }
+
+    const dx = focusPos.x - this.lastWrapX;
+    const dz = focusPos.z - this.lastWrapZ;
+    if (qualityChanged || dx * dx + dz * dz > 2.25) {
+      this.lastWrapX = focusPos.x;
+      this.lastWrapZ = focusPos.z;
+      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, qualityChanged);
+    }
+
+    const isStorm = weather === "storm";
+    const isRain = weather === "rain";
+    this.bundle.uTime.value = elapsed;
+    this.bundle.uWindStrength.value = isStorm ? 0.56 : isRain ? 0.36 : 0.22;
+    this.bundle.uWindSpeed.value = isStorm ? 4.4 : isRain ? 3.0 : 2.0;
+    this.bundle.uFocusPos.value.copy(focusPos);
+    this.bundle.uLightTint.value.copy(lightTint);
+
+    this.syncTramplers(focusPos);
+  }
+
+  public dispose(): void {
+    this.scene.remove(this.mesh);
+    this.geom.dispose();
+    this.bundle.material.dispose();
+  }
+}

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import envManifest from "../../../../shared/env_manifest.json";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { bindShadowMaterial } from "./shadowCascades";
 
 const CHUNK_GRID = 4; // 4×4 = 16 mảnh địa hình độc lập
 
@@ -24,6 +25,7 @@ export class TerrainChunkSystem {
       map: this.texture,
       vertexColors: true,
     });
+    bindShadowMaterial(this.material);
 
     for (let cz = 0; cz < CHUNK_GRID; cz++) {
       for (let cx = 0; cx < CHUNK_GRID; cx++) {

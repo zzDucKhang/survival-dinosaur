@@ -1,33 +1,23 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { localEngineMutable, worldTimeMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
-import type { GraphicsQuality } from "../types";
+import { createAssetLoaders } from "./assetLoader";
 import { OrbitCameraController } from "./controller/orbitCamera";
 import { PlayerInputController } from "./controller/playerInput";
 import { PlayerMovementController } from "./controller/playerMovement";
 import { DinoEntityManager } from "./entities/dinoEntities";
 import { WorldItemsManager } from "./entities/worldItems";
+import {
+  createGameRenderer,
+  shadowTypeForQuality,
+  targetPixelRatio,
+} from "./rendererFactory";
 import { CombatFxManager } from "./vfx/combatFx";
 import { ScentFxManager } from "./vfx/scentFx";
 import { WeatherFxManager } from "./vfx/weatherFx";
 import { loadWorldMathEngine } from "./wasmBridge";
 import { WorldManager } from "./world/worldManager";
-
-function targetPixelRatio(quality: GraphicsQuality): number {
-  const dpr = window.devicePixelRatio || 1;
-  if (quality === "low") return Math.min(dpr, 1.25);
-  if (quality === "medium") return Math.min(dpr, 1.5);
-  return Math.min(dpr, 2.0);
-}
-
-function detectGpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
-  const ext = gl.getExtension("WEBGL_debug_renderer_info");
-  if (!ext) return "WebGL GPU";
-  const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "WebGL GPU");
-  return raw.length > 46 ? `${raw.slice(0, 46)}...` : raw;
-}
 
 export const GameCanvas3D: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -42,34 +32,23 @@ export const GameCanvas3D: React.FC = () => {
     let cleanupFn: (() => void) | null = null;
 
     const boot = async () => {
-      const math = await loadWorldMathEngine();
-      if (disposed) return;
-
-      const renderer = new THREE.WebGLRenderer({
-        antialias: false,
-        powerPreference: "high-performance",
-        stencil: false,
-      });
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.25;
-
       let appliedQuality = useGameStore.getState().graphicsQuality;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.autoUpdate = false;
-      renderer.shadowMap.needsUpdate = true;
-      renderer.shadowMap.type =
-        appliedQuality === "low" ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
-      renderer.setPixelRatio(targetPixelRatio(appliedQuality));
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      const [math, created] = await Promise.all([
+        loadWorldMathEngine(),
+        createGameRenderer(appliedQuality),
+      ]);
+      if (disposed) {
+        created.renderer.dispose();
+        return;
+      }
+
+      const { renderer, backendLabel, gpuName } = created;
       renderer.domElement.style.display = "block";
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
       container.appendChild(renderer.domElement);
 
-      const gpuName = detectGpuName(renderer.getContext());
       const wasmLabel = math.isWasm ? "WASM" : "TS";
-
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(
         45,
@@ -77,15 +56,23 @@ export const GameCanvas3D: React.FC = () => {
         0.35,
         640,
       );
-      const loader = new GLTFLoader();
 
-      const world = new WorldManager(scene, math, loader, appliedQuality);
+      const assets = createAssetLoaders(renderer);
+      const loader = assets.gltfLoader;
+
+      const world = new WorldManager(
+        scene,
+        math,
+        loader,
+        camera,
+        renderer,
+        appliedQuality,
+      );
       const dinoEntities = new DinoEntityManager(scene, math, loader);
       const worldItems = new WorldItemsManager(scene, math, loader);
       const weatherFx = new WeatherFxManager(scene);
       const scentFx = new ScentFxManager(scene, math);
       const combatFx = new CombatFxManager(scene);
-
       const input = new PlayerInputController(renderer.domElement);
       const movement = new PlayerMovementController(math);
       const orbitCam = new OrbitCameraController(math);
@@ -95,13 +82,13 @@ export const GameCanvas3D: React.FC = () => {
         const h = Math.max(1, window.innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        world.onCameraProjectionChanged();
         renderer.setSize(w, h);
       };
       window.addEventListener("resize", onResize);
 
       let prevTime = performance.now();
       let elapsed = 0;
-      let shadowAccum = 0;
       let dprScale = 1.0;
       let lowFpsStreak = 0;
       let highFpsStreak = 0;
@@ -126,18 +113,12 @@ export const GameCanvas3D: React.FC = () => {
         elapsed += dt;
 
         const st = useGameStore.getState();
-
         if (st.graphicsQuality !== appliedQuality) {
           appliedQuality = st.graphicsQuality;
           dprScale = 1.0;
           lowFpsStreak = 0;
           highFpsStreak = 0;
-          shadowAccum = 0;
-          renderer.shadowMap.type =
-            appliedQuality === "low"
-              ? THREE.BasicShadowMap
-              : THREE.PCFSoftShadowMap;
-          renderer.shadowMap.needsUpdate = true;
+          renderer.shadowMap.type = shadowTypeForQuality(appliedQuality);
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
 
@@ -155,7 +136,6 @@ export const GameCanvas3D: React.FC = () => {
           st.selectedModel,
           st.graphicsQuality,
         );
-
         if (st.isJoined && localRig) {
           movement.update(dt, now, localRig, input);
           orbitCam.updateInGame(
@@ -175,7 +155,6 @@ export const GameCanvas3D: React.FC = () => {
         }
 
         const focusPos = st.isJoined ? movement.pos : camera.position;
-
         world.update(
           dt,
           elapsed,
@@ -189,7 +168,6 @@ export const GameCanvas3D: React.FC = () => {
           st.selectedModel,
           renderer,
         );
-
         dinoEntities.syncRemotes(
           dt,
           st.myId,
@@ -199,23 +177,10 @@ export const GameCanvas3D: React.FC = () => {
           st.graphicsQuality,
           st.dinoScaleMultiplier,
         );
-
         worldItems.update(dt, focusPos, world.effectiveFogEnd, st.mapWaypoint);
         weatherFx.update(dt, elapsed, focusPos, st.weather, st.graphicsQuality);
         scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
-
-        const shadowInterval =
-          appliedQuality === "low"
-            ? 0.066
-            : appliedQuality === "medium"
-              ? 0.05
-              : 0.033;
-        shadowAccum += dt;
-        if (shadowAccum >= shadowInterval) {
-          shadowAccum = 0;
-          renderer.shadowMap.needsUpdate = true;
-        }
 
         renderer.render(scene, camera);
 
@@ -254,7 +219,7 @@ export const GameCanvas3D: React.FC = () => {
             const info = renderer.info.render;
             const kTris = (info.triangles / 1000).toFixed(1);
             const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
-            perfRef.current.textContent = `${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
+            perfRef.current.textContent = `${backendLabel}+${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };
@@ -271,6 +236,7 @@ export const GameCanvas3D: React.FC = () => {
         weatherFx.dispose();
         scentFx.dispose();
         combatFx.dispose();
+        assets.dispose();
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);

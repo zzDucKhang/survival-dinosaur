@@ -18,6 +18,14 @@ function resolvePublicDir(): string {
 export default defineConfig({
   plugins: [react()],
   publicDir: resolvePublicDir(),
+  build: {
+    target: "esnext",
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      target: "esnext",
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,

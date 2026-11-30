@@ -1,0 +1,118 @@
+import * as THREE from "three";
+import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { getDinoSpec } from "../../config/species";
+import { bindShadowMaterial } from "../world/shadowCascades";
+
+export interface DinoBodyMetrics {
+  visualScale: number;
+  radius: number;
+  stepHeight: number;
+  halfLen: number;
+  halfWidth: number;
+}
+
+/** Tính kích thước cơ thể & độ cao bước lên đá khớp 100% với Go Server (domain.CalcEntityBody). */
+export function calcDinoBodyMetrics(
+  targetSize: number,
+  growth: number,
+): DinoBodyMetrics {
+  const g = Math.max(0.3, Math.min(1.35, growth));
+  const visualScale = 0.17 + 1.15 * g;
+  const sizeFactor = Math.max(
+    0.72,
+    Math.min(1.25, (targetSize > 0 ? targetSize : 4.2) / 4.2),
+  );
+  return {
+    visualScale,
+    radius: 0.85 * visualScale * sizeFactor,
+    stepHeight: 1.15 * visualScale * sizeFactor,
+    halfLen: 1.35 * visualScale * sizeFactor,
+    halfWidth: 0.65 * visualScale * sizeFactor,
+  };
+}
+
+function toFarLambert(mat: THREE.Material): THREE.Material {
+  if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+  const lambert = new THREE.MeshLambertMaterial({
+    color: mat.color.clone(),
+    map: mat.map,
+    alphaTest: mat.alphaTest,
+    transparent: mat.transparent,
+    opacity: mat.opacity,
+    side: mat.side,
+    vertexColors: mat.vertexColors,
+  });
+  bindShadowMaterial(lambert);
+  return lambert;
+}
+
+export function buildFarMaterial(
+  origMat: THREE.Material | THREE.Material[],
+): THREE.Material | THREE.Material[] {
+  return Array.isArray(origMat)
+    ? origMat.map(toFarLambert)
+    : toFarLambert(origMat);
+}
+
+export function disposeFarMaterial(
+  farMat: THREE.Material | THREE.Material[] | null,
+  origMat: THREE.Material | THREE.Material[],
+): void {
+  if (!farMat) return;
+  const farList = Array.isArray(farMat) ? farMat : [farMat];
+  const origList = Array.isArray(origMat) ? origMat : [origMat];
+  for (let i = 0; i < farList.length; i++) {
+    if (farList[i] !== origList[i]) {
+      farList[i].dispose();
+    }
+  }
+}
+
+export class DinoAssetCache {
+  private readonly loader: GLTFLoader;
+  private readonly cache = new Map<string, Promise<GLTF>>();
+  public readonly shadowGeom: THREE.CircleGeometry;
+  public readonly shadowMat: THREE.MeshBasicMaterial;
+  public readonly hpBgGeom: THREE.PlaneGeometry;
+  public readonly hpBgMat: THREE.MeshBasicMaterial;
+  public readonly hpFillGeom: THREE.PlaneGeometry;
+
+  constructor(loader: GLTFLoader) {
+    this.loader = loader;
+    this.shadowGeom = new THREE.CircleGeometry(1.35, 20);
+    this.shadowMat = new THREE.MeshBasicMaterial({
+      color: 0x000000,
+      transparent: true,
+      opacity: 0.34,
+      depthWrite: false,
+    });
+    this.hpBgGeom = new THREE.PlaneGeometry(2.6, 0.28);
+    this.hpBgMat = new THREE.MeshBasicMaterial({
+      color: 0x0f172a,
+      transparent: true,
+      opacity: 0.78,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
+  }
+
+  public loadSpecies(speciesId: string): Promise<GLTF> {
+    const key = speciesId.toLowerCase();
+    let promise = this.cache.get(key);
+    if (!promise) {
+      const spec = getDinoSpec(key);
+      promise = this.loader.loadAsync(`/models/dino/${spec.fileName}`);
+      this.cache.set(key, promise);
+    }
+    return promise;
+  }
+
+  public dispose(): void {
+    this.shadowGeom.dispose();
+    this.shadowMat.dispose();
+    this.hpBgGeom.dispose();
+    this.hpBgMat.dispose();
+    this.hpFillGeom.dispose();
+  }
+}
