@@ -171,7 +171,6 @@ export class WorldEngine {
         return ret >>> 0;
     }
     /**
-     * Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
      * @param {number} x
      * @param {number} z
      * @param {number} radius
@@ -188,6 +187,30 @@ export class WorldEngine {
         wasm.worldengine_resolve_entity_pos_3d(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0, out_xyz);
     }
     /**
+     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+     * @param {number} x
+     * @param {number} z
+     * @param {number} rot
+     * @param {number} radius
+     * @param {number} step_height
+     * @param {number} half_len
+     * @param {number} half_width
+     * @param {Float64Array} out_pose
+     */
+    resolve_entity_pose_3d(x, z, rot, radius, step_height, half_len, half_width, out_pose) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +rot;
+        const val5 = +radius;
+        const val6 = +step_height;
+        const val7 = +half_len;
+        const val8 = +half_width;
+        var ptr0 = passArrayF64ToWasm0(out_pose, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_resolve_entity_pose_3d(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, val8, ptr0, len0, out_pose);
+    }
+    /**
      * @param {number} x
      * @param {number} z
      * @param {number} radius
@@ -200,6 +223,27 @@ export class WorldEngine {
         var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
         wasm.worldengine_resolve_player_pos(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_xyz);
+    }
+    /**
+     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+     * @param {number} x
+     * @param {number} z
+     * @param {number} rot
+     * @param {number} half_len
+     * @param {number} half_width
+     * @param {number} step_height
+     * @param {Float32Array} out_tilt
+     */
+    sample_surface_tilt(x, z, rot, half_len, half_width, step_height, out_tilt) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +rot;
+        const val5 = +half_len;
+        const val6 = +half_width;
+        const val7 = +step_height;
+        var ptr0 = passArrayF32ToWasm0(out_tilt, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_sample_surface_tilt(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, ptr0, len0, out_tilt);
     }
     /**
      * @param {Float32Array | number[]} positions

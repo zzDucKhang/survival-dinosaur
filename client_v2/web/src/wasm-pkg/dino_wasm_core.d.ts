@@ -20,11 +20,17 @@ export class WorldEngine {
     layer_capacity(layer_id: number): number;
     constructor();
     prop_chunk_grid(): number;
-    /**
-     * Giải va chạm 3D: cho khủng long bước lên đỉnh đá khi độ nhô <= `step_height`, ngược lại chặn sát mép.
-     */
     resolve_entity_pos_3d(x: number, z: number, radius: number, step_height: number, out_xyz: Float64Array): void;
+    /**
+     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+     */
+    resolve_entity_pose_3d(x: number, z: number, rot: number, radius: number, step_height: number, half_len: number, half_width: number, out_pose: Float64Array): void;
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
+    /**
+     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+     */
+    sample_surface_tilt(x: number, z: number, rot: number, half_len: number, half_width: number, step_height: number, out_tilt: Float32Array): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
     take_opt_indices(): Uint32Array;
     take_opt_normals(): Float32Array;
@@ -63,7 +69,9 @@ export interface InitOutput {
     readonly worldengine_new: () => [number, number, number];
     readonly worldengine_prop_chunk_grid: (a: number) => number;
     readonly worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+    readonly worldengine_resolve_entity_pose_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any) => void;
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+    readonly worldengine_sample_surface_tilt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: any) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
     readonly worldengine_take_opt_normals: (a: number) => [number, number];
