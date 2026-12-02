@@ -3,14 +3,18 @@ import {
   atan,
   attribute,
   cameraPosition,
+  clamp,
   dot,
   float,
   floor,
   fract,
   length,
   max,
+  mix,
   mod,
+  normalWorld,
   positionLocal,
+  select,
   texture,
   uniform,
   uv,
@@ -28,6 +32,7 @@ export interface ImpostorSourcePart {
 export interface BakedTreeImpostor {
   readonly width: number;
   readonly height: number;
+  readonly centerY: number;
   readonly material: MeshBasicNodeMaterial;
   readonly lightTintUniform: { value: THREE.Color };
   readonly renderTarget: THREE.RenderTarget;
@@ -38,10 +43,7 @@ const ATLAS_ROWS = 2;
 const SLICE_COUNT = ATLAS_COLS * ATLAS_ROWS;
 const CELL_SIZE = 256;
 
-/**
- * Tạo Mesh Impostor tĩnh cho 1 chunk rừng: chỉ lưu 7 float/cây (pos+scaleX, fwdXZ+scaleY)
- * thay vì 16 float ma trận 4x4, hoạt động đồng nhất trên cả WebGPU và WebGL2.
- */
+/** Tạo Mesh Impostor tĩnh cho 1 chunk rừng (7 float/cây, 2 tam giác/cây). */
 export function createImpostorChunkMesh(
   impostor: BakedTreeImpostor,
   count: number,
@@ -50,7 +52,7 @@ export function createImpostorChunkMesh(
   sphere: THREE.Sphere,
 ): THREE.Mesh {
   const baseQuad = new THREE.PlaneGeometry(impostor.width, impostor.height);
-  baseQuad.translate(0, impostor.height * 0.5, 0);
+  baseQuad.translate(0, impostor.centerY, 0);
 
   const geom = new THREE.InstancedBufferGeometry();
   geom.index = baseQuad.index;
@@ -98,8 +100,37 @@ export function createImpostorChunkMesh(
   return mesh;
 }
 
+/** Tạo vật liệu TSL trung tính cho bước nướng Atlas (kẹp RGB >= 0.03 để tách tuyệt đối khỏi nền đen). */
+function createBakePartMaterial(
+  srcMat: THREE.MeshLambertMaterial,
+): MeshBasicNodeMaterial {
+  const mat = new MeshBasicNodeMaterial({
+    side: srcMat.side,
+    fog: false,
+    toneMapped: false,
+  });
+
+  const hemi = normalWorld.y.mul(0.5).add(0.5);
+  const shade = mix(float(0.62), float(1.12), hemi);
+  const uTint = uniform(srcMat.color.clone());
+
+  if (srcMat.map) {
+    const tex = texture(srcMat.map);
+    mat.colorNode = max(tex.rgb.mul(uTint).mul(shade), vec3(0.03, 0.03, 0.03));
+    if (srcMat.alphaTest > 0) {
+      mat.alphaTest = srcMat.alphaTest;
+      mat.opacityNode = tex.a;
+    }
+  } else {
+    mat.colorNode = max(uTint.mul(shade), vec3(0.03, 0.03, 0.03));
+  }
+
+  return mat;
+}
+
 /**
- * Chụp 8 góc nhìn thực tế của model cây .glb vào Atlas 1024x512 và dựng vật liệu TSL Billboard 2 tam giác.
+ * Nướng 8 góc nhìn 360° của cây trong 1 lượt render duy nhất (lưới 4x2),
+ * tránh hoàn toàn lỗi setViewport/setScissor và clearAlpha trên WebGPURenderer.
  */
 export function bakeTreeImpostor(
   renderer: GameRenderer,
@@ -122,26 +153,37 @@ export function bakeTreeImpostor(
       Math.abs(bounds.min.z),
       Math.abs(bounds.max.z),
     ) * 1.06;
-  const heightY = Math.max(0.5, bounds.max.y) * 1.03;
-  const halfH = heightY * 0.5;
+  const minY = Math.min(0, bounds.min.y);
+  const maxY = Math.max(minY + 0.5, bounds.max.y);
+  const treeH = maxY - minY;
+  const cellW = radiusXZ * 2.12;
+  const cellH = treeH * 1.06;
+  const padY = (cellH - treeH) * 0.5;
+  const centerY = (minY + maxY) * 0.5;
 
   const bakeScene = new THREE.Scene();
-  bakeScene.add(new THREE.AmbientLight(0xffffff, 0.85));
-  bakeScene.add(new THREE.HemisphereLight(0xffffff, 0x7c8f78, 1.25));
+  const bakeMats = parts.map((p) => createBakePartMaterial(p.material));
 
-  const tempMats: THREE.MeshLambertMaterial[] = [];
-  for (const p of parts) {
-    const cleanMat = new THREE.MeshLambertMaterial({
-      color: p.material.color.clone(),
-      map: p.material.map,
-      alphaTest: p.material.alphaTest,
-      side: p.material.side,
-    });
-    tempMats.push(cleanMat);
-    bakeScene.add(new THREE.Mesh(p.geometry, cleanMat));
+  for (let i = 0; i < SLICE_COUNT; i++) {
+    const col = i % ATLAS_COLS;
+    const row = Math.floor(i / ATLAS_COLS);
+    const cellGroup = new THREE.Group();
+    cellGroup.position.set(
+      (col - 1.5) * cellW,
+      (row - 1) * cellH + padY - minY,
+      0,
+    );
+    cellGroup.rotation.y = -(i / SLICE_COUNT) * Math.PI * 2;
+
+    for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+      cellGroup.add(new THREE.Mesh(parts[pIdx].geometry, bakeMats[pIdx]));
+    }
+    bakeScene.add(cellGroup);
   }
 
-  const rt = new THREE.RenderTarget(ATLAS_COLS * CELL_SIZE, ATLAS_ROWS * CELL_SIZE, {
+  const atlasW = ATLAS_COLS * CELL_SIZE;
+  const atlasH = ATLAS_ROWS * CELL_SIZE;
+  const rt = new THREE.RenderTarget(atlasW, atlasH, {
     minFilter: THREE.LinearFilter,
     magFilter: THREE.LinearFilter,
     format: THREE.RGBAFormat,
@@ -150,15 +192,19 @@ export function bakeTreeImpostor(
   });
   rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
 
+  const halfW = (ATLAS_COLS * cellW) * 0.5;
+  const halfH = (ATLAS_ROWS * cellH) * 0.5;
   const cam = new THREE.OrthographicCamera(
-    -radiusXZ,
-    radiusXZ,
+    -halfW,
+    halfW,
     halfH,
     -halfH,
     0.1,
-    radiusXZ * 8 + heightY,
+    radiusXZ * 10 + 10,
   );
-  const camDist = radiusXZ * 3.2;
+  cam.position.set(0, 0, radiusXZ * 4 + 2);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
 
   const prevTarget = renderer.getRenderTarget();
   const prevClearColor = new THREE.Color();
@@ -170,36 +216,20 @@ export function bakeTreeImpostor(
 
   renderer.shadowMap.enabled = false;
   renderer.toneMapping = THREE.NoToneMapping;
-  renderer.autoClear = false;
+  renderer.autoClear = true;
   renderer.setRenderTarget(rt);
-  renderer.setScissorTest(false);
   renderer.setClearColor(0x000000, 0);
-  renderer.clear(true, true, false);
-  renderer.setScissorTest(true);
+  renderer.render(bakeScene, cam);
 
-  for (let i = 0; i < SLICE_COUNT; i++) {
-    const col = i % ATLAS_COLS;
-    const row = Math.floor(i / ATLAS_COLS);
-    const angle = (i / SLICE_COUNT) * Math.PI * 2;
-    cam.position.set(Math.sin(angle) * camDist, halfH, Math.cos(angle) * camDist);
-    cam.lookAt(0, halfH, 0);
-    cam.updateMatrixWorld();
-
-    renderer.setViewport(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE);
-    renderer.setScissor(col * CELL_SIZE, row * CELL_SIZE, CELL_SIZE, CELL_SIZE);
-    renderer.render(bakeScene, cam);
-  }
-
-  renderer.setScissorTest(false);
   renderer.setRenderTarget(prevTarget);
   renderer.setClearColor(prevClearColor, prevClearAlpha);
   renderer.shadowMap.enabled = prevShadow;
   renderer.toneMapping = prevTone;
   renderer.autoClear = prevAutoClear;
 
-  for (const m of tempMats) m.dispose();
+  for (const m of bakeMats) m.dispose();
 
-  // Dựng shader Billboard 8 góc nhìn bằng TSL (tự ăn scene.fog, ACES toneMapping và sRGB)
+  // Dựng vật liệu Billboard 8 góc nhìn bằng TSL (cắt sạch nền bằng cả alpha lẫn color-key)
   const uLightTint = uniform(new THREE.Color(1, 1, 1));
   const aPosScale = attribute("aInstPosScale", "vec4");
   const aFwdScaleY = attribute("aInstFwdScaleY", "vec3");
@@ -208,7 +238,10 @@ export function bakeTreeImpostor(
   const instFwd = aFwdScaleY.xy;
   const scaleY = aFwdScaleY.z;
 
-  const toCamRaw = vec2(cameraPosition.x.sub(instPos.x), cameraPosition.z.sub(instPos.z));
+  const toCamRaw = vec2(
+    cameraPosition.x.sub(instPos.x),
+    cameraPosition.z.sub(instPos.z),
+  );
   const toCam = toCamRaw.div(max(length(toCamRaw), float(0.001)));
   const billRight = vec3(toCam.y, float(0.0), toCam.x.negate());
 
@@ -218,10 +251,18 @@ export function bakeTreeImpostor(
   const slice = floor(normA.mul(8.0));
   const col = mod(slice, 4.0);
   const row = floor(slice.mul(0.25));
+
   const baseUv = uv();
-  const atlasUv = vec2(col.add(baseUv.x).mul(0.25), row.add(baseUv.y).mul(0.5));
+  const safeU = clamp(baseUv.x, 0.004, 0.996);
+  const safeV = clamp(baseUv.y, 0.004, 0.996);
+  const atlasV = float(1.0).sub(row.add(safeV).mul(0.5));
+  const atlasUv = vec2(col.add(safeU).mul(0.25), atlasV);
 
   const texSample = texture(rt.texture, atlasUv);
+  const maxRgb = max(texSample.r, max(texSample.g, texSample.b));
+  const hasTree = maxRgb.greaterThan(0.015);
+  const maskAlpha = select(hasTree, texSample.a, float(0.0));
+
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
     alphaTest: 0.42,
@@ -232,11 +273,12 @@ export function bakeTreeImpostor(
     .add(billRight.mul(positionLocal.x.mul(scaleX)))
     .add(vec3(float(0.0), positionLocal.y.mul(scaleY), float(0.0)));
   material.colorNode = texSample.rgb.mul(uLightTint);
-  material.opacityNode = texSample.a;
+  material.opacityNode = maskAlpha;
 
   return {
-    width: radiusXZ * 2,
-    height: heightY,
+    width: cellW,
+    height: cellH,
+    centerY,
     material,
     lightTintUniform: uLightTint,
     renderTarget: rt,

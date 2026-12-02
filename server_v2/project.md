@@ -2,9 +2,9 @@
 
 **Root:** `C:\Programing\Game\KhungLong\server_v2`
 
-**Generated:** 2026-11-30 00:50:43.444277
+**Generated:** 2026-11-30 23:09:17.366202
 
-**Files:** 27 | **Total size:** 86,731 bytes
+**Files:** 27 | **Total size:** 89,192 bytes
 
 ---
 
@@ -139,7 +139,7 @@ func (c *Controller) SpawnInitial(spawnFn func(id, name, model string, x, z, rot
 }
 ```
 
-### File: `internal\ai\fsm.go` | Size: 8088 bytes | Ext: `.go` | Mod: 2026-11-26 23:23:04
+### File: `internal\ai\fsm.go` | Size: 8315 bytes | Ext: `.go` | Mod: 2026-11-30 01:12:35
 ```go
 package ai
 import (
@@ -243,7 +243,7 @@ func (c *Controller) evaluateTransitions(
 	}
 	if bot.Diet == domain.DietHerbivore {
 		if bot.AI.ProvokedByID != "" {
-			if aggressor, ok := entities[bot.AI.ProvokedByID]; ok {
+			if aggressor, ok := entities[bot.AI.ProvokedByID]; ok && !aggressor.IsDead {
 				d := math.Hypot(aggressor.X-bot.X, aggressor.Z-bot.Z)
 				if d <= 7.2 {
 					bot.AI.State = StateAttack
@@ -253,14 +253,17 @@ func (c *Controller) evaluateTransitions(
 					bot.AI.TargetPlayerID = aggressor.ID
 				} else {
 					bot.AI.ProvokedByID = ""
+					bot.AI.TargetPlayerID = ""
 					bot.AI.State = StateWander
 					c.pickRandomWaypoint(bot)
 				}
 			} else {
 				bot.AI.ProvokedByID = ""
+				bot.AI.TargetPlayerID = ""
 				bot.AI.State = StateWander
 			}
 		} else if bot.AI.State == StateChase || bot.AI.State == StateAttack {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 		}
@@ -281,6 +284,7 @@ func (c *Controller) evaluateTransitions(
 		bot.AI.State = StateChase
 		bot.AI.TargetPlayerID = nearestPlayer.ID
 	} else if bot.AI.State == StateChase || bot.AI.State == StateAttack {
+		bot.AI.TargetPlayerID = ""
 		bot.AI.State = StateWander
 		c.pickRandomWaypoint(bot)
 	}
@@ -341,7 +345,8 @@ func (c *Controller) executeState(
 		}
 	case StateChase:
 		target, ok := entities[bot.AI.TargetPlayerID]
-		if !ok {
+		if !ok || target.IsDead {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 			return nil
@@ -350,7 +355,8 @@ func (c *Controller) executeState(
 		bot.AnimState = "run"
 	case StateAttack:
 		target, ok := entities[bot.AI.TargetPlayerID]
-		if !ok {
+		if !ok || target.IsDead {
+			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
 			c.pickRandomWaypoint(bot)
 			return nil
@@ -380,6 +386,7 @@ func (c *Controller) executeState(
 				if onDeath != nil {
 					onDeath(target, bot, bot.Name, now)
 				}
+				bot.AI.TargetPlayerID = ""
 				bot.AI.State = StateWander
 				c.pickRandomWaypoint(bot)
 			}
@@ -464,7 +471,7 @@ func findNearestFood(
 }
 ```
 
-### File: `internal\ai\steering.go` | Size: 1692 bytes | Ext: `.go` | Mod: 2026-11-26 23:22:55
+### File: `internal\ai\steering.go` | Size: 1768 bytes | Ext: `.go` | Mod: 2026-11-30 01:12:22
 ```go
 package ai
 import (
@@ -506,8 +513,9 @@ func (c *Controller) steerAndMove(bot *domain.Entity, targetX, targetZ, speed, t
 		c.pickRandomWaypoint(bot)
 		return
 	}
-	bot.X, bot.Z = c.world.ResolveObstacleCollision(nextX, nextZ, 2.0)
-	bot.Y = c.world.GetEntityGroundHeight(bot.X, bot.Z)
+	spec := c.reg.GetSpecies(bot.Model)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
+	bot.X, bot.Z, bot.Y = c.world.ResolveObstacleCollision3D(nextX, nextZ, radius, stepH)
 	if math.Abs(bot.X) >= 380.0 || math.Abs(bot.Z) >= 380.0 {
 		c.pickRandomWaypoint(bot)
 	}
@@ -816,7 +824,7 @@ func (e *Entity) ResetCombatAndStatus() {
 }
 ```
 
-### File: `internal\domain\species.go` | Size: 1441 bytes | Ext: `.go` | Mod: 2026-11-26 23:06:59
+### File: `internal\domain\species.go` | Size: 2073 bytes | Ext: `.go` | Mod: 2026-11-30 01:11:41
 ```go
 package domain
 import "math"
@@ -843,6 +851,9 @@ type BotBehaviorSpec struct {
 	AggroRange  float64 `json:"aggroRange"`
 	BaseDamage  float64 `json:"baseDamage"`
 }
+type ClientRenderSpec struct {
+	TargetSize float64 `json:"targetSize"`
+}
 type SpeciesSpec struct {
 	ID         string           `json:"id"`
 	Name       string           `json:"name"`
@@ -854,12 +865,25 @@ type SpeciesSpec struct {
 	TailMult   float64          `json:"tailMult"`
 	Special    SpecialSkillSpec `json:"special"`
 	Bot        BotBehaviorSpec  `json:"bot"`
+	Client     ClientRenderSpec `json:"client"`
 }
 func ScaleMaxHP(baseHP int, growth float64) int {
 	if baseHP <= 0 {
 		baseHP = 100
 	}
 	return int(math.Round(float64(baseHP) * (0.45 + 0.65*growth)))
+}
+// CalcEntityBody tính bán kính va chạm và chiều cao bước lên đá (stepHeight) khớp 100% với Client.
+func CalcEntityBody(targetSize, growth float64) (radius, stepHeight float64) {
+	if targetSize <= 0 {
+		targetSize = 4.2
+	}
+	g := math.Max(0.3, math.Min(1.35, growth))
+	visualScale := 0.17 + 1.15*g
+	sizeFactor := math.Max(0.72, math.Min(1.25, targetSize/4.2))
+	radius = 0.85 * visualScale * sizeFactor
+	stepHeight = 1.15 * visualScale * sizeFactor
+	return radius, stepHeight
 }
 ```
 
@@ -1245,7 +1269,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 }
 ```
 
-### File: `internal\engine\lifecycle.go` | Size: 4619 bytes | Ext: `.go` | Mod: 2026-11-29 23:42:17
+### File: `internal\engine\lifecycle.go` | Size: 4693 bytes | Ext: `.go` | Mod: 2026-11-30 01:12:05
 ```go
 package engine
 import (
@@ -1341,10 +1365,12 @@ func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string)
 		p.AnimState = "rest"
 		return
 	}
-	cx, cz := e.world.ResolveObstacleCollision(x, z, 1.4)
+	spec := e.reg.GetSpecies(p.Model)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, p.Growth)
+	cx, cz, cy := e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
 	p.X = cx
 	p.Z = cz
-	p.Y = e.world.GetEntityGroundHeight(cx, cz)
+	p.Y = cy
 	p.Rotation = rot
 	p.AnimState = anim
 }
@@ -2703,7 +2729,7 @@ func (r *WSRouter) HandleDisconnect(clientID string) {
 }
 ```
 
-### File: `internal\world\obstacles.go` | Size: 5745 bytes | Ext: `.go` | Mod: 2026-11-30 00:21:08
+### File: `internal\world\obstacles.go` | Size: 7197 bytes | Ext: `.go` | Mod: 2026-11-30 01:11:52
 ```go
 package world
 import "math"
@@ -2712,8 +2738,16 @@ type RockObstacle struct {
 	X      float64
 	Z      float64
 	Radius float64
+	BaseY  float64
+	TopY   float64
+	IsTree bool
 }
-func (w *World) footprintRelief(x, z, r float64) float64 {
+type footprintSample struct {
+	hCenter float64
+	hMin    float64
+	hMax    float64
+}
+func (w *World) sampleFootprint(x, z, r float64) footprintSample {
 	if r < 0.6 {
 		r = 0.6
 	}
@@ -2724,7 +2758,7 @@ func (w *World) footprintRelief(x, z, r float64) float64 {
 	hu := w.GetMeshTerrainHeight(x, z+r)
 	minH := math.Min(hc, math.Min(math.Min(hl, hr), math.Min(hd, hu)))
 	maxH := math.Max(hc, math.Max(math.Max(hl, hr), math.Max(hd, hu)))
-	return maxH - minH
+	return footprintSample{hCenter: hc, hMin: minH, hMax: maxH}
 }
 func (w *World) buildRocks() []RockObstacle {
 	count := w.Cfg.RockCount
@@ -2732,6 +2766,7 @@ func (w *World) buildRocks() []RockObstacle {
 		count = 140
 	}
 	rocks := make([]RockObstacle, 0, count*2)
+	// 1. 140 tảng đá chuẩn hóa 1:1 khớp 100% với client_v2/wasm-core/src/foliage.rs
 	for i := 0; i < count; i++ {
 		angle := float64(i)*2.3999632 + float64(i%5)*0.11
 		dist := 30.0 + math.Mod(float64(i)*19.37, 360.0)
@@ -2746,16 +2781,29 @@ func (w *World) buildRocks() []RockObstacle {
 		if w.GetMeshTerrainHeight(x, z) > 24.0 {
 			continue
 		}
-		sx := 1.6 + float64(i%4)*1.35
-		sy := 1.6 + float64(i%5)*1.15
-		sz := 1.6 + float64(i%3)*1.45
-		radius := math.Max(sx, sz) * 1.15
-		if w.footprintRelief(x, z, radius*0.55) > sy*0.9+2.4 {
+		rx := 1.15 + float64(i%4)*0.72
+		ry := 0.75 + float64(i%5)*0.58
+		rz := 1.15 + float64(i%3)*0.78
+		maxXZ := math.Max(rx, rz)
+		fp := w.sampleFootprint(x, z, maxXZ*0.65)
+		if fp.hMax-fp.hMin > ry*0.55+0.25 {
 			continue
 		}
-		rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: radius})
+		baseY := math.Max(fp.hMin, fp.hCenter-ry*0.32) - ry*0.12
+		topY := baseY + ry
+		if topY-fp.hCenter < 0.35 {
+			continue
+		}
+		rocks = append(rocks, RockObstacle{
+			X:      x,
+			Z:      z,
+			Radius: maxXZ * 0.86,
+			BaseY:  baseY,
+			TopY:   topY,
+			IsTree: false,
+		})
 	}
-	// Đồng bộ thân cây cổ thụ không đi xuyên qua được khớp với client_v2/wasm-core/src/foliage.rs
+	// 2. Đồng bộ thân cây cổ thụ khớp với client_v2/wasm-core/src/foliage.rs
 	type treeSpec struct {
 		count          int
 		minDist        float64
@@ -2776,13 +2824,13 @@ func (w *World) buildRocks() []RockObstacle {
 			count: 135, minDist: 34.0, distSpan: 355.0, distStep: 27.3, phase: 0.0,
 			minY: -14.0, maxY: 23.0, scales: []float64{0.95, 1.45, 2.25, 3.20, 4.25},
 			footprintMult: 0.6, maxReliefBase: 2.8, maxReliefScale: 0.15,
-			solidMin: 2.0, trunkMult: 0.52,
+			solidMin: 2.0, trunkMult: 0.34,
 		},
 		{
 			count: 95, minDist: 28.0, distSpan: 345.0, distStep: 23.7, phase: 0.85,
 			minY: -14.0, maxY: 22.0, scales: []float64{3.2, 5.8, 9.4, 13.0},
 			footprintMult: 0.18, maxReliefBase: 2.6, maxReliefScale: 0.05,
-			solidMin: 8.0, trunkMult: 0.14,
+			solidMin: 8.0, trunkMult: 0.12,
 		},
 	}
 	for _, sp := range treeSpecs {
@@ -2795,16 +2843,23 @@ func (w *World) buildRocks() []RockObstacle {
 			if w.IsNearWater(x, z) {
 				continue
 			}
-			y := w.GetMeshTerrainHeight(x, z)
-			if y < sp.minY || y > sp.maxY {
+			s := sp.scales[i%len(sp.scales)]
+			fp := w.sampleFootprint(x, z, s*sp.footprintMult)
+			if fp.hCenter < sp.minY || fp.hCenter > sp.maxY {
 				continue
 			}
-			s := sp.scales[i%len(sp.scales)]
-			if w.footprintRelief(x, z, s*sp.footprintMult) > sp.maxReliefBase+s*sp.maxReliefScale {
+			if fp.hMax-fp.hMin > sp.maxReliefBase+s*sp.maxReliefScale {
 				continue
 			}
 			if s >= sp.solidMin {
-				rocks = append(rocks, RockObstacle{X: x, Z: z, Radius: s * sp.trunkMult})
+				rocks = append(rocks, RockObstacle{
+					X:      x,
+					Z:      z,
+					Radius: s * sp.trunkMult,
+					BaseY:  fp.hMin,
+					TopY:   fp.hMin + 25.0,
+					IsTree: true,
+				})
 			}
 		}
 	}
@@ -2852,12 +2907,19 @@ func (w *World) buildRockGrid() {
 	w.rockGridInvCell = invCell
 	w.maxRockRadius = maxR
 }
-// ResolveObstacleCollision dùng Uniform Spatial Hash Grid O(1) thay vì duyệt toàn bộ slice w.Rocks.
 func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, float64) {
+	rx, rz, _ := w.ResolveObstacleCollision3D(x, z, entityRadius, 0.0)
+	return rx, rz
+}
+// ResolveObstacleCollision3D dùng Spatial Hash Grid O(1) + cho phép bước lên vòm đá khi độ nhô <= stepHeight.
+func (w *World) ResolveObstacleCollision3D(x, z, entityRadius, stepHeight float64) (float64, float64, float64) {
+	limit := w.Cfg.IslandLimit
 	if len(w.rockGrid) == 0 || w.rockGridDim == 0 {
-		limit := w.Cfg.IslandLimit
-		return clamp(x, -limit, limit), clamp(z, -limit, limit)
+		rx := clamp(x, -limit, limit)
+		rz := clamp(z, -limit, limit)
+		return rx, rz, w.GetEntityGroundHeight(rx, rz)
 	}
+	baseGround := w.GetEntityGroundHeight(x, z)
 	dim := w.rockGridDim
 	maxIdx := dim - 1
 	searchR := entityRadius + w.maxRockRadius
@@ -2866,6 +2928,7 @@ func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, f
 	gz0 := clampCell(z-searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
 	gz1 := clampCell(z+searchR, w.rockGridLimit, w.rockGridInvCell, maxIdx)
 	var visited [16]uint64
+	supportY := math.Inf(-1)
 	for gz := gz0; gz <= gz1; gz++ {
 		rowOff := gz * dim
 		for gx := gx0; gx <= gx1; gx++ {
@@ -2882,8 +2945,22 @@ func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, f
 				rock := &w.Rocks[idx]
 				dx := x - rock.X
 				dz := z - rock.Z
-				minDist := rock.Radius + entityRadius
 				distSq := dx*dx + dz*dz
+				protrusion := math.Max(0.0, rock.TopY-baseGround)
+				if !rock.IsTree && stepHeight > 0 && protrusion <= stepHeight {
+					walkR := rock.Radius + entityRadius*0.35
+					walkRSq := walkR * walkR
+					if distSq < walkRSq {
+						t := clamp(1.0-distSq/walkRSq, 0.0, 1.0)
+						rockH := math.Max(0.0, rock.TopY-rock.BaseY)
+						surfaceY := rock.BaseY + rockH*math.Sqrt(t)
+						if surfaceY > supportY {
+							supportY = surfaceY
+						}
+					}
+					continue
+				}
+				minDist := rock.Radius + entityRadius
 				if distSq < minDist*minDist {
 					if distSq < 0.000001 {
 						x += minDist
@@ -2897,8 +2974,10 @@ func (w *World) ResolveObstacleCollision(x, z, entityRadius float64) (float64, f
 			}
 		}
 	}
-	limit := w.Cfg.IslandLimit
-	return clamp(x, -limit, limit), clamp(z, -limit, limit)
+	rx := clamp(x, -limit, limit)
+	rz := clamp(z, -limit, limit)
+	finalY := math.Max(w.GetEntityGroundHeight(rx, rz), supportY)
+	return rx, rz, finalY
 }
 ```
 

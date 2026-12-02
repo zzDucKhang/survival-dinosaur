@@ -2,9 +2,9 @@
 
 **Root:** `C:\Programing\Game\KhungLong\client_v2`
 
-**Generated:** 2026-11-30 00:50:21.079462
+**Generated:** 2026-11-30 23:10:03.098068
 
-**Files:** 75 | **Total size:** 631,054 bytes
+**Files:** 88 | **Total size:** 702,198 bytes
 
 ---
 
@@ -383,23 +383,52 @@ strip = "debuginfo"
 wasm-opt = false
 ```
 
-### File: `wasm-core\src\foliage.rs` | Size: 20812 bytes | Ext: `.rs` | Mod: 2026-11-30 00:21:07
+### File: `wasm-core\src\foliage.rs` | Size: 26471 bytes | Ext: `.rs` | Mod: 2026-11-30 16:55:49
 ```rust
 use crate::terrain::{is_near_water, TerrainHeightfield, WorldConfig};
 pub const LAYER_COUNT: usize = 6;
 pub const COLLISION_GRID_DIM: usize = 30;
-pub const PROP_CHUNK_GRID: usize = 5;
+pub const PROP_CHUNK_GRID: usize = 10;
 #[derive(Clone, Copy)]
 pub enum CullTier {
     Rock,
     Tree,
     Detail,
 }
-#[derive(Clone)]
-pub struct RockObstacle {
-    pub x: f64,
-    pub z: f64,
-    pub radius: f64,
+/// Cấu trúc SoA (Structure of Arrays) xếp dữ liệu liền kề trong RAM để tối ưu CPU Cache L1 & WASM SIMD128.
+#[derive(Default)]
+pub struct ObstacleStore {
+    pub x: Vec<f32>,
+    pub z: Vec<f32>,
+    pub radius: Vec<f32>,
+    pub base_y: Vec<f32>,
+    pub top_y: Vec<f32>,
+    pub is_tree: Vec<u8>,
+}
+impl ObstacleStore {
+    pub fn with_capacity(cap: usize) -> Self {
+        Self {
+            x: Vec::with_capacity(cap),
+            z: Vec::with_capacity(cap),
+            radius: Vec::with_capacity(cap),
+            base_y: Vec::with_capacity(cap),
+            top_y: Vec::with_capacity(cap),
+            is_tree: Vec::with_capacity(cap),
+        }
+    }
+    #[inline]
+    pub fn len(&self) -> usize {
+        self.x.len()
+    }
+    #[inline]
+    pub fn push(&mut self, x: f64, z: f64, radius: f64, base_y: f64, top_y: f64, is_tree: bool) {
+        self.x.push(x as f32);
+        self.z.push(z as f32);
+        self.radius.push(radius as f32);
+        self.base_y.push(base_y as f32);
+        self.top_y.push(top_y as f32);
+        self.is_tree.push(if is_tree { 1 } else { 0 });
+    }
 }
 #[derive(Clone)]
 pub struct PropInstance {
@@ -413,12 +442,12 @@ pub struct PropInstance {
     pub matrix: [f32; 16],
 }
 pub struct WorldProps {
-    pub rocks: Vec<RockObstacle>,
+    pub obs: ObstacleStore,
     pub layers: [Vec<PropInstance>; LAYER_COUNT],
     grid_cells: Vec<Vec<u16>>,
-    grid_limit: f64,
-    grid_inv_cell: f64,
-    max_rock_radius: f64,
+    grid_limit: f32,
+    grid_inv_cell: f32,
+    max_rock_radius: f32,
     chunk_matrices: Vec<[Vec<f32>; LAYER_COUNT]>,
     chunk_bounds: Vec<[[f32; 6]; LAYER_COUNT]>,
 }
@@ -452,9 +481,10 @@ fn sample_footprint(x: f64, z: f64, r: f64, hf: &TerrainHeightfield) -> Footprin
 }
 impl WorldProps {
     pub fn build(cfg: &WorldConfig, hf: &TerrainHeightfield) -> Self {
-        let mut rocks = Vec::with_capacity(cfg.rock_count.max(1) * 2);
-        let mut layers: [Vec<PropInstance>; LAYER_COUNT] = Default::default();
         let count = cfg.rock_count.max(1);
+        let mut obs = ObstacleStore::with_capacity(count * 2);
+        let mut layers: [Vec<PropInstance>; LAYER_COUNT] = Default::default();
+        // 1. Sinh 140 tảng đá chuẩn hóa 1:1 (bán kính XZ = 1.0, chiều cao Y = 1.0, đáy Y = 0)
         for i in 0..count {
             let fi = i as f64;
             let angle = fi * 2.3999632 + (i % 5) as f64 * 0.11;
@@ -472,38 +502,41 @@ impl WorldProps {
             if hf.sample_mesh_height(x, z) > 24.0 {
                 continue;
             }
-            let sx = 1.6 + (i % 4) as f64 * 1.35;
-            let sy = 1.6 + (i % 5) as f64 * 1.15;
-            let sz = 1.6 + (i % 3) as f64 * 1.45;
-            let radius = sx.max(sz) * 1.15;
-            let fp = sample_footprint(x, z, radius * 0.55, hf);
-            // Bỏ qua đá trên vách dựng đứng để không bị treo lơ lửng
-            if fp.h_max - fp.h_min > sy * 0.9 + 2.4 {
+            let rx = 1.15 + (i % 4) as f64 * 0.72;
+            let ry = 0.75 + (i % 5) as f64 * 0.58;
+            let rz = 1.15 + (i % 3) as f64 * 0.78;
+            let max_xz = rx.max(rz);
+            let fp = sample_footprint(x, z, max_xz * 0.65, hf);
+            if fp.h_max - fp.h_min > ry * 0.55 + 0.25 {
                 continue;
             }
-            let rock_idx = rocks.len();
-            rocks.push(RockObstacle { x, z, radius });
-            // Gốc đáy đá đã đưa về y=0 ở PropInstancer: chôn nhẹ dưới h_min để không bao giờ hở chân trên dốc
-            let base_y = (fp.h_min as f32) - (sy as f32) * 0.14;
+            let base_y = fp.h_min.max(fp.h_center - ry * 0.32) - ry * 0.12;
+            let top_y = base_y + ry;
+            if top_y - fp.h_center < 0.35 {
+                continue;
+            }
+            let radius = max_xz * 0.86;
+            let rock_idx = obs.len();
+            obs.push(x, z, radius, base_y, top_y, false);
             let layer_idx = if rock_idx % 3 == 0 { 1 } else { 0 };
             let mat = compose_slope_aligned_mat4(
                 x as f32,
-                base_y,
+                base_y as f32,
                 z as f32,
                 (i as f32) * 0.9,
-                (fp.slope_x * 0.45).clamp(-0.28, 0.28),
-                (fp.slope_z * 0.45).clamp(-0.28, 0.28),
-                (sx as f32) * 0.72,
-                (sy as f32) * 0.62,
-                (sz as f32) * 0.72,
+                (fp.slope_x * 0.45).clamp(-0.25, 0.25),
+                (fp.slope_z * 0.45).clamp(-0.25, 0.25),
+                rx as f32,
+                ry as f32,
+                rz as f32,
             );
             layers[layer_idx].push(PropInstance {
                 x: x as f32,
-                y: base_y + (sy as f32) * 0.45,
+                y: (base_y + ry * 0.5) as f32,
                 z: z as f32,
-                cull_radius: (radius as f32) * 1.55,
+                cull_radius: (max_xz.max(ry) * 1.45) as f32,
                 tier: CullTier::Rock,
-                extra_radius: (radius as f32) + 2.0,
+                extra_radius: (max_xz as f32) + 2.0,
                 density_rank: 0.0,
                 matrix: mat,
             });
@@ -530,7 +563,6 @@ impl WorldProps {
             tier: CullTier,
         }
         let specs = [
-            // Cây lớn spruce_tree: có cây bé (~8m) lẫn cây cổ thụ to (~36m), cây to chặn va chạm thân cây
             LayerSpec {
                 layer_idx: 2,
                 count: 135,
@@ -549,10 +581,9 @@ impl WorldProps {
                 max_relief_scale: 0.15,
                 align_to_slope: false,
                 solid_threshold: 2.0,
-                trunk_radius_mult: 0.52,
+                trunk_radius_mult: 0.34,
                 tier: CullTier::Tree,
             },
-            // Cây thông non -> cây bé (~3.7m) đến cây thông cao lớn (~15m)
             LayerSpec {
                 layer_idx: 3,
                 count: 95,
@@ -571,10 +602,9 @@ impl WorldProps {
                 max_relief_scale: 0.05,
                 align_to_slope: false,
                 solid_threshold: 8.0,
-                trunk_radius_mult: 0.14,
+                trunk_radius_mult: 0.12,
                 tier: CullTier::Tree,
             },
-            // Dương xỉ tiền sử: bám nghiêng theo sườn đồi để không hở rìa lá hay chìm đất
             LayerSpec {
                 layer_idx: 4,
                 count: 180,
@@ -596,7 +626,6 @@ impl WorldProps {
                 trunk_radius_mult: 0.0,
                 tier: CullTier::Detail,
             },
-            // Bụi cỏ dại tiền sử: bám nghiêng theo địa hình
             LayerSpec {
                 layer_idx: 5,
                 count: 190,
@@ -638,11 +667,7 @@ impl WorldProps {
                     continue;
                 }
                 if s >= sp.solid_threshold && sp.trunk_radius_mult > 0.0 {
-                    rocks.push(RockObstacle {
-                        x,
-                        z,
-                        radius: (s as f64) * sp.trunk_radius_mult,
-                    });
+                    obs.push(x, z, (s as f64) * sp.trunk_radius_mult, fp.h_min, fp.h_min + 25.0, true);
                 }
                 let yaw = (i as f32) * 1.43;
                 let (base_y, mat) = if sp.align_to_slope {
@@ -660,7 +685,6 @@ impl WorldProps {
                     );
                     (by, m)
                 } else {
-                    // Cây đứng thẳng: cắm xuống h_min của gốc thân để không bao giờ hở gốc trên sườn dốc
                     let by = (fp.h_min as f32) - sp.sink_y_mult * s;
                     let tilt_x = ((i % 5) as f32 - 2.0) * 0.01;
                     let tilt_z = ((i % 3) as f32 - 1.0) * 0.01;
@@ -693,23 +717,26 @@ impl WorldProps {
             cfg.highland_lake_radius,
             32,
         );
-        // 1. Xây Uniform Spatial Hash Grid (30x30 ô) cho va chạm O(1)
-        let grid_limit = cfg.island_limit.max(1.0);
-        let grid_inv_cell = (COLLISION_GRID_DIM as f64) / (2.0 * grid_limit);
+        // 2. Uniform Spatial Hash Grid 30x30 trên dữ liệu SoA
+        let grid_limit = cfg.island_limit.max(1.0) as f32;
+        let grid_inv_cell = (COLLISION_GRID_DIM as f32) / (2.0 * grid_limit);
         let max_g = (COLLISION_GRID_DIM - 1) as isize;
         let mut grid_cells = vec![Vec::new(); COLLISION_GRID_DIM * COLLISION_GRID_DIM];
-        let mut max_rock_radius = 0.0f64;
-        for (idx, rock) in rocks.iter().enumerate() {
-            if rock.radius > max_rock_radius {
-                max_rock_radius = rock.radius;
+        let mut max_rock_radius = 0.0f32;
+        for idx in 0..obs.len() {
+            let ox = obs.x[idx];
+            let oz = obs.z[idx];
+            let orad = obs.radius[idx];
+            if orad > max_rock_radius {
+                max_rock_radius = orad;
             }
-            let gx0 = (((rock.x - rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gx0 = (((ox - orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gx1 = (((rock.x + rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gx1 = (((ox + orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gz0 = (((rock.z - rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gz0 = (((oz - orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
-            let gz1 = (((rock.z + rock.radius + grid_limit) * grid_inv_cell).floor() as isize)
+            let gz1 = (((oz + orad + grid_limit) * grid_inv_cell).floor() as isize)
                 .clamp(0, max_g) as usize;
             let rock_u16 = idx as u16;
             for gz in gz0..=gz1 {
@@ -719,19 +746,22 @@ impl WorldProps {
                 }
             }
         }
-        // 2. Chia toàn bộ 6 lớp vật thể môi trường vào lưới Static Prop Chunks 5x5
+        // 3. Chia toàn bộ 6 lớp vật thể vào lưới Static Prop Chunks 10x10 (mỗi ô 90m x 90m)
         let chunk_count = PROP_CHUNK_GRID * PROP_CHUNK_GRID;
         let mut chunk_matrices: Vec<[Vec<f32>; LAYER_COUNT]> =
             (0..chunk_count).map(|_| Default::default()).collect();
-        let mut chunk_bounds =
-            vec![[[f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN]; LAYER_COUNT]; chunk_count];
-        let inv_chunk_span = (PROP_CHUNK_GRID as f64) / (2.0 * grid_limit);
+        let mut chunk_bounds = vec![
+            [[f32::MAX, f32::MAX, f32::MAX, f32::MIN, f32::MIN, f32::MIN]; LAYER_COUNT];
+            chunk_count
+        ];
+        let inv_chunk_span = (PROP_CHUNK_GRID as f64) / (2.0 * cfg.island_limit.max(1.0));
+        let limit_f64 = cfg.island_limit.max(1.0);
         let max_c = (PROP_CHUNK_GRID - 1) as isize;
         for (layer_idx, items) in layers.iter().enumerate() {
             for item in items {
-                let cx = (((item.x as f64 + grid_limit) * inv_chunk_span).floor() as isize)
+                let cx = (((item.x as f64 + limit_f64) * inv_chunk_span).floor() as isize)
                     .clamp(0, max_c) as usize;
-                let cz = (((item.z as f64 + grid_limit) * inv_chunk_span).floor() as isize)
+                let cz = (((item.z as f64 + limit_f64) * inv_chunk_span).floor() as isize)
                     .clamp(0, max_c) as usize;
                 let chunk_idx = cz * PROP_CHUNK_GRID + cx;
                 chunk_matrices[chunk_idx][layer_idx].extend_from_slice(&item.matrix);
@@ -746,7 +776,7 @@ impl WorldProps {
             }
         }
         Self {
-            rocks,
+            obs,
             layers,
             grid_cells,
             grid_limit,
@@ -773,15 +803,22 @@ impl WorldProps {
         }
         Some(self.chunk_bounds[chunk_idx][layer_id])
     }
-    /// Giải va chạm O(1) qua Uniform Spatial Hash Grid (chỉ kiểm tra vật cản trong các ô lân cận).
-    pub fn resolve_collision(
+    /// Giải va chạm 3D O(1) trên cấu trúc SoA: nếu độ nhô của đá <= `step_height`, cho bước lên đỉnh vòm đá.
+    pub fn resolve_collision_3d(
         &self,
-        mut x: f64,
-        mut z: f64,
+        x_in: f64,
+        z_in: f64,
         entity_radius: f64,
+        step_height: f64,
+        ground_y: f64,
         island_limit: f64,
-    ) -> (f64, f64) {
-        let search_r = entity_radius + self.max_rock_radius;
+    ) -> (f64, f64, f64) {
+        let mut x = x_in as f32;
+        let mut z = z_in as f32;
+        let e_rad = entity_radius as f32;
+        let step_h = step_height as f32;
+        let g_y = ground_y as f32;
+        let search_r = e_rad + self.max_rock_radius;
         let max_g = (COLLISION_GRID_DIM - 1) as isize;
         let gx0 = (((x - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
             .clamp(0, max_g) as usize;
@@ -791,7 +828,14 @@ impl WorldProps {
             .clamp(0, max_g) as usize;
         let gz1 = (((z + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
             .clamp(0, max_g) as usize;
+        let obs_x = &self.obs.x;
+        let obs_z = &self.obs.z;
+        let obs_r = &self.obs.radius;
+        let obs_base = &self.obs.base_y;
+        let obs_top = &self.obs.top_y;
+        let obs_tree = &self.obs.is_tree;
         let mut visited_bits = [0u64; 16];
+        let mut support_y = f32::NEG_INFINITY;
         for gz in gz0..=gz1 {
             let row_off = gz * COLLISION_GRID_DIM;
             for gx in gx0..=gx1 {
@@ -805,13 +849,29 @@ impl WorldProps {
                         }
                         visited_bits[word] |= mask;
                     }
-                    let rock = &self.rocks[idx];
-                    let dx = x - rock.x;
-                    let dz = z - rock.z;
-                    let min_dist = rock.radius + entity_radius;
+                    let dx = x - obs_x[idx];
+                    let dz = z - obs_z[idx];
                     let dist_sq = dx * dx + dz * dz;
+                    let r = obs_r[idx];
+                    let top = obs_top[idx];
+                    let protrusion = (top - g_y).max(0.0);
+                    if obs_tree[idx] == 0 && step_h > 0.0 && protrusion <= step_h {
+                        let walk_r = r + e_rad * 0.35;
+                        let walk_r_sq = walk_r * walk_r;
+                        if dist_sq < walk_r_sq {
+                            let t = (1.0 - dist_sq / walk_r_sq).clamp(0.0, 1.0);
+                            let base = obs_base[idx];
+                            let rock_h = (top - base).max(0.0);
+                            let surface_y = base + rock_h * t.sqrt();
+                            if surface_y > support_y {
+                                support_y = surface_y;
+                            }
+                        }
+                        continue;
+                    }
+                    let min_dist = r + e_rad;
                     if dist_sq < min_dist * min_dist {
-                        if dist_sq < 0.000001 {
+                        if dist_sq < 1e-6 {
                             x += min_dist;
                         } else {
                             let dist = dist_sq.sqrt();
@@ -823,9 +883,99 @@ impl WorldProps {
                 }
             }
         }
-        x = x.clamp(-island_limit, island_limit);
-        z = z.clamp(-island_limit, island_limit);
-        (x, z)
+        let lim = island_limit as f32;
+        x = x.clamp(-lim, lim);
+        z = z.clamp(-lim, lim);
+        let sup_out = if support_y.is_finite() {
+            support_y as f64
+        } else {
+            f64::NEG_INFINITY
+        };
+        (x as f64, z as f64, sup_out)
+    }
+    /// Lấy độ cao bề mặt hỗ trợ (mặt đất hoặc đỉnh vòm đá bước qua được) tại 1 điểm chân bất kỳ.
+    pub fn sample_support_height(
+        &self,
+        x_in: f64,
+        z_in: f64,
+        step_height: f64,
+        hf: &TerrainHeightfield,
+        cfg: &WorldConfig,
+    ) -> f64 {
+        let base_ground = hf.sample_entity_ground(x_in, z_in, cfg);
+        if step_height <= 0.0 {
+            return base_ground;
+        }
+        let x = x_in as f32;
+        let z = z_in as f32;
+        let step_h = step_height as f32;
+        let g_y = base_ground as f32;
+        let search_r = self.max_rock_radius + 0.5;
+        let max_g = (COLLISION_GRID_DIM - 1) as isize;
+        let gx0 = (((x - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gx1 = (((x + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gz0 = (((z - search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let gz1 = (((z + search_r + self.grid_limit) * self.grid_inv_cell).floor() as isize)
+            .clamp(0, max_g) as usize;
+        let mut best_y = g_y;
+        for gz in gz0..=gz1 {
+            let row_off = gz * COLLISION_GRID_DIM;
+            for gx in gx0..=gx1 {
+                for &idx_u16 in &self.grid_cells[row_off + gx] {
+                    let idx = idx_u16 as usize;
+                    if self.obs.is_tree[idx] != 0 {
+                        continue;
+                    }
+                    let top = self.obs.top_y[idx];
+                    if (top - g_y).max(0.0) > step_h {
+                        continue;
+                    }
+                    let dx = x - self.obs.x[idx];
+                    let dz = z - self.obs.z[idx];
+                    let r = self.obs.radius[idx];
+                    let r_sq = r * r;
+                    let d_sq = dx * dx + dz * dz;
+                    if d_sq < r_sq {
+                        let t = (1.0 - d_sq / r_sq).clamp(0.0, 1.0);
+                        let base = self.obs.base_y[idx];
+                        let sy = base + (top - base).max(0.0) * t.sqrt();
+                        if sy > best_y {
+                            best_y = sy;
+                        }
+                    }
+                }
+            }
+        }
+        best_y as f64
+    }
+    /// Tính góc nghiêng bám địa hình/đá (pitch, roll) từ 4 điểm chân quanh thân khủng long (O(1)).
+    #[allow(clippy::too_many_arguments)]
+    pub fn compute_surface_tilt(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        half_len: f64,
+        half_width: f64,
+        step_height: f64,
+        hf: &TerrainHeightfield,
+        cfg: &WorldConfig,
+    ) -> (f32, f32) {
+        let len = half_len.max(0.5);
+        let wid = half_width.max(0.35);
+        let (sin_r, cos_r) = rot.sin_cos();
+        // Forward = (sin_r, cos_r), Left (+X cục bộ) = (cos_r, -sin_r)
+        let h_front = self.sample_support_height(x + sin_r * len, z + cos_r * len, step_height, hf, cfg);
+        let h_back = self.sample_support_height(x - sin_r * len, z - cos_r * len, step_height, hf, cfg);
+        let h_left = self.sample_support_height(x + cos_r * wid, z - sin_r * wid, step_height, hf, cfg);
+        let h_right = self.sample_support_height(x - cos_r * wid, z + sin_r * wid, step_height, hf, cfg);
+        // Trong Three.js: rotation.x âm ngẩng đầu lên dốc; rotation.z dương nâng bên trái (+X)
+        let pitch = (-(h_front - h_back).atan2(2.0 * len) as f32).clamp(-0.42, 0.42);
+        let roll = ((h_left - h_right).atan2(2.0 * wid) as f32).clamp(-0.28, 0.28);
+        (pitch, roll)
     }
 }
 fn push_shore_ring(
@@ -870,7 +1020,6 @@ fn push_shore_ring(
         }
     }
 }
-/// Dựng ma trận bám sát độ dốc mặt đất quanh trục Y bất kỳ (tránh bay/lún ở một đầu bụi cây hoặc tảng đá).
 #[allow(clippy::too_many_arguments)]
 fn compose_slope_aligned_mat4(
     tx: f32,
@@ -941,7 +1090,7 @@ fn compose_mat4(
 }
 ```
 
-### File: `wasm-core\src\lib.rs` | Size: 12137 bytes | Ext: `.rs` | Mod: 2026-11-30 00:21:08
+### File: `wasm-core\src\lib.rs` | Size: 14459 bytes | Ext: `.rs` | Mod: 2026-11-30 16:56:08
 ```rust
 mod foliage;
 mod mesh_opt;
@@ -1043,12 +1192,101 @@ impl WorldEngine {
         is_near_water(x, z, &self.cfg)
     }
     pub fn resolve_player_pos(&self, x: f64, z: f64, radius: f64, out_xyz: &mut [f64]) {
-        let (rx, rz) = self.props.resolve_collision(x, z, radius, self.cfg.island_limit);
-        let ry = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        self.resolve_entity_pos_3d(x, z, radius, 0.0, out_xyz);
+    }
+    pub fn resolve_entity_pos_3d(
+        &self,
+        x: f64,
+        z: f64,
+        radius: f64,
+        step_height: f64,
+        out_xyz: &mut [f64],
+    ) {
+        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+            x,
+            z,
+            radius,
+            step_height,
+            base_ground,
+            self.cfg.island_limit,
+        );
+        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        let ry = final_ground.max(rock_y);
         if out_xyz.len() >= 3 {
             out_xyz[0] = rx;
             out_xyz[1] = ry;
             out_xyz[2] = rz;
+        }
+    }
+    /// Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+    /// `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+    #[allow(clippy::too_many_arguments)]
+    pub fn resolve_entity_pose_3d(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        radius: f64,
+        step_height: f64,
+        half_len: f64,
+        half_width: f64,
+        out_pose: &mut [f64],
+    ) {
+        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+            x,
+            z,
+            radius,
+            step_height,
+            base_ground,
+            self.cfg.island_limit,
+        );
+        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+        let ry = final_ground.max(rock_y);
+        let (pitch, roll) = self.props.compute_surface_tilt(
+            rx,
+            rz,
+            rot,
+            half_len,
+            half_width,
+            step_height,
+            &self.heightfield,
+            &self.cfg,
+        );
+        if out_pose.len() >= 5 {
+            out_pose[0] = rx;
+            out_pose[1] = ry;
+            out_pose[2] = rz;
+            out_pose[3] = pitch as f64;
+            out_pose[4] = roll as f64;
+        }
+    }
+    /// Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+    #[allow(clippy::too_many_arguments)]
+    pub fn sample_surface_tilt(
+        &self,
+        x: f64,
+        z: f64,
+        rot: f64,
+        half_len: f64,
+        half_width: f64,
+        step_height: f64,
+        out_tilt: &mut [f32],
+    ) {
+        let (pitch, roll) = self.props.compute_surface_tilt(
+            x,
+            z,
+            rot,
+            half_len,
+            half_width,
+            step_height,
+            &self.heightfield,
+            &self.cfg,
+        );
+        if out_tilt.len() >= 2 {
+            out_tilt[0] = pitch;
+            out_tilt[1] = roll;
         }
     }
     pub fn calc_growth_visual_scale(&self, growth: f32) -> f32 {
@@ -1082,7 +1320,6 @@ impl WorldEngine {
             density_limit,
         );
     }
-    /// Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
     #[allow(clippy::too_many_arguments)]
     pub fn cull_props_frustum(
         &mut self,
@@ -1127,7 +1364,6 @@ impl WorldEngine {
                 if dist_sq > limit * limit {
                     continue;
                 }
-                // Kiểm tra cắt 6 mặt phẳng hình chóp tầm nhìn Camera
                 if has_frustum {
                     let neg_r = -item.cull_radius;
                     let mut inside = true;
@@ -1146,7 +1382,6 @@ impl WorldEngine {
                         continue;
                     }
                 }
-                // Tách LOD Gần (model .glb thật) vs LOD Xa (model đa giác thấp siêu nhẹ)
                 match item.tier {
                     CullTier::Tree => {
                         if dist_sq <= tree_near_sq {
@@ -2128,7 +2363,7 @@ pub fn build_minimap_rgba(wcfg: &WorldConfig, px_size: usize) -> Vec<u8> {
 </html>
 ```
 
-### File: `web\package.json` | Size: 599 bytes | Ext: `.json` | Mod: 2026-11-29 20:54:52
+### File: `web\package.json` | Size: 601 bytes | Ext: `.json` | Mod: 2026-11-30 18:44:36
 ```json
 {
   "name": "dino-isle-web",
@@ -2143,19 +2378,92 @@ pub fn build_minimap_rgba(wcfg: &WorldConfig, px_size: usize) -> Vec<u8> {
   "dependencies": {
     "react": "^18.3.1",
     "react-dom": "^18.3.1",
-    "three": "^0.170.0",
+    "three": "^0.187.0",
     "zustand": "^5.0.1"
   },
   "devDependencies": {
     "@types/node": "^22.10.0",
     "@types/react": "^18.3.12",
     "@types/react-dom": "^18.3.1",
-    "@types/three": "^0.170.0",
+    "@types/three": "^0.187.0",
     "@vitejs/plugin-react": "^4.3.4",
     "typescript": "~5.6.2",
     "vite": "^6.0.1"
   }
 }
+```
+
+### File: `web\scripts\optimize-assets.mjs` | Size: 2712 bytes | Ext: `.mjs` | Mod: 2026-11-30 17:10:11
+```mjs
+import fs from "node:fs";
+import path from "node:path";
+import { execFileSync } from "node:child_process";
+const ROOT = path.resolve(import.meta.dirname, "../../..");
+const PUBLIC_DIR = fs.existsSync(path.join(ROOT, "public"))
+  ? path.join(ROOT, "public")
+  : path.join(ROOT, "client", "public");
+const MODELS_DIR = path.join(PUBLIC_DIR, "models");
+const BACKUP_DIR = path.join(PUBLIC_DIR, "models_backup");
+const USE_KTX2 = process.argv.includes("--ktx2");
+const NPX_BIN = process.platform === "win32" ? "npx.cmd" : "npx";
+function collectGlbFiles(dir, out = []) {
+  if (!fs.existsSync(dir)) return out;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const full = path.join(dir, entry.name);
+    if (entry.isDirectory()) collectGlbFiles(full, out);
+    else if (entry.name.toLowerCase().endsWith(".glb")) out.push(full);
+  }
+  return out;
+}
+function runTransform(args) {
+  execFileSync(NPX_BIN, ["-y", "@gltf-transform/cli", ...args], {
+    stdio: "inherit",
+  });
+}
+function optimizeFile(filePath) {
+  const rel = path.relative(MODELS_DIR, filePath);
+  const backupPath = path.join(BACKUP_DIR, rel);
+  if (!fs.existsSync(backupPath)) {
+    fs.mkdirSync(path.dirname(backupPath), { recursive: true });
+    fs.copyFileSync(filePath, backupPath);
+  }
+  const tmpPath = `${filePath}.opt.glb`;
+  const origKb = (fs.statSync(backupPath).size / 1024).toFixed(0);
+  console.log(`\n[Optimize] ${rel} (gốc: ${origKb} KB)`);
+  // Bước 1: Gộp dữ liệu trùng, giới hạn texture 1024px và nén hình học bằng Meshopt
+  runTransform([
+    "optimize",
+    backupPath,
+    tmpPath,
+    "--compress",
+    "meshopt",
+    "--texture-size",
+    "1024",
+    "--simplify",
+    "false",
+  ]);
+  // Bước 2 (tùy chọn --ktx2 nếu máy đã cài KTX-Software `toktx`): nén texture sang KTX2 ETC1S
+  if (USE_KTX2) {
+    const ktxPath = `${filePath}.ktx2.glb`;
+    runTransform(["etc1s", tmpPath, ktxPath, "--quality", "180"]);
+    fs.rmSync(tmpPath, { force: true });
+    fs.renameSync(ktxPath, filePath);
+  } else {
+    fs.renameSync(tmpPath, filePath);
+  }
+  const nextKb = (fs.statSync(filePath).size / 1024).toFixed(0);
+  console.log(`[Done] ${rel}: ${origKb} KB -> ${nextKb} KB`);
+}
+const files = collectGlbFiles(MODELS_DIR);
+if (files.length === 0) {
+  console.log("Không tìm thấy file .glb nào trong:", MODELS_DIR);
+  process.exit(0);
+}
+console.log(`Tìm thấy ${files.length} file .glb. Chế độ KTX2: ${USE_KTX2 ? "BẬT" : "TẮT (Meshopt)"}`);
+for (const f of files) {
+  optimizeFile(f);
+}
+console.log("\nHoàn tất! Bản gốc được giữ nguyên tại:", BACKUP_DIR);
 ```
 
 ### File: `web\src\App.tsx` | Size: 3774 bytes | Ext: `.tsx` | Mod: 2026-11-29 21:20:29
@@ -2358,6 +2666,78 @@ export function isInsideLake(x: number, z: number): boolean {
     Math.hypot(x - cfg.highlandLakeX, z - cfg.highlandLakeZ) <=
       cfg.highlandLakeRadius + 5
   );
+}
+```
+
+### File: `web\src\engine\assetLoader.ts` | Size: 1192 bytes | Ext: `.ts` | Mod: 2026-11-30 18:44:56
+```typescript
+import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import type { GameRenderer } from "./rendererFactory";
+export interface AssetLoaderBundle {
+  readonly gltfLoader: GLTFLoader;
+  readonly ktx2Loader: KTX2Loader;
+  dispose(): void;
+}
+/**
+ * Bộ nạp tài nguyên 3D tương thích WebGPURenderer (cả backend WebGPU lẫn WebGL2 fallback):
+ * - Giải nén hình học Meshopt (EXT_meshopt_compression).
+ * - Giải nén texture KTX2 (Basis Universal) thẳng vào VRAM phần cứng.
+ */
+export function createAssetLoaders(renderer: GameRenderer): AssetLoaderBundle {
+  const ktx2Loader = new KTX2Loader();
+  ktx2Loader.setTranscoderPath("/basis/");
+  ktx2Loader.detectSupport(renderer as unknown as Parameters<KTX2Loader["detectSupport"]>[0]);
+  const gltfLoader = new GLTFLoader();
+  gltfLoader.setKTX2Loader(ktx2Loader);
+  gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+  return {
+    gltfLoader,
+    ktx2Loader,
+    dispose: () => {
+      ktx2Loader.dispose();
+    },
+  };
+}
+```
+
+### File: `web\src\engine\controller\interactionHints.ts` | Size: 1160 bytes | Ext: `.ts` | Mod: 2026-11-30 17:51:04
+```typescript
+import { foodsMutable } from "../../store/mutableCache";
+import type { DietType } from "../../types";
+export function computeActionHint(
+  rx: number,
+  rz: number,
+  diet: DietType,
+  nearWater: boolean,
+  thirst: number,
+  isResting: boolean,
+  restUnlockLeft: number,
+): string | null {
+  if (isResting) {
+    return restUnlockLeft > 0
+      ? `💤 Đang nghỉ ngơi (+20 HP/s) — Mở khóa đứng dậy sau ${restUnlockLeft.toFixed(1)}s`
+      : "💤 Đang nghỉ ngơi (+20 HP/s) — Bấm [H] để đứng dậy";
+  }
+  if (nearWater && thirst < 99) {
+    return "💧 Bấm [G] để Uống nước (+Khát & Cầm máu)";
+  }
+  const desiredFood = diet === "carnivore" ? "meat" : "plant";
+  for (const id in foodsMutable) {
+    const f = foodsMutable[id];
+    if (
+      f &&
+      f.type === desiredFood &&
+      f.amount > 0 &&
+      (f.x - rx) ** 2 + (f.z - rz) ** 2 < 64
+    ) {
+      return desiredFood === "meat"
+        ? "🥩 Bấm [G] để Ăn thịt (+Máu & +11% Trưởng thành)"
+        : "🌿 Bấm [G] để Ăn bụi quả (+Máu & +11% Trưởng thành)";
+    }
+  }
+  return null;
 }
 ```
 
@@ -2720,21 +3100,22 @@ export class PlayerInputController {
 }
 ```
 
-### File: `web\src\engine\controller\playerMovement.ts` | Size: 12088 bytes | Ext: `.ts` | Mod: 2026-11-29 23:42:12
+### File: `web\src\engine\controller\playerMovement.ts` | Size: 11623 bytes | Ext: `.ts` | Mod: 2026-11-30 17:51:16
 ```typescript
 import * as THREE from "three";
 import { getDinoSpec } from "../../config/species";
 import { ipcSocket } from "../../services/ipcSocket";
 import {
-  foodsMutable,
   localEngineMutable,
   localTransformMutable,
   playersMutable,
 } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
+import { calcDinoBodyMetrics } from "../entities/dinoMaterials";
 import type { DinoRig } from "../entities/dinoRig";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { computeActionHint } from "./interactionHints";
 import type { PlayerInputController } from "./playerInput";
 function parseAnim(name: string): AnimState {
   switch (name.toLowerCase()) {
@@ -2756,7 +3137,7 @@ function parseAnim(name: string): AnimState {
 }
 export class PlayerMovementController {
   private readonly math: IWorldMathEngine;
-  private readonly posBuffer = new Float64Array(3);
+  private readonly poseBuffer = new Float64Array(5); // [rx, ry, rz, pitch, roll]
   public readonly pos = new THREE.Vector3();
   public rot = 0;
   public stamina = 100;
@@ -2809,10 +3190,7 @@ export class PlayerMovementController {
         localEngineMutable.scentRemaining - dt,
       );
       this.scentUiAccum += dt;
-      if (
-        this.scentUiAccum >= 0.1 ||
-        localEngineMutable.scentRemaining === 0
-      ) {
+      if (this.scentUiAccum >= 0.1 || localEngineMutable.scentRemaining === 0) {
         this.scentUiAccum = 0;
         const rounded = Math.round(localEngineMutable.scentRemaining * 10) / 10;
         if (st.scentRemaining !== rounded) {
@@ -2822,8 +3200,7 @@ export class PlayerMovementController {
     }
     const spec = getDinoSpec(st.selectedModel);
     const me = st.myId ? playersMutable[st.myId] : undefined;
-    const isDead = Boolean(me?.isDead);
-    if (isDead) {
+    if (me?.isDead) {
       input.clearMovement();
       rig.root.visible = false;
       return;
@@ -2834,7 +3211,10 @@ export class PlayerMovementController {
     const isCrouching = Boolean(me?.isCrouching);
     const hasBoneBreak = (me?.boneBreak ?? 0) > 0;
     const specialCd = me?.specialCd ?? 0;
-    // 2. Xử lý kỹ năng đặc trưng [V] (từ bàn phím hoặc nút ActionBar HUD)
+    this.growth = Math.max(0.3, me?.growth ?? 0.45);
+    const body = calcDinoBodyMetrics(spec.client.targetSize, this.growth);
+    const totalMult = body.visualScale * st.dinoScaleMultiplier;
+    // 2. Xử lý kỹ năng đặc trưng [V]
     if (localEngineMutable.pendingSpecialFromHud) {
       localEngineMutable.pendingSpecialFromHud = false;
       if (!isResting && specialCd <= 0) {
@@ -2846,19 +3226,28 @@ export class PlayerMovementController {
         if (spec.special.dashDist > 0) {
           const nx = this.pos.x + Math.sin(this.rot) * spec.special.dashDist;
           const nz = this.pos.z + Math.cos(this.rot) * spec.special.dashDist;
-          this.math.resolve_player_pos(nx, nz, 1.4, this.posBuffer);
-          this.pos.set(this.posBuffer[0], this.posBuffer[1], this.posBuffer[2]);
+          this.math.resolve_entity_pos_3d(
+            nx,
+            nz,
+            body.radius,
+            body.stepHeight,
+            this.poseBuffer,
+          );
+          this.pos.set(this.poseBuffer[0], this.poseBuffer[1], this.poseBuffer[2]);
         }
       }
     }
-    // 3. Đồng bộ hồi sinh & hiệu ứng húc văng từ Server Go
+    // 3. Đồng bộ hồi sinh & húc văng từ Server Go
     if (me) {
       const dist = Math.hypot(me.x - this.pos.x, me.z - this.pos.z);
       const recentlyHit = nowMs - localEngineMutable.lastDamagedAtMs < 500;
       const srvRespawn = me.respawnSeq ?? 0;
       if (srvRespawn > this.lastRespawnSeq || dist > 26) {
         this.lastRespawnSeq = srvRespawn;
-        const gy = this.math.get_entity_ground_height(me.x, me.z);
+        const gy =
+          typeof me.y === "number" && Number.isFinite(me.y)
+            ? me.y
+            : this.math.get_entity_ground_height(me.x, me.z);
         this.pos.set(me.x, gy, me.z);
       } else if (recentlyHit && dist > 4.2) {
         const t = Math.min(1, dt * 14);
@@ -2866,10 +3255,7 @@ export class PlayerMovementController {
         this.pos.z += (me.z - this.pos.z) * t;
       }
     }
-    this.growth = Math.max(0.3, me?.growth ?? 0.45);
-    const totalMult =
-      this.math.calc_growth_visual_scale(this.growth) * st.dinoScaleMultiplier;
-    // 4. Stamina & Di chuyển WASD
+    // 4. Stamina & Di chuyển
     const blocked = localEngineMutable.inputBlockedByUi;
     const movingFwd = !blocked && !isResting && input.forward && !input.backward;
     const movingBack = !blocked && !isResting && input.backward && !input.forward;
@@ -2887,11 +3273,9 @@ export class PlayerMovementController {
       this.stamina > 5;
     const nearWater = this.math.is_near_water(this.pos.x, this.pos.z);
     const regenRate = isResting ? 40 : nearWater ? 28 : 16;
-    if (isSprinting) {
-      this.stamina = Math.max(0, this.stamina - dt * 8.0);
-    } else {
-      this.stamina = Math.min(100, this.stamina + dt * regenRate);
-    }
+    this.stamina = isSprinting
+      ? Math.max(0, this.stamina - dt * 8.0)
+      : Math.min(100, this.stamina + dt * regenRate);
     const roundedStamina = Math.round(this.stamina);
     if (st.stamina !== roundedStamina) {
       useGameStore.setState({ stamina: roundedStamina });
@@ -2928,23 +3312,35 @@ export class PlayerMovementController {
         this.pos.z += fz * spd * dt;
       }
     }
-    // 5. Giải va chạm 140 tảng đá + bám sát mặt đất qua Rust WASM
-    const myRadius = 1.45 * totalMult;
-    this.math.resolve_player_pos(this.pos.x, this.pos.z, myRadius, this.posBuffer);
-    const rx = this.posBuffer[0];
-    const ry = this.posBuffer[1];
-    const rz = this.posBuffer[2];
+    // 5. Giải va chạm 3D + lấy góc nghiêng bám dốc 4 điểm chân trong 1 lần gọi Rust WASM
+    this.math.resolve_entity_pose_3d(
+      this.pos.x,
+      this.pos.z,
+      this.rot,
+      body.radius,
+      body.stepHeight,
+      body.halfLen,
+      body.halfWidth,
+      this.poseBuffer,
+    );
+    const rx = this.poseBuffer[0];
+    const targetY = this.poseBuffer[1];
+    const rz = this.poseBuffer[2];
+    const targetPitch = this.poseBuffer[3];
+    const targetRoll = this.poseBuffer[4];
+    const ry =
+      Math.abs(targetY - this.pos.y) > 4.0
+        ? targetY
+        : this.pos.y + (targetY - this.pos.y) * Math.min(1, dt * 16);
     this.pos.set(rx, ry, rz);
     localTransformMutable.x = rx;
     localTransformMutable.y = ry;
     localTransformMutable.z = rz;
     localTransformMutable.rot = this.rot;
     // 6. Tư thế nghỉ/rón rén & Animation
-    this.restBlend +=
-      ((isResting ? 1 : 0) - this.restBlend) * Math.min(1, dt * 7);
+    this.restBlend += ((isResting ? 1 : 0) - this.restBlend) * Math.min(1, dt * 7);
     this.crouchBlend +=
-      ((!isResting && isCrouching ? 1 : 0) - this.crouchBlend) *
-      Math.min(1, dt * 9);
+      ((!isResting && isCrouching ? 1 : 0) - this.crouchBlend) * Math.min(1, dt * 9);
     if (input.pendingOneShot) {
       const shot = input.pendingOneShot;
       input.pendingOneShot = null;
@@ -2963,73 +3359,55 @@ export class PlayerMovementController {
     } else {
       this.desiredAnim =
         isMoving || isTurning ? (isSprinting ? "run" : "walk") : "idle";
-      if (this.desiredAnim === "walk" || this.desiredAnim === "run") {
-        this.animSpeed = hasBoneBreak
-          ? 0.52
-          : isCrouching
-            ? 0.65
-            : movingBack
-              ? 0.8
-              : isSprinting
-                ? 1.25
-                : 1.0;
-      } else {
-        this.animSpeed = 1.0;
-      }
+      this.animSpeed =
+        this.desiredAnim === "walk" || this.desiredAnim === "run"
+          ? hasBoneBreak
+            ? 0.52
+            : isCrouching
+              ? 0.65
+              : movingBack
+                ? 0.8
+                : isSprinting
+                  ? 1.25
+                  : 1.0
+          : 1.0;
     }
     rig.root.position.set(rx, ry, rz);
     rig.root.rotation.y = this.rot;
-    const extraYaw =
-      localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
+    const extraYaw = localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
     rig.setAnimation(this.desiredAnim, this.animSpeed);
-    rig.updateVisual(dt, totalMult, this.restBlend, this.crouchBlend, extraYaw);
-    // 7. Gợi ý hành động (4Hz) đẩy sang HUD
+    rig.updateVisual(
+      dt,
+      totalMult,
+      this.restBlend,
+      this.crouchBlend,
+      extraYaw,
+      targetPitch,
+      targetRoll,
+    );
+    // 7. Gợi ý hành động (4Hz) + tự xóa Waypoint
     this.hintCheckAccum += dt;
     if (this.hintCheckAccum >= 0.25) {
       this.hintCheckAccum = 0;
-      let nextHint: string | null = null;
-      if (isResting) {
-        nextHint =
-          restUnlockLeft > 0
-            ? `💤 Đang nghỉ ngơi (+20 HP/s) — Mở khóa đứng dậy sau ${restUnlockLeft.toFixed(1)}s`
-            : "💤 Đang nghỉ ngơi (+20 HP/s) — Bấm [H] để đứng dậy";
-      } else if (nearWater && (me?.thirst ?? 90) < 99) {
-        nextHint = "💧 Bấm [G] để Uống nước (+Khát & Cầm máu)";
-      } else {
-        const desiredFood = spec.diet === "carnivore" ? "meat" : "plant";
-        let nearFood = false;
-        for (const id in foodsMutable) {
-          const f = foodsMutable[id];
-          if (
-            f &&
-            f.type === desiredFood &&
-            f.amount > 0 &&
-            Math.hypot(f.x - rx, f.z - rz) < 8
-          ) {
-            nearFood = true;
-            break;
-          }
-        }
-        if (nearFood) {
-          nextHint =
-            desiredFood === "meat"
-              ? "🥩 Bấm [G] để Ăn thịt (+Máu & +11% Trưởng thành)"
-              : "🌿 Bấm [G] để Ăn bụi quả (+Máu & +11% Trưởng thành)";
-        }
-      }
+      const nextHint = computeActionHint(
+        rx,
+        rz,
+        spec.diet,
+        nearWater,
+        me?.thirst ?? 90,
+        isResting,
+        restUnlockLeft,
+      );
       if (st.actionHint !== nextHint) {
         useGameStore.setState({ actionHint: nextHint });
       }
     }
-    // 8. Tự xóa Waypoint khi đã tới gần (< 6m)
     if (st.mapWaypoint) {
       const dx = rx - st.mapWaypoint.x;
       const dz = rz - st.mapWaypoint.z;
-      if (dx * dx + dz * dz < 36) {
-        st.setMapWaypoint(null);
-      }
+      if (dx * dx + dz * dz < 36) st.setMapWaypoint(null);
     }
-    // 9. Đồng bộ vị trí lên Go Server (:8080) ở 20Hz hoặc heartbeat 4Hz
+    // 8. Đồng bộ Go Server ở 20Hz / heartbeat 4Hz
     this.moveSyncAccum += dt;
     this.idleHeartbeatAccum += dt;
     if (!isResting && this.moveSyncAccum >= 0.05) {
@@ -3052,19 +3430,152 @@ export class PlayerMovementController {
 }
 ```
 
-### File: `web\src\engine\entities\dinoEntities.ts` | Size: 8119 bytes | Ext: `.ts` | Mod: 2026-11-30 00:35:11
+### File: `web\src\engine\entities\dinoAnimMatcher.ts` | Size: 3933 bytes | Ext: `.ts` | Mod: 2026-11-30 17:50:29
+```typescript
+import * as THREE from "three";
+import type { AnimState } from "../../types";
+export interface MatchedClip {
+  clip: THREE.AnimationClip;
+  speedMult: number;
+}
+export const ALL_DINO_STATES: AnimState[] = [
+  "idle",
+  "walk",
+  "run",
+  "bite",
+  "roar",
+  "tail",
+  "rest",
+];
+const EXCLUDED_ANIM_KEYWORDS = [
+  "human",
+  "death",
+  "die",
+  "dead",
+  "fall",
+  "wounded",
+  "hit",
+  "stun",
+  "shake",
+  "sneeze",
+  "climb",
+];
+const COMBAT_OR_ROAR_KEYWORDS = [
+  "bite",
+  "chomp",
+  "attack",
+  "roar",
+  "bellow",
+  "scream",
+  "screech",
+  "alert",
+  "tail",
+  "whip",
+  "swipe",
+  "horn",
+  "headbutt",
+  "butt",
+  "strike",
+  "stomp",
+  "ultimatum",
+];
+const EXACT_CLIPS: Record<AnimState, string[]> = {
+  idle: ["idle", "idle investigate", "idle2", "look forward"],
+  walk: ["walk", "walk loop", "slowwalk", "walk slow loop"],
+  run: ["run", "sprint loop", "run head loop"],
+  bite: ["bite", "attack", "chase bite", "sideswipe"],
+  roar: ["roar", "bellow", "alert_start", "attack2"],
+  tail: ["attack_tail", "tailwhip", "bite 90 left", "sideswipe", "attack2"],
+  rest: ["sleep", "rest", "idle", "idle investigate", "idle2"],
+};
+const KEYWORD_CLIPS: Record<AnimState, string[]> = {
+  idle: ["idle", "stand", "wait", "breathe", "look forward", "rest"],
+  walk: ["walk", "trot", "step", "move", "locomotion", "run", "sprint"],
+  run: ["sprint", "run", "gallop", "chase", "walk"],
+  bite: ["bite", "chomp", "horn", "headbutt", "strike", "attack", "eat"],
+  roar: ["roar", "bellow", "screech", "call", "scream", "alert", "nosedirt"],
+  tail: ["tail", "whip", "swipe", "stomp", "attack2", "attack"],
+  rest: ["sleep", "rest", "sit", "lie", "crouch", "idle", "stand"],
+};
+export function isOneShotAnim(state: AnimState): boolean {
+  return state === "bite" || state === "roar" || state === "tail";
+}
+function isExcludedName(name: string): boolean {
+  return EXCLUDED_ANIM_KEYWORDS.some((bad) => name.includes(bad));
+}
+function isTailClip(name: string): boolean {
+  return name.includes("tail") || name.includes("whip");
+}
+function isCombatOrRoarClip(name: string): boolean {
+  return COMBAT_OR_ROAR_KEYWORDS.some((kw) => name.includes(kw));
+}
+function isTransitionClip(name: string): boolean {
+  return (
+    name.includes("stop") ||
+    name.includes("start") ||
+    name.includes(" out") ||
+    name.includes("to ") ||
+    name.includes("back")
+  );
+}
+export function matchDinoClip(
+  state: AnimState,
+  clips: THREE.AnimationClip[],
+): MatchedClip | null {
+  if (clips.length === 0) return null;
+  const named = clips
+    .map((clip) => ({ name: clip.name.toLowerCase(), clip }))
+    .sort((a, b) => a.name.localeCompare(b.name));
+  for (const exact of EXACT_CLIPS[state]) {
+    const found = named.find((c) => c.name === exact);
+    if (found) return { clip: found.clip, speedMult: 1.0 };
+  }
+  for (const kw of KEYWORD_CLIPS[state]) {
+    const found = named.find((c) => {
+      if (!c.name.includes(kw) || isExcludedName(c.name)) return false;
+      if (state !== "tail" && isTailClip(c.name)) return false;
+      if (
+        (state === "walk" || state === "run" || state === "idle" || state === "rest") &&
+        (isCombatOrRoarClip(c.name) || isTransitionClip(c.name))
+      ) {
+        return false;
+      }
+      return true;
+    });
+    if (found) {
+      const speedMult =
+        state === "walk" && (found.name.includes("run") || found.name.includes("sprint"))
+          ? 0.62
+          : 1.0;
+      return { clip: found.clip, speedMult };
+    }
+  }
+  const safe = named.find((c) => {
+    if (isExcludedName(c.name)) return false;
+    if (state !== "tail" && isTailClip(c.name)) return false;
+    if (!isOneShotAnim(state) && isCombatOrRoarClip(c.name)) return false;
+    return true;
+  });
+  return { clip: safe ? safe.clip : clips[0], speedMult: 1.0 };
+}
+```
+
+### File: `web\src\engine\entities\dinoEntities.ts` | Size: 9320 bytes | Ext: `.ts` | Mod: 2026-11-30 17:51:31
 ```typescript
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { getDinoSpec } from "../../config/species";
 import { localEngineMutable, playersMutable } from "../../store/mutableCache";
 import type { AnimState, GraphicsQuality } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
-import { DinoAssetCache, DinoRig } from "./dinoRig";
+import { calcDinoBodyMetrics, DinoAssetCache } from "./dinoMaterials";
+import { DinoRig } from "./dinoRig";
 interface RemoteEntry {
   rig: DinoRig;
   speciesId: string;
   wasCulled: boolean;
   x: number;
+  y: number;
   z: number;
   rot: number;
   restBlend: number;
@@ -3107,6 +3618,7 @@ export class DinoEntityManager {
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMat = new THREE.Matrix4();
   private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
+  private readonly tiltBuffer = new Float32Array(2);
   constructor(
     scene: THREE.Scene,
     math: IWorldMathEngine,
@@ -3171,8 +3683,12 @@ export class DinoEntityManager {
       if (!isPackmate && dx * dx + dz * dz > spawnDistSq) continue;
       const speciesId = (p.model || "trex").toLowerCase();
       const rig = new DinoRig(speciesId, this.cache, quality);
-      const y = this.math.get_entity_ground_height(p.x, p.z);
-      rig.root.position.set(p.x, y, p.z);
+      const groundY = this.math.get_entity_ground_height(p.x, p.z);
+      const startY =
+        typeof p.y === "number" && Number.isFinite(p.y)
+          ? Math.max(groundY, p.y)
+          : groundY;
+      rig.root.position.set(p.x, startY, p.z);
       rig.root.rotation.y = p.rot;
       this.scene.add(rig.root);
       this.remotes.set(id, {
@@ -3180,6 +3696,7 @@ export class DinoEntityManager {
         speciesId,
         wasCulled: false,
         x: p.x,
+        y: startY,
         z: p.z,
         rot: p.rot,
         restBlend: 0,
@@ -3196,21 +3713,16 @@ export class DinoEntityManager {
     );
     this.frustum.setFromProjectionMatrix(this.projScreenMat);
     const posLerp = Math.min(1, dt * 12);
+    const yLerp = Math.min(1, dt * 14);
     const rotLerp = Math.min(1, dt * 10);
     for (const [id, entry] of this.remotes) {
       const p = playersMutable[id];
       if (!p) continue;
       const curHp = p.hp ?? entry.lastHp;
       const maxHp = Math.max(1, p.maxHp ?? 100);
-      if (curHp < entry.lastHp) {
-        entry.combatShowUntil = now + 6000;
-      }
+      if (curHp < entry.lastHp) entry.combatShowUntil = now + 6000;
       entry.lastHp = curHp;
-      if (
-        p.aiState === "ATTACK" ||
-        p.anim === "bite" ||
-        p.anim === "tail"
-      ) {
+      if (p.aiState === "ATTACK" || p.anim === "bite" || p.anim === "tail") {
         entry.combatShowUntil = Math.max(entry.combatShowUntil, now + 6000);
       }
       const dx = p.x - playerPos.x;
@@ -3228,15 +3740,28 @@ export class DinoEntityManager {
         entry.x = p.x;
         entry.z = p.z;
         entry.rot = p.rot;
+        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
+        entry.y =
+          typeof p.y === "number" && Number.isFinite(p.y)
+            ? Math.max(gy, p.y)
+            : gy;
       } else {
         entry.x += (p.x - entry.x) * posLerp;
         entry.z += (p.z - entry.z) * posLerp;
         entry.rot = lerpAngle(entry.rot, p.rot, rotLerp);
+        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
+        const targetY =
+          typeof p.y === "number" && Number.isFinite(p.y)
+            ? Math.max(gy, p.y)
+            : gy;
+        entry.y =
+          Math.abs(targetY - entry.y) > 5.0
+            ? targetY
+            : entry.y + (targetY - entry.y) * yLerp;
       }
-      const ny = this.math.get_entity_ground_height(entry.x, entry.z);
-      entry.rig.root.position.set(entry.x, ny, entry.z);
+      entry.rig.root.position.set(entry.x, entry.y, entry.z);
       entry.rig.root.rotation.y = entry.rot;
-      this.testSphere.center.set(entry.x, ny + 2.5, entry.z);
+      this.testSphere.center.set(entry.x, entry.y + 2.5, entry.z);
       this.testSphere.radius = 7.5;
       if (!this.frustum.intersectsSphere(this.testSphere)) {
         entry.rig.root.visible = false;
@@ -3246,15 +3771,28 @@ export class DinoEntityManager {
       entry.rig.setQuality(quality);
       entry.rig.setDistanceLod(distSq > 45 * 45);
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
-      const visualMult =
-        this.math.calc_growth_visual_scale(growth) * dinoScaleMultiplier;
-      entry.restBlend +=
-        ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
+      const spec = getDinoSpec(entry.speciesId);
+      const body = calcDinoBodyMetrics(spec.client.targetSize, growth);
+      const visualMult = body.visualScale * dinoScaleMultiplier;
+      entry.restBlend += ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
       entry.crouchBlend +=
-        ((!p.isResting && p.isCrouching ? 1 : 0) - entry.crouchBlend) *
-        Math.min(1, dt * 9);
-      const extraYaw =
-        localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
+        ((!p.isResting && p.isCrouching ? 1 : 0) - entry.crouchBlend) * Math.min(1, dt * 9);
+      let pitch = 0;
+      let roll = 0;
+      if (distSq <= 55 * 55) {
+        this.math.sample_surface_tilt(
+          entry.x,
+          entry.z,
+          entry.rot,
+          body.halfLen,
+          body.halfWidth,
+          body.stepHeight,
+          this.tiltBuffer,
+        );
+        pitch = this.tiltBuffer[0];
+        roll = this.tiltBuffer[1];
+      }
+      const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
       const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
       entry.rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
       let animDt = dt;
@@ -3276,8 +3814,9 @@ export class DinoEntityManager {
         entry.restBlend,
         entry.crouchBlend,
         extraYaw,
+        pitch,
+        roll,
       );
-      // Chỉ hiện thanh máu trên đầu khi đang giao chiến (trong vòng 6s)
       const showHp = now < entry.combatShowUntil && curHp > 0;
       entry.rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
     }
@@ -3294,151 +3833,41 @@ export class DinoEntityManager {
 }
 ```
 
-### File: `web\src\engine\entities\dinoRig.ts` | Size: 15252 bytes | Ext: `.ts` | Mod: 2026-11-30 00:39:08
+### File: `web\src\engine\entities\dinoMaterials.ts` | Size: 3664 bytes | Ext: `.ts` | Mod: 2026-11-30 18:38:46
 ```typescript
 import * as THREE from "three";
-import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
-import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { getDinoSpec } from "../../config/species";
-import type { AnimState, GraphicsQuality } from "../../types";
-const EXCLUDED_ANIM_KEYWORDS = [
-  "human",
-  "death",
-  "die",
-  "dead",
-  "fall",
-  "wounded",
-  "hit",
-  "stun",
-  "shake",
-  "sneeze",
-  "climb",
-];
-const COMBAT_OR_ROAR_KEYWORDS = [
-  "bite",
-  "chomp",
-  "attack",
-  "roar",
-  "bellow",
-  "scream",
-  "screech",
-  "alert",
-  "tail",
-  "whip",
-  "swipe",
-  "horn",
-  "headbutt",
-  "butt",
-  "strike",
-  "stomp",
-  "ultimatum",
-];
-const EXACT_CLIPS: Record<AnimState, string[]> = {
-  idle: ["idle", "idle investigate", "idle2", "look forward"],
-  walk: ["walk", "walk loop", "slowwalk", "walk slow loop"],
-  run: ["run", "sprint loop", "run head loop"],
-  bite: ["bite", "attack", "chase bite", "sideswipe"],
-  roar: ["roar", "bellow", "alert_start", "attack2"],
-  tail: ["attack_tail", "tailwhip", "bite 90 left", "sideswipe", "attack2"],
-  rest: ["sleep", "rest", "idle", "idle investigate", "idle2"],
-};
-const KEYWORD_CLIPS: Record<AnimState, string[]> = {
-  idle: ["idle", "stand", "wait", "breathe", "look forward", "rest"],
-  walk: ["walk", "trot", "step", "move", "locomotion", "run", "sprint"],
-  run: ["sprint", "run", "gallop", "chase", "walk"],
-  bite: ["bite", "chomp", "horn", "headbutt", "strike", "attack", "eat"],
-  roar: ["roar", "bellow", "screech", "call", "scream", "alert", "nosedirt"],
-  tail: ["tail", "whip", "swipe", "stomp", "attack2", "attack"],
-  rest: ["sleep", "rest", "sit", "lie", "crouch", "idle", "stand"],
-};
-const ALL_STATES: AnimState[] = [
-  "idle",
-  "walk",
-  "run",
-  "bite",
-  "roar",
-  "tail",
-  "rest",
-];
-function isOneShot(state: AnimState): boolean {
-  return state === "bite" || state === "roar" || state === "tail";
+import { bindShadowMaterial } from "../world/shadowCascades";
+export interface DinoBodyMetrics {
+  visualScale: number;
+  radius: number;
+  stepHeight: number;
+  halfLen: number;
+  halfWidth: number;
 }
-function isExcludedName(name: string): boolean {
-  return EXCLUDED_ANIM_KEYWORDS.some((bad) => name.includes(bad));
-}
-function isTailClip(name: string): boolean {
-  return name.includes("tail") || name.includes("whip");
-}
-function isCombatOrRoarClip(name: string): boolean {
-  return COMBAT_OR_ROAR_KEYWORDS.some((kw) => name.includes(kw));
-}
-function isTransitionClip(name: string): boolean {
-  return (
-    name.includes("stop") ||
-    name.includes("start") ||
-    name.includes(" out") ||
-    name.includes("to ") ||
-    name.includes("back")
+/** Tính kích thước cơ thể & độ cao bước lên đá khớp 100% với Go Server (domain.CalcEntityBody). */
+export function calcDinoBodyMetrics(
+  targetSize: number,
+  growth: number,
+): DinoBodyMetrics {
+  const g = Math.max(0.3, Math.min(1.35, growth));
+  const visualScale = 0.17 + 1.15 * g;
+  const sizeFactor = Math.max(
+    0.72,
+    Math.min(1.25, (targetSize > 0 ? targetSize : 4.2) / 4.2),
   );
-}
-interface MatchedClip {
-  clip: THREE.AnimationClip;
-  speedMult: number;
-}
-function matchClip(
-  state: AnimState,
-  clips: THREE.AnimationClip[],
-): MatchedClip | null {
-  if (clips.length === 0) return null;
-  const named = clips
-    .map((clip) => ({ name: clip.name.toLowerCase(), clip }))
-    .sort((a, b) => a.name.localeCompare(b.name));
-  for (const exact of EXACT_CLIPS[state]) {
-    const found = named.find((c) => c.name === exact);
-    if (found) return { clip: found.clip, speedMult: 1.0 };
-  }
-  for (const kw of KEYWORD_CLIPS[state]) {
-    const found = named.find((c) => {
-      if (!c.name.includes(kw) || isExcludedName(c.name)) return false;
-      // Không bao giờ chọn nhầm clip quật đuôi hoặc đòn cắn/gầm cho di chuyển/đứng yên
-      if (state !== "tail" && isTailClip(c.name)) return false;
-      if (
-        (state === "walk" || state === "run") &&
-        (isCombatOrRoarClip(c.name) || isTransitionClip(c.name))
-      ) {
-        return false;
-      }
-      if (
-        (state === "idle" || state === "rest") &&
-        (isCombatOrRoarClip(c.name) || isTransitionClip(c.name))
-      ) {
-        return false;
-      }
-      return true;
-    });
-    if (found) {
-      // Nếu loài (như T-Rex Apex) thiếu clip 'walk' và phải mượn clip 'run'/'sprint', giảm tốc nhịp chân xuống 0.62x
-      const speedMult =
-        state === "walk" &&
-        (found.name.includes("run") || found.name.includes("sprint"))
-          ? 0.62
-          : 1.0;
-      return { clip: found.clip, speedMult };
-    }
-  }
-  // Fallback an toàn cuối cùng: tuyệt đối không rơi nhầm về 'bite'/'attack' khi đang 'walk'/'idle'/'rest'
-  const safe = named.find((c) => {
-    if (isExcludedName(c.name)) return false;
-    if (state !== "tail" && isTailClip(c.name)) return false;
-    if (!isOneShot(state) && isCombatOrRoarClip(c.name)) return false;
-    return true;
-  });
-  return { clip: safe ? safe.clip : clips[0], speedMult: 1.0 };
+  return {
+    visualScale,
+    radius: 0.85 * visualScale * sizeFactor,
+    stepHeight: 1.15 * visualScale * sizeFactor,
+    halfLen: 1.35 * visualScale * sizeFactor,
+    halfWidth: 0.65 * visualScale * sizeFactor,
+  };
 }
 function toFarLambert(mat: THREE.Material): THREE.Material {
   if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
-  return new THREE.MeshLambertMaterial({
+  const lambert = new THREE.MeshLambertMaterial({
     color: mat.color.clone(),
     map: mat.map,
     alphaTest: mat.alphaTest,
@@ -3447,15 +3876,17 @@ function toFarLambert(mat: THREE.Material): THREE.Material {
     side: mat.side,
     vertexColors: mat.vertexColors,
   });
+  bindShadowMaterial(lambert);
+  return lambert;
 }
-function buildFarMaterial(
+export function buildFarMaterial(
   origMat: THREE.Material | THREE.Material[],
 ): THREE.Material | THREE.Material[] {
   return Array.isArray(origMat)
     ? origMat.map(toFarLambert)
     : toFarLambert(origMat);
 }
-function disposeFarMaterial(
+export function disposeFarMaterial(
   farMat: THREE.Material | THREE.Material[] | null,
   origMat: THREE.Material | THREE.Material[],
 ): void {
@@ -3513,13 +3944,33 @@ export class DinoAssetCache {
     this.hpFillGeom.dispose();
   }
 }
+```
+
+### File: `web\src\engine\entities\dinoRig.ts` | Size: 8777 bytes | Ext: `.ts` | Mod: 2026-11-30 18:38:56
+```typescript
+import * as THREE from "three";
+import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
+import { getDinoSpec } from "../../config/species";
+import type { AnimState, GraphicsQuality } from "../../types";
+import { bindShadowMaterial } from "../world/shadowCascades";
+import {
+  ALL_DINO_STATES,
+  isOneShotAnim,
+  matchDinoClip,
+} from "./dinoAnimMatcher";
+import {
+  buildFarMaterial,
+  DinoAssetCache,
+  disposeFarMaterial,
+} from "./dinoMaterials";
+export { DinoAssetCache } from "./dinoMaterials";
 export class DinoRig {
   public readonly speciesId: string;
   public readonly root = new THREE.Group();
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
   private readonly shadow: THREE.Mesh;
-  // Thanh máu 3D trên đầu (ẩn mặc định, chỉ hiện khi đang đánh nhau)
   private readonly hpGroup = new THREE.Group();
   private readonly hpFillMesh: THREE.Mesh;
   private readonly hpFillMat: THREE.MeshBasicMaterial;
@@ -3528,6 +3979,8 @@ export class DinoRig {
   private readonly explicitYaw: number;
   private baseScale = 1;
   private baseOffsetY = 0;
+  private smoothPitch = 0;
+  private smoothRoll = 0;
   private disposed = false;
   private quality: GraphicsQuality;
   private isFarLod = false;
@@ -3587,6 +4040,7 @@ export class DinoRig {
     this.boundMeshes.length = 0;
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
+        bindShadowMaterial(obj.material);
         obj.frustumCulled = false;
         this.boundMeshes.push({ mesh: obj, origMat: obj.material, farMat: null });
       }
@@ -3607,8 +4061,8 @@ export class DinoRig {
     this.holder.visible = true;
     if (gltf.animations.length > 0) {
       this.mixer = new THREE.AnimationMixer(cloned);
-      for (const st of ALL_STATES) {
-        const matched = matchClip(st, gltf.animations);
+      for (const st of ALL_DINO_STATES) {
+        const matched = matchDinoClip(st, gltf.animations);
         if (!matched) continue;
         const action = this.mixer.clipAction(matched.clip);
         this.actions.set(st, { action, speedMult: matched.speedMult });
@@ -3633,9 +4087,7 @@ export class DinoRig {
       entry.mesh.castShadow = castShadows;
       entry.mesh.receiveShadow = receiveShadows;
       if (this.isFarLod) {
-        if (!entry.farMat) {
-          entry.farMat = buildFarMaterial(entry.origMat);
-        }
+        if (!entry.farMat) entry.farMat = buildFarMaterial(entry.origMat);
         entry.mesh.material = entry.farMat;
       } else {
         entry.mesh.material = entry.origMat;
@@ -3654,18 +4106,16 @@ export class DinoRig {
     const nextAction = entry.action;
     const finalSpeed = speed * entry.speedMult;
     if (force || this.activeAnim !== state) {
-      const prevEntry = this.activeAnim ? this.actions.get(this.activeAnim) : null;
-      const prev = prevEntry?.action ?? null;
+      const prev = this.activeAnim ? this.actions.get(this.activeAnim)?.action ?? null : null;
       this.activeAnim = state;
-      if (isOneShot(state)) {
+      if (isOneShotAnim(state)) {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
       } else {
         nextAction.setLoop(THREE.LoopRepeat, Infinity);
         nextAction.clampWhenFinished = false;
       }
-      if (prev === nextAction && !isOneShot(state) && !force) {
-        // Dùng chung clip (vd: walk <-> run trên T-Rex Apex): chỉ chỉnh tốc độ, không giật về frame 0
+      if (prev === nextAction && !isOneShotAnim(state) && !force) {
         nextAction.timeScale = finalSpeed;
         if (!nextAction.isRunning()) nextAction.play();
         return;
@@ -3691,17 +4141,10 @@ export class DinoRig {
     const r = Math.max(0, Math.min(1, hpRatio));
     this.hpGroup.position.set(0, this.nametagHeight * visualMult + 0.85, 0);
     this.hpGroup.quaternion.copy(camera.quaternion);
-    // Bù góc xoay Y của root để thanh máu luôn quay thẳng mặt về camera
     this.hpGroup.rotateY(-this.root.rotation.y);
     this.hpFillMesh.scale.x = Math.max(0.001, r);
     this.hpFillMesh.position.x = -(1 - r) * 1.24;
-    if (r > 0.5) {
-      this.hpFillMat.color.setHex(0x22c55e);
-    } else if (r > 0.25) {
-      this.hpFillMat.color.setHex(0xfacc15);
-    } else {
-      this.hpFillMat.color.setHex(0xef4444);
-    }
+    this.hpFillMat.color.setHex(r > 0.5 ? 0x22c55e : r > 0.25 ? 0xfacc15 : 0xef4444);
   }
   public updateVisual(
     dt: number,
@@ -3709,14 +4152,20 @@ export class DinoRig {
     restBlend: number,
     crouchBlend: number,
     userExtraYaw: number,
+    targetPitch = 0,
+    targetRoll = 0,
   ): void {
-    this.slopePivot.rotation.x = crouchBlend * 0.09 + restBlend * 0.05;
+    const tiltLerp = dt > 0 ? Math.min(1, dt * 10) : 0.25;
+    this.smoothPitch += (targetPitch - this.smoothPitch) * tiltLerp;
+    this.smoothRoll += (targetRoll - this.smoothRoll) * tiltLerp;
+    this.slopePivot.rotation.x =
+      this.smoothPitch + crouchBlend * 0.09 + restBlend * 0.05;
+    this.slopePivot.rotation.z = this.smoothRoll;
     const scaleYMult = 1 - restBlend * 0.24 - crouchBlend * 0.12;
     const dropY = (restBlend * 0.36 + crouchBlend * 0.16) * visualMult;
     const s = this.baseScale * visualMult;
     this.holder.scale.set(s, s * scaleYMult, s);
-    this.holder.position.y =
-      this.baseOffsetY * visualMult * scaleYMult - dropY;
+    this.holder.position.y = this.baseOffsetY * visualMult * scaleYMult - dropY;
     this.holder.rotation.y = this.explicitYaw + userExtraYaw;
     const sh = visualMult * (1 + restBlend * 0.18);
     this.shadow.scale.set(sh, sh, 1);
@@ -3740,7 +4189,7 @@ export class DinoRig {
 }
 ```
 
-### File: `web\src\engine\entities\worldItems.ts` | Size: 13717 bytes | Ext: `.ts` | Mod: 2026-11-30 00:32:45
+### File: `web\src\engine\entities\worldItems.ts` | Size: 13870 bytes | Ext: `.ts` | Mod: 2026-11-30 18:39:07
 ```typescript
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
@@ -3754,8 +4203,9 @@ import type { MapWaypoint } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   disposeUnusedStandardMaps,
-  simplifyGeometryWithWasm,
+  simplifyGeometryCached,
 } from "../world/meshSimplify";
+import { bindShadowMaterial } from "../world/shadowCascades";
 const MAX_BUSHES = 64;
 const MAX_MEATS = 64;
 const MAX_BLOOD = 64;
@@ -3788,7 +4238,6 @@ export class WorldItemsManager {
   private wpLastX = Number.NaN;
   private wpLastZ = Number.NaN;
   private wpGroundY = 0;
-  // Waypoint beacon
   private readonly wpRoot = new THREE.Group();
   private readonly wpRing: THREE.Mesh;
   private readonly wpPillarGeom = new THREE.CylinderGeometry(0.65, 0.65, 84, 12);
@@ -3855,6 +4304,7 @@ export class WorldItemsManager {
     this.boneInst.count = 0;
     this.boneInst.frustumCulled = false;
     this.boneInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    bindShadowMaterial([bushFallbackMat, berryMat, meatMat, boneMat]);
     const bloodGeom = new THREE.CircleGeometry(0.72, 12);
     bloodGeom.rotateX(-Math.PI / 2);
     const bloodMat = new THREE.MeshBasicMaterial({
@@ -3874,7 +4324,6 @@ export class WorldItemsManager {
       this.boneInst,
       this.bloodInst,
     );
-    // Cột sáng Waypoint (tạo sẵn 1 lần, chỉ bật/tắt visible)
     const pillar = new THREE.Mesh(this.wpPillarGeom, this.wpPillarMat);
     pillar.position.y = 42;
     this.wpRing = new THREE.Mesh(this.wpRingGeom, this.wpRingMat);
@@ -3883,65 +4332,80 @@ export class WorldItemsManager {
     this.wpRoot.add(pillar, this.wpRing);
     this.wpRoot.visible = false;
     this.scene.add(this.wpRoot);
-    void loader
-      .loadAsync(`/${envManifest.fern}`)
-      .then((gltf) => {
-        if (this.disposed) return;
-        gltf.scene.updateMatrixWorld(true);
-        gltf.scene.traverse((obj) => {
-          if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
-          const srcMat = Array.isArray(obj.material)
-            ? obj.material[0]
-            : obj.material;
-          const std = srcMat as THREE.MeshStandardMaterial;
-          const baseGeom = obj.geometry.clone();
-          baseGeom.applyMatrix4(obj.matrixWorld);
-          baseGeom.computeBoundingBox();
-          if (baseGeom.boundingBox) {
-            const b = baseGeom.boundingBox;
-            baseGeom.translate(
-              -(b.min.x + b.max.x) * 0.5,
-              -b.min.y,
-              -(b.min.z + b.max.z) * 0.5,
-            );
-          }
-          baseGeom.deleteAttribute("tangent");
-          baseGeom.scale(2.1, 2.1, 2.1);
-          baseGeom.translate(0, -0.08, 0);
-          const optGeom = simplifyGeometryWithWasm(
-            this.math,
-            baseGeom,
-            3200,
-            true,
+    void this.loadFernModel(loader);
+  }
+  private async loadFernModel(loader: GLTFLoader): Promise<void> {
+    try {
+      const gltf = await loader.loadAsync(`/${envManifest.fern}`);
+      if (this.disposed) return;
+      gltf.scene.updateMatrixWorld(true);
+      const meshes: THREE.Mesh[] = [];
+      gltf.scene.traverse((obj) => {
+        if (obj instanceof THREE.Mesh && obj.geometry) {
+          meshes.push(obj);
+        }
+      });
+      for (let i = 0; i < meshes.length; i++) {
+        const obj = meshes[i];
+        const srcMat = Array.isArray(obj.material)
+          ? obj.material[0]
+          : obj.material;
+        const std = srcMat as THREE.MeshStandardMaterial;
+        const baseGeom = obj.geometry.clone();
+        baseGeom.applyMatrix4(obj.matrixWorld);
+        baseGeom.computeBoundingBox();
+        if (baseGeom.boundingBox) {
+          const b = baseGeom.boundingBox;
+          baseGeom.translate(
+            -(b.min.x + b.max.x) * 0.5,
+            -b.min.y,
+            -(b.min.z + b.max.z) * 0.5,
           );
-          if (optGeom !== baseGeom) baseGeom.dispose();
-          const map = std.map ?? null;
-          if (map) map.anisotropy = 1;
-          const mat = new THREE.MeshLambertMaterial({
-            color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-            map,
-            side: THREE.DoubleSide,
-          });
-          if (map) {
-            mat.alphaTest = 0.15;
-            mat.transparent = false;
-          }
-          const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
-          inst.count = 0;
-          inst.frustumCulled = false;
-          inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-          this.scene.add(inst);
-          this.bushInsts.push(inst);
+        }
+        baseGeom.deleteAttribute("tangent");
+        baseGeom.scale(2.1, 2.1, 2.1);
+        baseGeom.translate(0, -0.08, 0);
+        const optGeom = await simplifyGeometryCached(
+          this.math,
+          baseGeom,
+          `${envManifest.fern}:food:${i}:1500:v3`,
+          1500,
+          true,
+        );
+        if (optGeom !== baseGeom) baseGeom.dispose();
+        if (this.disposed) {
+          optGeom.dispose();
           disposeUnusedStandardMaps(obj.material);
           obj.geometry.dispose();
-        });
-        if (this.bushInsts.length > 0) {
-          this.bushFallbackInst.visible = false;
+          return;
         }
-      })
-      .catch(() => {
-        // Dùng khối bụi cây fallback nếu thiếu model fern
-      });
+        const map = std.map ?? null;
+        if (map) map.anisotropy = 1;
+        const mat = new THREE.MeshLambertMaterial({
+          color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+          map,
+          side: THREE.DoubleSide,
+        });
+        if (map) {
+          mat.alphaTest = 0.42;
+          mat.transparent = false;
+        }
+        bindShadowMaterial(mat);
+        const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
+        inst.count = 0;
+        inst.frustumCulled = false;
+        inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+        this.scene.add(inst);
+        this.bushInsts.push(inst);
+        disposeUnusedStandardMaps(obj.material);
+        obj.geometry.dispose();
+      }
+      if (this.bushInsts.length > 0) {
+        this.bushFallbackInst.visible = false;
+      }
+    } catch {
+      // Dùng khối bụi cây fallback nếu thiếu model fern
+    }
   }
   public update(
     dt: number,
@@ -3964,7 +4428,6 @@ export class WorldItemsManager {
     if (foodsDirty) {
       this.lastFoodsVer = localEngineMutable.foodsVersion;
       this.lastHasFern = hasFern;
-      // 1. Dọn cache ground Y cho food đã hết
       for (const id of this.foodGroundY.keys()) {
         const f = foodsMutable[id];
         if (!f || f.amount <= 0) {
@@ -4015,13 +4478,11 @@ export class WorldItemsManager {
           }
         } else {
           if (boneCount >= MAX_MEATS) continue;
-          // Khối thịt chính
           dummy.position.set(f.x, y + 0.35 * ratio, f.z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(1.25 * ratio, 0.65 * ratio, 0.95 * ratio);
           dummy.updateMatrix();
           this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
-          // Khối thịt phụ
           dummy.position.set(
             f.x + 0.55 * ratio,
             y + 0.24 * ratio,
@@ -4030,7 +4491,6 @@ export class WorldItemsManager {
           dummy.scale.set(0.75 * ratio, 0.5 * ratio, 0.65 * ratio);
           dummy.updateMatrix();
           this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
-          // Xương
           dummy.position.set(f.x - 0.15 * ratio, y + 0.42 * ratio, f.z);
           dummy.rotation.set(0.3, 0.4, Math.PI / 2);
           dummy.scale.setScalar(ratio);
@@ -4050,14 +4510,17 @@ export class WorldItemsManager {
       commitInstancedMatrices(this.meatInst, meatCount);
       commitInstancedMatrices(this.boneInst, boneCount);
     }
-    // 2. Đồng bộ vệt máu bằng InstancedMesh (1 draw call duy nhất)
     if (bloodDirty) {
       this.lastBloodVer = localEngineMutable.bloodVersion;
       let bloodCount = 0;
       if (this.bloodGroundY.size > MAX_BLOOD * 2) {
         this.bloodGroundY.clear();
       }
-      for (let i = 0; i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD; i++) {
+      for (
+        let i = 0;
+        i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD;
+        i++
+      ) {
         const bt = bloodTrailsMutable[i];
         const dx = bt.x - playerPos.x;
         const dz = bt.z - playerPos.z;
@@ -4079,12 +4542,14 @@ export class WorldItemsManager {
       this.lastCullX = playerPos.x;
       this.lastCullZ = playerPos.z;
     }
-    // 3. Cột sáng điểm ghim bản đồ (cache độ cao terrain chỉ 1 lần cho mỗi vị trí ghim)
     if (waypoint) {
       if (waypoint.x !== this.wpLastX || waypoint.z !== this.wpLastZ) {
         this.wpLastX = waypoint.x;
         this.wpLastZ = waypoint.z;
-        this.wpGroundY = this.math.get_mesh_terrain_height(waypoint.x, waypoint.z);
+        this.wpGroundY = this.math.get_mesh_terrain_height(
+          waypoint.x,
+          waypoint.z,
+        );
         this.wpRoot.position.set(waypoint.x, this.wpGroundY, waypoint.z);
       }
       this.wpRoot.visible = true;
@@ -4118,36 +4583,28 @@ export class WorldItemsManager {
 }
 ```
 
-### File: `web\src\engine\GameCanvas3D.tsx` | Size: 10613 bytes | Ext: `.tsx` | Mod: 2026-11-30 00:39:07
+### File: `web\src\engine\GameCanvas3D.tsx` | Size: 9198 bytes | Ext: `.tsx` | Mod: 2026-11-30 18:54:39
 ```tsx
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
-import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { localEngineMutable, worldTimeMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
-import type { GraphicsQuality } from "../types";
+import { createAssetLoaders } from "./assetLoader";
 import { OrbitCameraController } from "./controller/orbitCamera";
 import { PlayerInputController } from "./controller/playerInput";
 import { PlayerMovementController } from "./controller/playerMovement";
 import { DinoEntityManager } from "./entities/dinoEntities";
 import { WorldItemsManager } from "./entities/worldItems";
+import {
+  createGameRenderer,
+  shadowTypeForQuality,
+  targetPixelRatio,
+} from "./rendererFactory";
 import { CombatFxManager } from "./vfx/combatFx";
 import { ScentFxManager } from "./vfx/scentFx";
 import { WeatherFxManager } from "./vfx/weatherFx";
 import { loadWorldMathEngine } from "./wasmBridge";
 import { WorldManager } from "./world/worldManager";
-function targetPixelRatio(quality: GraphicsQuality): number {
-  const dpr = window.devicePixelRatio || 1;
-  if (quality === "low") return Math.min(dpr, 1.25);
-  if (quality === "medium") return Math.min(dpr, 1.5);
-  return Math.min(dpr, 2.0);
-}
-function detectGpuName(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
-  const ext = gl.getExtension("WEBGL_debug_renderer_info");
-  if (!ext) return "WebGL GPU";
-  const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "WebGL GPU");
-  return raw.length > 46 ? `${raw.slice(0, 46)}...` : raw;
-}
 export const GameCanvas3D: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
   const perfRef = useRef<HTMLDivElement>(null);
@@ -4158,29 +4615,20 @@ export const GameCanvas3D: React.FC = () => {
     let rafId = 0;
     let cleanupFn: (() => void) | null = null;
     const boot = async () => {
-      const math = await loadWorldMathEngine();
-      if (disposed) return;
-      const renderer = new THREE.WebGLRenderer({
-        antialias: false,
-        powerPreference: "high-performance",
-        stencil: false,
-      });
-      renderer.outputColorSpace = THREE.SRGBColorSpace;
-      renderer.toneMapping = THREE.ACESFilmicToneMapping;
-      renderer.toneMappingExposure = 1.25;
       let appliedQuality = useGameStore.getState().graphicsQuality;
-      renderer.shadowMap.enabled = true;
-      renderer.shadowMap.autoUpdate = false;
-      renderer.shadowMap.needsUpdate = true;
-      renderer.shadowMap.type =
-        appliedQuality === "low" ? THREE.BasicShadowMap : THREE.PCFSoftShadowMap;
-      renderer.setPixelRatio(targetPixelRatio(appliedQuality));
-      renderer.setSize(window.innerWidth, window.innerHeight);
+      const [math, created] = await Promise.all([
+        loadWorldMathEngine(),
+        createGameRenderer(appliedQuality),
+      ]);
+      if (disposed) {
+        created.renderer.dispose();
+        return;
+      }
+      const { renderer, backendLabel, gpuName } = created;
       renderer.domElement.style.display = "block";
       renderer.domElement.style.width = "100%";
       renderer.domElement.style.height = "100%";
       container.appendChild(renderer.domElement);
-      const gpuName = detectGpuName(renderer.getContext());
       const wasmLabel = math.isWasm ? "WASM" : "TS";
       const scene = new THREE.Scene();
       const camera = new THREE.PerspectiveCamera(
@@ -4189,8 +4637,16 @@ export const GameCanvas3D: React.FC = () => {
         0.35,
         640,
       );
-      const loader = new GLTFLoader();
-      const world = new WorldManager(scene, math, loader, appliedQuality);
+      const assets = createAssetLoaders(renderer);
+      const loader = assets.gltfLoader;
+      const world = new WorldManager(
+        scene,
+        math,
+        loader,
+        camera,
+        renderer,
+        appliedQuality,
+      );
       const dinoEntities = new DinoEntityManager(scene, math, loader);
       const worldItems = new WorldItemsManager(scene, math, loader);
       const weatherFx = new WeatherFxManager(scene);
@@ -4204,12 +4660,12 @@ export const GameCanvas3D: React.FC = () => {
         const h = Math.max(1, window.innerHeight);
         camera.aspect = w / h;
         camera.updateProjectionMatrix();
+        world.onCameraProjectionChanged();
         renderer.setSize(w, h);
       };
       window.addEventListener("resize", onResize);
       let prevTime = performance.now();
       let elapsed = 0;
-      let shadowAccum = 0;
       let dprScale = 1.0;
       let lowFpsStreak = 0;
       let highFpsStreak = 0;
@@ -4235,12 +4691,7 @@ export const GameCanvas3D: React.FC = () => {
           dprScale = 1.0;
           lowFpsStreak = 0;
           highFpsStreak = 0;
-          shadowAccum = 0;
-          renderer.shadowMap.type =
-            appliedQuality === "low"
-              ? THREE.BasicShadowMap
-              : THREE.PCFSoftShadowMap;
-          renderer.shadowMap.needsUpdate = true;
+          renderer.shadowMap.type = shadowTypeForQuality(appliedQuality);
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
         if (st.isJoined && !prevJoined) {
@@ -4300,17 +4751,6 @@ export const GameCanvas3D: React.FC = () => {
         weatherFx.update(dt, elapsed, focusPos, st.weather, st.graphicsQuality);
         scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
-        const shadowInterval =
-          appliedQuality === "low"
-            ? 0.066
-            : appliedQuality === "medium"
-              ? 0.05
-              : 0.033;
-        shadowAccum += dt;
-        if (shadowAccum >= shadowInterval) {
-          shadowAccum = 0;
-          renderer.shadowMap.needsUpdate = true;
-        }
         renderer.render(scene, camera);
         frameCount++;
         const fpsElapsed = now - fpsWindowStart;
@@ -4345,7 +4785,7 @@ export const GameCanvas3D: React.FC = () => {
             const info = renderer.info.render;
             const kTris = (info.triangles / 1000).toFixed(1);
             const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
-            perfRef.current.textContent = `${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
+            perfRef.current.textContent = `${backendLabel}+${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };
@@ -4360,6 +4800,7 @@ export const GameCanvas3D: React.FC = () => {
         weatherFx.dispose();
         scentFx.dispose();
         combatFx.dispose();
+        assets.dispose();
         renderer.dispose();
         if (renderer.domElement.parentNode === container) {
           container.removeChild(renderer.domElement);
@@ -4404,95 +4845,184 @@ export const GameCanvas3D: React.FC = () => {
 };
 ```
 
-### File: `web\src\engine\vfx\combatFx.ts` | Size: 6260 bytes | Ext: `.ts` | Mod: 2026-11-29 23:00:23
+### File: `web\src\engine\rendererFactory.ts` | Size: 3311 bytes | Ext: `.ts` | Mod: 2026-11-30 18:44:44
+```typescript
+import * as THREE from "three";
+import { WebGPURenderer } from "three/webgpu";
+import type { GraphicsQuality } from "../types";
+export type GameRenderer = WebGPURenderer;
+export interface CreatedRenderer {
+  readonly renderer: GameRenderer;
+  readonly isWebGpu: boolean;
+  readonly backendLabel: "WebGPU" | "WebGL2";
+  readonly gpuName: string;
+}
+interface InternalBackend {
+  isWebGPUBackend?: boolean;
+  adapter?: {
+    info?: { description?: string; device?: string; vendor?: string };
+  };
+  gl?: WebGL2RenderingContext;
+}
+export function targetPixelRatio(quality: GraphicsQuality): number {
+  const dpr = window.devicePixelRatio || 1;
+  if (quality === "low") return Math.min(dpr, 1.25);
+  if (quality === "medium") return Math.min(dpr, 1.5);
+  return Math.min(dpr, 2.0);
+}
+export function shadowTypeForQuality(quality: GraphicsQuality): THREE.ShadowMapType {
+  // Từ Three.js r186+, WebGPURenderer dùng PCFShadowMap (đã hỗ trợ bóng mềm) thay cho PCFSoftShadowMap
+  return quality === "low" ? THREE.BasicShadowMap : THREE.PCFShadowMap;
+}
+function detectGpuLabel(renderer: GameRenderer): {
+  isWebGpu: boolean;
+  gpuName: string;
+} {
+  const backend = (renderer as unknown as { backend?: InternalBackend }).backend;
+  const isWebGpu = backend?.isWebGPUBackend === true;
+  if (isWebGpu) {
+    const info = backend?.adapter?.info;
+    const raw = info?.description || info?.device || info?.vendor || "WebGPU Hardware";
+    return {
+      isWebGpu: true,
+      gpuName: raw.length > 44 ? `${raw.slice(0, 44)}...` : raw,
+    };
+  }
+  const gl = backend?.gl;
+  if (gl) {
+    const ext = gl.getExtension("WEBGL_debug_renderer_info");
+    if (ext) {
+      const raw = String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || "WebGL2 GPU");
+      return {
+        isWebGpu: false,
+        gpuName: raw.length > 44 ? `${raw.slice(0, 44)}...` : raw,
+      };
+    }
+  }
+  return { isWebGpu: false, gpuName: "WebGL2 GPU" };
+}
+/**
+ * Khởi tạo WebGPURenderer (tự động dùng WebGPU nếu trình duyệt hỗ trợ, tự fallback sang WebGL2 nếu máy cũ).
+ * Có thể ép chế độ WebGL2 bằng query `?webgl=1` để so sánh hiệu năng trực tiếp.
+ */
+export async function createGameRenderer(
+  initialQuality: GraphicsQuality,
+): Promise<CreatedRenderer> {
+  const params =
+    typeof window !== "undefined" ? new URLSearchParams(window.location.search) : null;
+  const forceWebGL = params?.get("webgl") === "1";
+  const renderer = new WebGPURenderer({
+    antialias: false,
+    powerPreference: "high-performance",
+    forceWebGL,
+  });
+  await renderer.init();
+  renderer.outputColorSpace = THREE.SRGBColorSpace;
+  renderer.toneMapping = THREE.ACESFilmicToneMapping;
+  renderer.toneMappingExposure = 1.25;
+  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.type = shadowTypeForQuality(initialQuality);
+  renderer.setPixelRatio(targetPixelRatio(initialQuality));
+  renderer.setSize(window.innerWidth, window.innerHeight);
+  const { isWebGpu, gpuName } = detectGpuLabel(renderer);
+  const backendLabel = isWebGpu ? "WebGPU" : "WebGL2";
+  console.log(`[Renderer] Đang chạy backend ${backendLabel} (${gpuName})`);
+  return { renderer, isWebGpu, backendLabel, gpuName };
+}
+```
+
+### File: `web\src\engine\vfx\combatFx.ts` | Size: 7863 bytes | Ext: `.ts` | Mod: 2026-11-30 01:21:33
 ```typescript
 import * as THREE from "three";
 import { localEngineMutable } from "../../store/mutableCache";
 import type { CombatEvent } from "../../types";
 interface FxParticle {
-  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
   vx: number;
   vy: number;
   vz: number;
   gravity: number;
   life: number;
   maxLife: number;
+  baseScale: number;
+  color: THREE.Color;
 }
 interface FxRing {
-  mesh: THREE.Mesh;
+  x: number;
+  y: number;
+  z: number;
   life: number;
   maxLife: number;
   startScale: number;
   endScale: number;
+  color: THREE.Color;
 }
-const MAX_POOLED_SPARKS = 48;
-const MAX_POOLED_RINGS = 12;
+const MAX_SPARKS = 64;
+const MAX_RINGS = 16;
+const COLOR_BLOOD = new THREE.Color(0xe01f24);
+const COLOR_HEAL = new THREE.Color(0x3deb85);
+const COLOR_ROAR = new THREE.Color(0xfac73d);
+const COLOR_SPECIAL = new THREE.Color(0xfa612e);
 export class CombatFxManager {
   private readonly scene: THREE.Scene;
   private readonly sparkGeom = new THREE.SphereGeometry(0.22, 8, 6);
-  private readonly bloodMat = new THREE.MeshBasicMaterial({ color: 0xe01f24 });
-  private readonly healMat = new THREE.MeshBasicMaterial({ color: 0x3deb85 });
+  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
   private readonly ringGeom = new THREE.RingGeometry(0.78, 1.0, 28);
-  private readonly roarMat = new THREE.MeshBasicMaterial({
-    color: 0xfac73d,
+  private readonly ringMat = new THREE.MeshBasicMaterial({
+    color: 0xffffff,
     transparent: true,
-    opacity: 0.58,
+    opacity: 0.62,
     side: THREE.DoubleSide,
     depthWrite: false,
   });
-  private readonly specialMat = new THREE.MeshBasicMaterial({
-    color: 0xfa612e,
-    transparent: true,
-    opacity: 0.65,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
-  private readonly sparkPool: THREE.Mesh[] = [];
-  private readonly ringPool: THREE.Mesh[] = [];
+  private readonly sparkInst: THREE.InstancedMesh;
+  private readonly ringInst: THREE.InstancedMesh;
+  private readonly dummy = new THREE.Object3D();
   private readonly particles: FxParticle[] = [];
   private readonly rings: FxRing[] = [];
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-  }
-  private acquireSpark(mat: THREE.Material): THREE.Mesh | null {
-    let mesh = this.sparkPool.pop();
-    if (!mesh) {
-      if (this.particles.length >= MAX_POOLED_SPARKS) return null;
-      mesh = new THREE.Mesh(this.sparkGeom, mat);
-      this.scene.add(mesh);
-    } else {
-      mesh.material = mat;
-      mesh.visible = true;
-    }
-    return mesh;
-  }
-  private releaseSpark(mesh: THREE.Mesh): void {
-    mesh.visible = false;
-    this.sparkPool.push(mesh);
-  }
-  private acquireRing(mat: THREE.Material): THREE.Mesh | null {
-    let mesh = this.ringPool.pop();
-    if (!mesh) {
-      if (this.rings.length >= MAX_POOLED_RINGS) return null;
-      mesh = new THREE.Mesh(this.ringGeom, mat);
-      mesh.rotation.x = -Math.PI / 2;
-      this.scene.add(mesh);
-    } else {
-      mesh.material = mat;
-      mesh.visible = true;
-    }
-    return mesh;
-  }
-  private releaseRing(mesh: THREE.Mesh): void {
-    mesh.visible = false;
-    this.ringPool.push(mesh);
+    // Xoay sẵn vòng nằm trên mặt phẳng XZ để mỗi frame chỉ cần scale (s, 1, s)
+    this.ringGeom.rotateX(-Math.PI / 2);
+    this.sparkInst = new THREE.InstancedMesh(
+      this.sparkGeom,
+      this.sparkMat,
+      MAX_SPARKS,
+    );
+    this.sparkInst.count = 0;
+    this.sparkInst.visible = false;
+    this.sparkInst.frustumCulled = false;
+    this.sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    // Cấp phát sẵn buffer instanceColor tránh biên dịch lại shader ở cú cắn đầu tiên
+    this.sparkInst.setColorAt(0, COLOR_BLOOD);
+    this.ringInst = new THREE.InstancedMesh(
+      this.ringGeom,
+      this.ringMat,
+      MAX_RINGS,
+    );
+    this.ringInst.count = 0;
+    this.ringInst.visible = false;
+    this.ringInst.frustumCulled = false;
+    this.ringInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    this.ringInst.setColorAt(0, COLOR_ROAR);
+    this.scene.add(this.sparkInst, this.ringInst);
   }
   private spawnEvent(ev: CombatEvent): void {
     const ox = ev.x;
     const oy = ev.y;
     const oz = ev.z;
     if (ev.attackType === "roar") {
-      this.spawnRing(ox, Math.max(0.2, oy - 2.0), oz, 1.8, 18.0, 0.75, this.roarMat);
+      this.spawnRing(
+        ox,
+        Math.max(0.2, oy - 2.0),
+        oz,
+        1.8,
+        18.0,
+        0.75,
+        COLOR_ROAR,
+      );
       return;
     }
     if (ev.attackType === "heal") {
@@ -4508,7 +5038,7 @@ export class CombatFxManager {
           -1.5,
           0.55,
           0.75,
-          this.healMat,
+          COLOR_HEAL,
         );
       }
       return;
@@ -4529,7 +5059,7 @@ export class CombatFxManager {
         14.0,
         0.45,
         isSpecial ? 1.1 : 0.85,
-        this.bloodMat,
+        COLOR_BLOOD,
       );
     }
     if (isSpecial) {
@@ -4540,7 +5070,7 @@ export class CombatFxManager {
         1.5,
         10.5,
         0.45,
-        this.specialMat,
+        COLOR_SPECIAL,
       );
     }
   }
@@ -4553,14 +5083,23 @@ export class CombatFxManager {
     vz: number,
     gravity: number,
     life: number,
-    scale: number,
-    mat: THREE.Material,
+    baseScale: number,
+    color: THREE.Color,
   ): void {
-    const mesh = this.acquireSpark(mat);
-    if (!mesh) return;
-    mesh.position.set(x, y, z);
-    mesh.scale.setScalar(scale);
-    this.particles.push({ mesh, vx, vy, vz, gravity, life, maxLife: life });
+    if (this.particles.length >= MAX_SPARKS) return;
+    this.particles.push({
+      x,
+      y,
+      z,
+      vx,
+      vy,
+      vz,
+      gravity,
+      life,
+      maxLife: life,
+      baseScale,
+      color,
+    });
   }
   private spawnRing(
     x: number,
@@ -4569,13 +5108,19 @@ export class CombatFxManager {
     startScale: number,
     endScale: number,
     life: number,
-    mat: THREE.Material,
+    color: THREE.Color,
   ): void {
-    const mesh = this.acquireRing(mat);
-    if (!mesh) return;
-    mesh.position.set(x, y, z);
-    mesh.scale.set(startScale, startScale, 1);
-    this.rings.push({ mesh, life, maxLife: life, startScale, endScale });
+    if (this.rings.length >= MAX_RINGS) return;
+    this.rings.push({
+      x,
+      y,
+      z,
+      life,
+      maxLife: life,
+      startScale,
+      endScale,
+      color,
+    });
   }
   public update(dt: number): void {
     const queue = localEngineMutable.pendingVfxEvents;
@@ -4585,49 +5130,88 @@ export class CombatFxManager {
       }
       queue.length = 0;
     }
+    const dummy = this.dummy;
+    // 1. Cập nhật InstancedMesh hạt máu / hồi máu
+    let sparkCount = 0;
     for (let i = this.particles.length - 1; i >= 0; i--) {
       const p = this.particles[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.releaseSpark(p.mesh);
         this.particles.splice(i, 1);
         continue;
       }
       p.vy -= p.gravity * dt;
-      p.mesh.position.x += p.vx * dt;
-      p.mesh.position.y += p.vy * dt;
-      p.mesh.position.z += p.vz * dt;
-      const t = Math.max(0, Math.min(1, p.life / p.maxLife));
-      p.mesh.scale.setScalar(0.35 + 0.65 * t);
+      p.x += p.vx * dt;
+      p.y += p.vy * dt;
+      p.z += p.vz * dt;
     }
+    sparkCount = this.particles.length;
+    if (sparkCount > 0) {
+      for (let i = 0; i < sparkCount; i++) {
+        const p = this.particles[i];
+        const t = Math.max(0, Math.min(1, p.life / p.maxLife));
+        const s = p.baseScale * (0.35 + 0.65 * t);
+        dummy.position.set(p.x, p.y, p.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        this.sparkInst.setMatrixAt(i, dummy.matrix);
+        this.sparkInst.setColorAt(i, p.color);
+      }
+      this.sparkInst.count = sparkCount;
+      this.sparkInst.visible = true;
+      this.sparkInst.instanceMatrix.clearUpdateRanges();
+      this.sparkInst.instanceMatrix.addUpdateRange(0, sparkCount * 16);
+      this.sparkInst.instanceMatrix.needsUpdate = true;
+      if (this.sparkInst.instanceColor) {
+        this.sparkInst.instanceColor.needsUpdate = true;
+      }
+    } else if (this.sparkInst.visible) {
+      this.sparkInst.count = 0;
+      this.sparkInst.visible = false;
+    }
+    // 2. Cập nhật InstancedMesh vòng sóng gầm / chiêu đặc biệt
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;
       if (r.life <= 0) {
-        this.releaseRing(r.mesh);
         this.rings.splice(i, 1);
-        continue;
       }
-      const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
-      const s = r.startScale + (r.endScale - r.startScale) * progress;
-      r.mesh.scale.set(s, s, 1);
+    }
+    const ringCount = this.rings.length;
+    if (ringCount > 0) {
+      for (let i = 0; i < ringCount; i++) {
+        const r = this.rings[i];
+        const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
+        const s = r.startScale + (r.endScale - r.startScale) * progress;
+        dummy.position.set(r.x, r.y, r.z);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.set(s, 1, s);
+        dummy.updateMatrix();
+        this.ringInst.setMatrixAt(i, dummy.matrix);
+        this.ringInst.setColorAt(i, r.color);
+      }
+      this.ringInst.count = ringCount;
+      this.ringInst.visible = true;
+      this.ringInst.instanceMatrix.clearUpdateRanges();
+      this.ringInst.instanceMatrix.addUpdateRange(0, ringCount * 16);
+      this.ringInst.instanceMatrix.needsUpdate = true;
+      if (this.ringInst.instanceColor) {
+        this.ringInst.instanceColor.needsUpdate = true;
+      }
+    } else if (this.ringInst.visible) {
+      this.ringInst.count = 0;
+      this.ringInst.visible = false;
     }
   }
   public dispose(): void {
-    for (const p of this.particles) this.scene.remove(p.mesh);
-    for (const m of this.sparkPool) this.scene.remove(m);
-    for (const r of this.rings) this.scene.remove(r.mesh);
-    for (const m of this.ringPool) this.scene.remove(m);
+    this.scene.remove(this.sparkInst, this.ringInst);
     this.particles.length = 0;
-    this.sparkPool.length = 0;
     this.rings.length = 0;
-    this.ringPool.length = 0;
     this.sparkGeom.dispose();
-    this.bloodMat.dispose();
-    this.healMat.dispose();
+    this.sparkMat.dispose();
     this.ringGeom.dispose();
-    this.roarMat.dispose();
-    this.specialMat.dispose();
+    this.ringMat.dispose();
   }
 }
 ```
@@ -4839,9 +5423,11 @@ export class ScentFxManager {
 }
 ```
 
-### File: `web\src\engine\vfx\weatherFx.ts` | Size: 4306 bytes | Ext: `.ts` | Mod: 2026-11-30 00:32:46
+### File: `web\src\engine\vfx\weatherFx.ts` | Size: 4193 bytes | Ext: `.ts` | Mod: 2026-11-30 18:56:06
 ```typescript
 import * as THREE from "three";
+import { attribute, float, mod, positionLocal, select, uniform, vec3 } from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 import type { GraphicsQuality, WeatherType } from "../../types";
 const MAX_RAIN_DROPS = 840;
 const RAIN_AREA = 64;
@@ -4850,38 +5436,17 @@ const HALF_W = 0.035;
 function hash01(v: number): number {
   return Math.abs((Math.sin(v) * 43758.545) % 1);
 }
-const RAIN_VERTEX_SHADER = /* glsl */ `
-attribute vec4 aSeed;
-uniform float uTime;
-uniform vec3 uPlayerPos;
-uniform float uWindX;
-uniform float uFallMult;
-uniform float uStreakLen;
-void main() {
-  float y = mod(aSeed.y - uTime * aSeed.w * uFallMult, 30.0) - 2.0;
-  float x = mod(aSeed.x + uTime * uWindX + 32.0, 64.0) - 32.0;
-  float z = aSeed.z;
-  vec3 tipOffset = position.y > 0.5
-    ? vec3(position.x - uWindX * 0.05, uStreakLen, position.z)
-    : vec3(0.0);
-  vec3 worldPos = uPlayerPos + vec3(x, y, z) + tipOffset;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4(worldPos, 1.0);
-}
-`;
-const RAIN_FRAGMENT_SHADER = /* glsl */ `
-uniform vec3 uColor;
-uniform float uOpacity;
-void main() {
-  gl_FragColor = vec4(uColor, uOpacity);
-  #include <tonemapping_fragment>
-  #include <colorspace_fragment>
-}
-`;
 export class WeatherFxManager {
   private readonly scene: THREE.Scene;
   private readonly mesh: THREE.Mesh;
   private readonly geom: THREE.BufferGeometry;
-  private readonly mat: THREE.ShaderMaterial;
+  private readonly mat: MeshBasicNodeMaterial;
+  private readonly uTime = uniform(0);
+  private readonly uPlayerPos = uniform(new THREE.Vector3());
+  private readonly uWindX = uniform(1.6);
+  private readonly uFallMult = uniform(1.0);
+  private readonly uStreakLen = uniform(1.0);
+  private readonly uOpacity = uniform(0.3);
   constructor(scene: THREE.Scene) {
     this.scene = scene;
     const positions = new Float32Array(MAX_RAIN_DROPS * 9);
@@ -4914,23 +5479,31 @@ export class WeatherFxManager {
     this.geom.setAttribute("position", new THREE.BufferAttribute(positions, 3));
     this.geom.setAttribute("aSeed", new THREE.BufferAttribute(seeds, 4));
     this.geom.setDrawRange(0, 0);
-    this.mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uTime: { value: 0 },
-        uPlayerPos: { value: new THREE.Vector3() },
-        uWindX: { value: 1.6 },
-        uFallMult: { value: 1.0 },
-        uStreakLen: { value: 1.0 },
-        uOpacity: { value: 0.3 },
-        uColor: { value: new THREE.Color(0xccdbf0) },
-      },
-      vertexShader: RAIN_VERTEX_SHADER,
-      fragmentShader: RAIN_FRAGMENT_SHADER,
+    const aSeed = attribute("aSeed", "vec4");
+    const y = mod(
+      aSeed.y.sub(this.uTime.mul(aSeed.w).mul(this.uFallMult)),
+      float(RAIN_HEIGHT),
+    ).sub(2.0);
+    const x = mod(
+      aSeed.x.add(this.uTime.mul(this.uWindX)).add(RAIN_AREA * 0.5),
+      float(RAIN_AREA),
+    ).sub(RAIN_AREA * 0.5);
+    const isTop = positionLocal.y.greaterThan(0.5);
+    const tipOffset = select(
+      isTop,
+      vec3(positionLocal.x.sub(this.uWindX.mul(0.05)), this.uStreakLen, positionLocal.z),
+      vec3(0.0, 0.0, 0.0),
+    );
+    this.mat = new MeshBasicNodeMaterial({
+      color: 0xccdbf0,
       transparent: true,
       depthWrite: false,
       side: THREE.DoubleSide,
+      fog: false,
       toneMapped: true,
     });
+    this.mat.positionNode = this.uPlayerPos.add(vec3(x, y, aSeed.z)).add(tipOffset);
+    this.mat.opacityNode = this.uOpacity;
     this.mesh = new THREE.Mesh(this.geom, this.mat);
     this.mesh.visible = false;
     this.mesh.frustumCulled = false;
@@ -4963,13 +5536,12 @@ export class WeatherFxManager {
           : isStorm
             ? 840
             : 580;
-    const u = this.mat.uniforms;
-    u.uTime.value = elapsed;
-    (u.uPlayerPos.value as THREE.Vector3).copy(playerPos);
-    u.uWindX.value = isStorm ? 5.2 : 1.6;
-    u.uFallMult.value = isStorm ? 1.35 : 1.0;
-    u.uStreakLen.value = isStorm ? 1.45 : 1.0;
-    u.uOpacity.value = isStorm ? 0.44 : 0.3;
+    this.uTime.value = elapsed;
+    this.uPlayerPos.value.copy(playerPos);
+    this.uWindX.value = isStorm ? 5.2 : 1.6;
+    this.uFallMult.value = isStorm ? 1.35 : 1.0;
+    this.uStreakLen.value = isStorm ? 1.45 : 1.0;
+    this.uOpacity.value = isStorm ? 0.44 : 0.3;
     this.geom.setDrawRange(0, activeDrops * 3);
   }
   public dispose(): void {
@@ -4980,129 +5552,11 @@ export class WeatherFxManager {
 }
 ```
 
-### File: `web\src\engine\wasmBridge.ts` | Size: 7953 bytes | Ext: `.ts` | Mod: 2026-11-30 00:18:23
+### File: `web\src\engine\wasmBridge.ts` | Size: 5990 bytes | Ext: `.ts` | Mod: 2026-11-30 17:09:30
 ```typescript
 import { FallbackTsWorldEngine } from "./wasmFallback";
-export interface IWorldMathEngine {
-  readonly isWasm: boolean;
-  readonly hasMeshOpt: boolean;
-  readonly hasMinimap: boolean;
-  readonly hasStaticChunks: boolean;
-  build_terrain(): void;
-  build_terrain_chunk(cx: number, cz: number, gridSize: number): void;
-  take_terrain_positions(): Float32Array;
-  take_terrain_normals(): Float32Array;
-  take_terrain_uvs(): Float32Array;
-  take_terrain_colors(): Float32Array;
-  take_terrain_indices(): Uint32Array;
-  get_terrain_height(x: number, z: number): number;
-  get_mesh_terrain_height(x: number, z: number): number;
-  get_entity_ground_height(x: number, z: number): number;
-  is_inside_lake(x: number, z: number): boolean;
-  is_near_water(x: number, z: number): boolean;
-  resolve_player_pos(
-    x: number,
-    z: number,
-    radius: number,
-    outXyz: Float64Array,
-  ): void;
-  calc_growth_visual_scale(growth: number): number;
-  layer_capacity(layerId: number): number;
-  cull_props_frustum(
-    camX: number,
-    camZ: number,
-    frustumPlanes: Float32Array,
-    treeNear: number,
-    treeFar: number,
-    rockNear: number,
-    rockFar: number,
-    detailMax: number,
-    densityLimit: number,
-  ): void;
-  write_layer_near_matrices(layerId: number, dst: Float32Array): number;
-  write_layer_far_matrices(layerId: number, dst: Float32Array): number;
-  build_minimap_rgba(pxSize: number): Uint8Array | null;
-  simplify_env_mesh(
-    positions: Float32Array,
-    normals: Float32Array,
-    uvs: Float32Array,
-    indices: Uint32Array,
-    targetTris: number,
-    alphaMask: boolean,
-  ): number;
-  take_opt_positions(): Float32Array;
-  take_opt_normals(): Float32Array;
-  take_opt_uvs(): Float32Array;
-  take_opt_indices(): Uint32Array;
-  prop_chunk_grid(): number;
-  chunk_layer_count(cx: number, cz: number, layerId: number): number;
-  write_chunk_layer_matrices(
-    cx: number,
-    cz: number,
-    layerId: number,
-    dst: Float32Array,
-  ): number;
-  get_chunk_layer_bounds(
-    cx: number,
-    cz: number,
-    layerId: number,
-    outBounds: Float32Array,
-  ): boolean;
-}
-type RawRustEngine = Omit<
-  IWorldMathEngine,
-  | "isWasm"
-  | "hasMeshOpt"
-  | "hasMinimap"
-  | "hasStaticChunks"
-  | "build_minimap_rgba"
-  | "simplify_env_mesh"
-  | "take_opt_positions"
-  | "take_opt_normals"
-  | "take_opt_uvs"
-  | "take_opt_indices"
-  | "prop_chunk_grid"
-  | "chunk_layer_count"
-  | "write_chunk_layer_matrices"
-  | "get_chunk_layer_bounds"
-> & {
-  cull_props?: (
-    px: number,
-    pz: number,
-    tm: number,
-    rm: number,
-    dm: number,
-    dl: number,
-  ) => void;
-  write_layer_matrices?: (layerId: number, dst: Float32Array) => number;
-  build_minimap_rgba?: (pxSize: number) => Uint8Array;
-  simplify_env_mesh?: (
-    positions: Float32Array,
-    normals: Float32Array,
-    uvs: Float32Array,
-    indices: Uint32Array,
-    targetTris: number,
-    alphaMask: boolean,
-  ) => number;
-  take_opt_positions?: () => Float32Array;
-  take_opt_normals?: () => Float32Array;
-  take_opt_uvs?: () => Float32Array;
-  take_opt_indices?: () => Uint32Array;
-  prop_chunk_grid?: () => number;
-  chunk_layer_count?: (cx: number, cz: number, layerId: number) => number;
-  write_chunk_layer_matrices?: (
-    cx: number,
-    cz: number,
-    layerId: number,
-    dst: Float32Array,
-  ) => number;
-  get_chunk_layer_bounds?: (
-    cx: number,
-    cz: number,
-    layerId: number,
-    outBounds: Float32Array,
-  ) => boolean;
-};
+import type { IWorldMathEngine, RawRustEngine } from "./wasmTypes";
+export type { IWorldMathEngine } from "./wasmTypes";
 interface WasmModuleShape {
   default: () => Promise<unknown>;
   WorldEngine: new () => RawRustEngine;
@@ -5129,7 +5583,7 @@ async function initEngine(): Promise<IWorldMathEngine> {
       const mod = (await loader()) as WasmModuleShape;
       await mod.default();
       const rust = new mod.WorldEngine();
-      console.log("[Engine] Đã nạp lõi tính toán Rust WASM thành công.");
+      console.log("[Engine] Đã nạp lõi tính toán Rust WASM (SIMD128) thành công.");
       return wrapRustEngine(rust);
     } catch (err) {
       console.warn("[Engine] Lỗi nạp Rust WASM, chuyển sang fallback TS:", err);
@@ -5143,14 +5597,19 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
   const hasMinimap = typeof inner.build_minimap_rgba === "function";
   const hasMeshOpt = typeof inner.simplify_env_mesh === "function";
   const hasStaticChunks = typeof inner.prop_chunk_grid === "function";
+  const hasResolve3d = typeof inner.resolve_entity_pos_3d === "function";
+  const hasPoseTilt = typeof inner.resolve_entity_pose_3d === "function";
   return {
     isWasm: true,
     hasMeshOpt,
     hasMinimap,
     hasStaticChunks,
+    hasPoseTilt,
     build_terrain: () => inner.build_terrain(),
     build_terrain_chunk: (cx, cz, grid) =>
-      hasChunks ? inner.build_terrain_chunk(cx, cz, grid) : inner.build_terrain(),
+      hasChunks && inner.build_terrain_chunk
+        ? inner.build_terrain_chunk(cx, cz, grid)
+        : inner.build_terrain(),
     take_terrain_positions: () => inner.take_terrain_positions(),
     take_terrain_normals: () => inner.take_terrain_normals(),
     take_terrain_uvs: () => inner.take_terrain_uvs(),
@@ -5162,33 +5621,59 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     is_inside_lake: (x, z) => inner.is_inside_lake(x, z),
     is_near_water: (x, z) => inner.is_near_water(x, z),
     resolve_player_pos: (x, z, r, out) => inner.resolve_player_pos(x, z, r, out),
+    resolve_entity_pos_3d: (x, z, r, stepH, out) => {
+      if (hasResolve3d && inner.resolve_entity_pos_3d) {
+        inner.resolve_entity_pos_3d(x, z, r, stepH, out);
+      } else {
+        inner.resolve_player_pos(x, z, r, out);
+      }
+    },
+    resolve_entity_pose_3d: (x, z, rot, r, stepH, halfL, halfW, out) => {
+      if (hasPoseTilt && inner.resolve_entity_pose_3d) {
+        inner.resolve_entity_pose_3d(x, z, rot, r, stepH, halfL, halfW, out);
+      } else {
+        if (hasResolve3d && inner.resolve_entity_pos_3d) {
+          inner.resolve_entity_pos_3d(x, z, r, stepH, out);
+        } else {
+          inner.resolve_player_pos(x, z, r, out);
+        }
+        out[3] = 0;
+        out[4] = 0;
+      }
+    },
+    sample_surface_tilt: (x, z, rot, halfL, halfW, stepH, out) => {
+      if (hasPoseTilt && inner.sample_surface_tilt) {
+        inner.sample_surface_tilt(x, z, rot, halfL, halfW, stepH, out);
+      } else {
+        out[0] = 0;
+        out[1] = 0;
+      }
+    },
     calc_growth_visual_scale: (g) => inner.calc_growth_visual_scale(g),
     layer_capacity: (id) => inner.layer_capacity(id),
     cull_props_frustum: (cx, cz, planes, tn, tf, rn, rf, dm, dl) => {
-      if (hasFrustum) {
+      if (hasFrustum && inner.cull_props_frustum) {
         inner.cull_props_frustum(cx, cz, planes, tn, tf, rn, rf, dm, dl);
       } else {
         inner.cull_props?.(cx, cz, tf, rf, dm, dl);
       }
     },
     write_layer_near_matrices: (id, dst) =>
-      hasFrustum
+      hasFrustum && inner.write_layer_near_matrices
         ? inner.write_layer_near_matrices(id, dst)
         : (inner.write_layer_matrices?.(id, dst) ?? 0),
     write_layer_far_matrices: (id, dst) =>
-      hasFrustum ? inner.write_layer_far_matrices(id, dst) : 0,
+      hasFrustum && inner.write_layer_far_matrices
+        ? inner.write_layer_far_matrices(id, dst)
+        : 0,
     build_minimap_rgba: (pxSize) =>
-      hasMinimap && inner.build_minimap_rgba
-        ? inner.build_minimap_rgba(pxSize)
-        : null,
+      hasMinimap && inner.build_minimap_rgba ? inner.build_minimap_rgba(pxSize) : null,
     simplify_env_mesh: (pos, norm, uv, idx, targetTris, alphaMask) =>
       hasMeshOpt && inner.simplify_env_mesh
         ? inner.simplify_env_mesh(pos, norm, uv, idx, targetTris, alphaMask)
         : 0,
-    take_opt_positions: () =>
-      inner.take_opt_positions?.() ?? new Float32Array(0),
-    take_opt_normals: () =>
-      inner.take_opt_normals?.() ?? new Float32Array(0),
+    take_opt_positions: () => inner.take_opt_positions?.() ?? new Float32Array(0),
+    take_opt_normals: () => inner.take_opt_normals?.() ?? new Float32Array(0),
     take_opt_uvs: () => inner.take_opt_uvs?.() ?? new Float32Array(0),
     take_opt_indices: () => inner.take_opt_indices?.() ?? new Uint32Array(0),
     prop_chunk_grid: () =>
@@ -5209,19 +5694,20 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
 }
 ```
 
-### File: `web\src\engine\wasmFallback.ts` | Size: 6588 bytes | Ext: `.ts` | Mod: 2026-11-30 00:18:26
+### File: `web\src\engine\wasmFallback.ts` | Size: 8018 bytes | Ext: `.ts` | Mod: 2026-11-30 17:09:41
 ```typescript
 import {
   getTerrainHeight as getTerrainHeightTs,
   isInsideLake as isInsideLakeTs,
   WORLD_CONFIG,
 } from "../config/world";
-import type { IWorldMathEngine } from "./wasmBridge";
+import type { IWorldMathEngine } from "./wasmTypes";
 export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly isWasm = false;
   public readonly hasMeshOpt = false;
   public readonly hasMinimap = false;
   public readonly hasStaticChunks = false;
+  public readonly hasPoseTilt = false;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uvs = new Float32Array(0);
@@ -5262,28 +5748,64 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     const r1 = cfg.oasisRadius + 6;
     if ((x - cfg.oasisX) ** 2 + (z - cfg.oasisZ) ** 2 <= r1 * r1) return true;
     const r2 = cfg.highlandLakeRadius + 6;
-    return (
-      (x - cfg.highlandLakeX) ** 2 + (z - cfg.highlandLakeZ) ** 2 <= r2 * r2
-    );
+    return (x - cfg.highlandLakeX) ** 2 + (z - cfg.highlandLakeZ) ** 2 <= r2 * r2;
   }
   public get_entity_ground_height(x: number, z: number): number {
     const gy = this.get_mesh_terrain_height(x, z);
-    return this.is_inside_lake(x, z)
-      ? Math.max(WORLD_CONFIG.waterLevel - 0.85, gy)
-      : gy;
+    return this.is_inside_lake(x, z) ? Math.max(WORLD_CONFIG.waterLevel - 0.85, gy) : gy;
   }
-  public resolve_player_pos(
-    x: number,
-    z: number,
-    _radius: number,
-    outXyz: Float64Array,
-  ): void {
+  public resolve_player_pos(x: number, z: number, _r: number, outXyz: Float64Array): void {
     const lim = WORLD_CONFIG.islandLimit;
     const rx = Math.max(-lim, Math.min(lim, x));
     const rz = Math.max(-lim, Math.min(lim, z));
     outXyz[0] = rx;
     outXyz[1] = this.get_entity_ground_height(rx, rz);
     outXyz[2] = rz;
+  }
+  public resolve_entity_pos_3d(
+    x: number,
+    z: number,
+    radius: number,
+    _stepHeight: number,
+    outXyz: Float64Array,
+  ): void {
+    this.resolve_player_pos(x, z, radius, outXyz);
+  }
+  public resolve_entity_pose_3d(
+    x: number,
+    z: number,
+    rot: number,
+    radius: number,
+    stepHeight: number,
+    halfLen: number,
+    halfWidth: number,
+    outPose: Float64Array,
+  ): void {
+    this.resolve_player_pos(x, z, radius, outPose);
+    const tilt = new Float32Array(2);
+    this.sample_surface_tilt(outPose[0], outPose[2], rot, halfLen, halfWidth, stepHeight, tilt);
+    outPose[3] = tilt[0];
+    outPose[4] = tilt[1];
+  }
+  public sample_surface_tilt(
+    x: number,
+    z: number,
+    rot: number,
+    halfLen: number,
+    halfWidth: number,
+    _stepHeight: number,
+    outTilt: Float32Array,
+  ): void {
+    const len = Math.max(0.5, halfLen);
+    const wid = Math.max(0.35, halfWidth);
+    const s = Math.sin(rot);
+    const c = Math.cos(rot);
+    const hf = this.get_entity_ground_height(x + s * len, z + c * len);
+    const hb = this.get_entity_ground_height(x - s * len, z - c * len);
+    const hl = this.get_entity_ground_height(x + c * wid, z - s * wid);
+    const hr = this.get_entity_ground_height(x - c * wid, z + s * wid);
+    outTilt[0] = Math.max(-0.42, Math.min(0.42, -Math.atan2(hf - hb, 2 * len)));
+    outTilt[1] = Math.max(-0.28, Math.min(0.28, Math.atan2(hl - hr, 2 * wid)));
   }
   public calc_growth_visual_scale(growth: number): number {
     return 0.17 + 1.15 * Math.max(0.3, Math.min(1.35, growth));
@@ -5319,9 +5841,8 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
       for (let ix = ixStart; ix <= ixEnd; ix++) {
         const x = ix * step - half;
         const u = ix / totalSegs;
-        const y = getTerrainHeightTs(x, z);
         this.positions[p] = x;
-        this.positions[p + 1] = y;
+        this.positions[p + 1] = getTerrainHeightTs(x, z);
         this.positions[p + 2] = z;
         const nx = getTerrainHeightTs(x - eps, z) - getTerrainHeightTs(x + eps, z);
         const ny = 2 * eps;
@@ -5376,11 +5897,115 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
 }
 ```
 
-### File: `web\src\engine\world\atmosphereSystem.ts` | Size: 13259 bytes | Ext: `.ts` | Mod: 2026-11-30 00:39:08
+### File: `web\src\engine\wasmTypes.ts` | Size: 3548 bytes | Ext: `.ts` | Mod: 2026-11-30 17:09:14
+```typescript
+export interface IWorldMathEngine {
+  readonly isWasm: boolean;
+  readonly hasMeshOpt: boolean;
+  readonly hasMinimap: boolean;
+  readonly hasStaticChunks: boolean;
+  readonly hasPoseTilt: boolean;
+  build_terrain(): void;
+  build_terrain_chunk(cx: number, cz: number, gridSize: number): void;
+  take_terrain_positions(): Float32Array;
+  take_terrain_normals(): Float32Array;
+  take_terrain_uvs(): Float32Array;
+  take_terrain_colors(): Float32Array;
+  take_terrain_indices(): Uint32Array;
+  get_terrain_height(x: number, z: number): number;
+  get_mesh_terrain_height(x: number, z: number): number;
+  get_entity_ground_height(x: number, z: number): number;
+  is_inside_lake(x: number, z: number): boolean;
+  is_near_water(x: number, z: number): boolean;
+  resolve_player_pos(x: number, z: number, radius: number, outXyz: Float64Array): void;
+  resolve_entity_pos_3d(
+    x: number,
+    z: number,
+    radius: number,
+    stepHeight: number,
+    outXyz: Float64Array,
+  ): void;
+  resolve_entity_pose_3d(
+    x: number,
+    z: number,
+    rot: number,
+    radius: number,
+    stepHeight: number,
+    halfLen: number,
+    halfWidth: number,
+    outPose: Float64Array,
+  ): void;
+  sample_surface_tilt(
+    x: number,
+    z: number,
+    rot: number,
+    halfLen: number,
+    halfWidth: number,
+    stepHeight: number,
+    outTilt: Float32Array,
+  ): void;
+  calc_growth_visual_scale(growth: number): number;
+  layer_capacity(layerId: number): number;
+  cull_props_frustum(
+    camX: number,
+    camZ: number,
+    frustumPlanes: Float32Array,
+    treeNear: number,
+    treeFar: number,
+    rockNear: number,
+    rockFar: number,
+    detailMax: number,
+    densityLimit: number,
+  ): void;
+  write_layer_near_matrices(layerId: number, dst: Float32Array): number;
+  write_layer_far_matrices(layerId: number, dst: Float32Array): number;
+  build_minimap_rgba(pxSize: number): Uint8Array | null;
+  simplify_env_mesh(
+    positions: Float32Array,
+    normals: Float32Array,
+    uvs: Float32Array,
+    indices: Uint32Array,
+    targetTris: number,
+    alphaMask: boolean,
+  ): number;
+  take_opt_positions(): Float32Array;
+  take_opt_normals(): Float32Array;
+  take_opt_uvs(): Float32Array;
+  take_opt_indices(): Uint32Array;
+  prop_chunk_grid(): number;
+  chunk_layer_count(cx: number, cz: number, layerId: number): number;
+  write_chunk_layer_matrices(cx: number, cz: number, layerId: number, dst: Float32Array): number;
+  get_chunk_layer_bounds(cx: number, cz: number, layerId: number, outBounds: Float32Array): boolean;
+}
+export type RawRustEngine = Partial<IWorldMathEngine> & {
+  build_terrain: () => void;
+  take_terrain_positions: () => Float32Array;
+  take_terrain_normals: () => Float32Array;
+  take_terrain_uvs: () => Float32Array;
+  take_terrain_colors: () => Float32Array;
+  take_terrain_indices: () => Uint32Array;
+  get_terrain_height: (x: number, z: number) => number;
+  get_mesh_terrain_height: (x: number, z: number) => number;
+  get_entity_ground_height: (x: number, z: number) => number;
+  is_inside_lake: (x: number, z: number) => boolean;
+  is_near_water: (x: number, z: number) => boolean;
+  resolve_player_pos: (x: number, z: number, r: number, out: Float64Array) => void;
+  calc_growth_visual_scale: (g: number) => number;
+  layer_capacity: (id: number) => number;
+  cull_props?: (px: number, pz: number, tm: number, rm: number, dm: number, dl: number) => void;
+  write_layer_matrices?: (layerId: number, dst: Float32Array) => number;
+};
+```
+
+### File: `web\src\engine\world\atmosphereSystem.ts` | Size: 11819 bytes | Ext: `.ts` | Mod: 2026-11-30 19:14:08
 ```typescript
 import * as THREE from "three";
+import { clamp, float, max, mix, positionLocal, pow, uniform } from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
 import { getDinoSpec } from "../../config/species";
 import type { GraphicsQuality, WeatherType } from "../../types";
+import type { GameRenderer } from "../rendererFactory";
+import type { ShadowCascadeSystem } from "./shadowCascades";
 function lerp3(
   a: [number, number, number],
   b: [number, number, number],
@@ -5395,35 +6020,33 @@ function lerp3(
 export class AtmosphereSystem {
   private readonly scene: THREE.Scene;
   private readonly fog: THREE.Fog;
-  private readonly sunLight: THREE.DirectionalLight;
   private readonly hemiLight: THREE.HemisphereLight;
   private readonly nvLight: THREE.PointLight;
   private readonly skyDome: THREE.Mesh;
-  private readonly skyMat: THREE.ShaderMaterial;
+  private readonly skyMat: MeshBasicNodeMaterial;
+  private readonly uSkyHorizon = uniform(new THREE.Color(0.45, 0.61, 0.7));
+  private readonly uSkyZenith = uniform(new THREE.Color(0.18, 0.42, 0.72));
   private readonly sunOrb: THREE.Group;
   private readonly moonOrb: THREE.Mesh;
   private readonly starField: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
+  private readonly lightDirVec = new THREE.Vector3();
   private fogBlend = 0;
   private lightningFlash = 0;
   private nextLightningSec = 8;
-  private appliedShadowQuality: GraphicsQuality | null = null;
   public effectiveFogEnd = 340;
   public dayFactor = 1;
   public stormBlend = 0;
   public nvStrength = 0;
-  constructor(scene: THREE.Scene, initialQuality: GraphicsQuality) {
+  public readonly impostorLightTint = new THREE.Color(1, 1, 1);
+  public readonly skyHorizonColor = new THREE.Color(0x739cb3);
+  public readonly sunLightColor = new THREE.Color(0xfff0db);
+  public readonly sunDirection = new THREE.Vector3(0.4, 0.85, 0.3);
+  constructor(scene: THREE.Scene) {
     this.scene = scene;
     this.fog = new THREE.Fog(0x739cb3, 75, 220);
     scene.fog = this.fog;
     scene.background = new THREE.Color(0x739cb3);
-    this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.2);
-    this.sunLight.castShadow = true;
-    this.sunLight.shadow.camera.near = 5;
-    this.sunLight.shadow.camera.far = 220;
-    this.sunLight.shadow.bias = -0.0008;
-    this.applyShadowQuality(initialQuality);
-    scene.add(this.sunLight, this.sunLight.target);
     this.hemiLight = new THREE.HemisphereLight(0xdceeff, 0x3b4d38, 0.95);
     scene.add(this.hemiLight);
     this.nvLight = new THREE.PointLight(0xa6f5d1, 0, 55, 1.4);
@@ -5461,53 +6084,17 @@ export class AtmosphereSystem {
     this.starMat = mat;
     scene.add(this.starField);
   }
-  private applyShadowQuality(quality: GraphicsQuality): boolean {
-    if (this.appliedShadowQuality === quality) return false;
-    this.appliedShadowQuality = quality;
-    const size = quality === "high" ? 2048 : quality === "medium" ? 1024 : 512;
-    const d = quality === "high" ? 74 : quality === "medium" ? 52 : 34;
-    this.sunLight.shadow.mapSize.set(size, size);
-    this.sunLight.shadow.camera.left = -d;
-    this.sunLight.shadow.camera.right = d;
-    this.sunLight.shadow.camera.top = d;
-    this.sunLight.shadow.camera.bottom = -d;
-    this.sunLight.shadow.camera.updateProjectionMatrix();
-    if (this.sunLight.shadow.map) {
-      this.sunLight.shadow.map.dispose();
-      this.sunLight.shadow.map = null;
-    }
-    return true;
-  }
-  private createSkyDome(): { mesh: THREE.Mesh; mat: THREE.ShaderMaterial } {
+  private createSkyDome(): { mesh: THREE.Mesh; mat: MeshBasicNodeMaterial } {
     const geom = new THREE.SphereGeometry(580, 20, 12);
-    const mat = new THREE.ShaderMaterial({
-      uniforms: {
-        uHorizon: { value: new THREE.Color(0.45, 0.61, 0.7) },
-        uZenith: { value: new THREE.Color(0.18, 0.42, 0.72) },
-      },
-      vertexShader: /* glsl */ `
-        varying float vHeight;
-        void main() {
-          vHeight = clamp(position.y / 490.0, 0.0, 1.0);
-          gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
-        }
-      `,
-      fragmentShader: /* glsl */ `
-        uniform vec3 uHorizon;
-        uniform vec3 uZenith;
-        varying float vHeight;
-        void main() {
-          float g = vHeight > 0.0 ? pow(vHeight, 0.65) : 0.0;
-          gl_FragColor = vec4(mix(uHorizon, uZenith, g), 1.0);
-          #include <tonemapping_fragment>
-          #include <colorspace_fragment>
-        }
-      `,
+    const h = clamp(positionLocal.y.div(490.0), 0.0, 1.0);
+    const g = pow(max(h, float(0.0001)), float(0.65));
+    const mat = new MeshBasicNodeMaterial({
       side: THREE.BackSide,
       fog: false,
       depthWrite: false,
       toneMapped: true,
     });
+    mat.colorNode = mix(this.uSkyHorizon, this.uSkyZenith, g);
     const mesh = new THREE.Mesh(geom, mat);
     mesh.renderOrder = -10;
     return { mesh, mat };
@@ -5545,13 +6132,15 @@ export class AtmosphereSystem {
     dt: number,
     elapsed: number,
     focusPos: THREE.Vector3,
+    camera: THREE.PerspectiveCamera,
+    shadows: ShadowCascadeSystem,
     worldTime: number,
     weather: WeatherType,
     quality: GraphicsQuality,
     brightness: number,
     nightVision: boolean,
     myModel: string,
-    renderer: THREE.WebGLRenderer,
+    renderer: GameRenderer,
   ): void {
     const targetFog =
       weather === "fog" ? 1 : weather === "storm" ? 0.85 : weather === "rain" ? 0.55 : 0;
@@ -5590,8 +6179,8 @@ export class AtmosphereSystem {
       zenith = lerp3(zenith, [0.24, 0.22, 0.44], twilight * 0.4);
     }
     if (storm > 0.01) {
-      horizon = lerp3(horizon, [0.34, 0.40, 0.47], storm * (0.45 + day * 0.35));
-      zenith = lerp3(zenith, [0.20, 0.26, 0.34], storm * (0.45 + day * 0.35));
+      horizon = lerp3(horizon, [0.34, 0.4, 0.47], storm * (0.45 + day * 0.35));
+      zenith = lerp3(zenith, [0.2, 0.26, 0.34], storm * (0.45 + day * 0.35));
     }
     if (nv > 0.01) {
       horizon = lerp3(horizon, [0.02, 0.08, 0.05], nv * 0.85);
@@ -5602,6 +6191,7 @@ export class AtmosphereSystem {
       zenith = lerp3(zenith, [0.75, 0.86, 1.0], flash * 0.45);
     }
     this.fog.color.setRGB(horizon[0], horizon[1], horizon[2]);
+    this.skyHorizonColor.setRGB(horizon[0], horizon[1], horizon[2]);
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.setRGB(horizon[0], horizon[1], horizon[2]);
     }
@@ -5615,52 +6205,49 @@ export class AtmosphereSystem {
       0.65,
       Math.min(2.4, brightness * (1 + nv * 0.25 + flash * 0.55)),
     );
-    renderer.shadowMap.enabled = true;
-    this.sunLight.castShadow = true;
-    if (this.applyShadowQuality(quality)) {
-      renderer.shadowMap.needsUpdate = true;
-    }
-    const shadowTexel =
-      quality === "high"
-        ? (2 * 74) / 2048
-        : quality === "medium"
-          ? (2 * 52) / 1024
-          : (2 * 34) / 512;
-    const snapX = Math.round(focusPos.x / shadowTexel) * shadowTexel;
-    const snapY = Math.round(focusPos.y / shadowTexel) * shadowTexel;
-    const snapZ = Math.round(focusPos.z / shadowTexel) * shadowTexel;
+    let sunCol: [number, number, number];
+    let sunInt: number;
     if (day >= 0.22) {
-      this.sunLight.position.set(
-        snapX + sunDirX * 0.5,
-        snapY + Math.max(36, sunDirY),
-        snapZ + 30,
-      );
-      this.sunLight.intensity = (1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;
-      const c =
+      this.lightDirVec.set(-sunDirX * 0.5, -Math.max(36, sunDirY), -30).normalize();
+      sunInt = (1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;
+      sunCol =
         flash > 0.2
-          ? ([0.88, 0.95, 1.0] as [number, number, number])
+          ? [0.88, 0.95, 1.0]
           : twilight > 0.18
             ? lerp3([1.0, 0.94, 0.85], [1.0, 0.72, 0.48], twilight * 0.7)
-            : ([1.0, 0.94, 0.85] as [number, number, number]);
-      this.sunLight.color.setRGB(c[0], c[1], c[2]);
+            : [1.0, 0.94, 0.85];
     } else {
-      this.sunLight.position.set(
-        snapX - sunDirX * 0.5,
-        snapY + Math.max(42, Math.abs(sunDirY)),
-        snapZ - 27.5,
-      );
-      this.sunLight.intensity =
+      this.lightDirVec.set(sunDirX * 0.5, -Math.max(42, Math.abs(sunDirY)), 27.5).normalize();
+      sunInt =
         0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;
-      this.sunLight.color.setRGB(0.72, 0.83, 1.0);
+      sunCol = [0.72, 0.83, 1.0];
     }
-    this.sunLight.target.position.set(snapX, snapY, snapZ);
-    this.sunLight.target.updateMatrixWorld();
-    this.hemiLight.intensity = (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7;
-    const hc =
+    this.sunLightColor.setRGB(sunCol[0], sunCol[1], sunCol[2]);
+    this.sunDirection.copy(this.lightDirVec).negate();
+    shadows.update(
+      dt,
+      camera,
+      quality,
+      this.lightDirVec,
+      sunCol[0],
+      sunCol[1],
+      sunCol[2],
+      sunInt,
+    );
+    const hemiInt = (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7;
+    this.hemiLight.intensity = hemiInt;
+    const hc: [number, number, number] =
       nv > 0.25
-        ? ([0.65, 0.95, 0.82] as [number, number, number])
+        ? [0.65, 0.95, 0.82]
         : lerp3([0.32, 0.45, 0.68], [0.88, 0.93, 0.98], day);
     this.hemiLight.color.setRGB(hc[0], hc[1], hc[2]);
+    const sunW = sunInt * 0.36;
+    const hemiW = hemiInt * 0.58;
+    this.impostorLightTint.setRGB(
+      Math.min(1.5, sunCol[0] * sunW + hc[0] * hemiW),
+      Math.min(1.5, sunCol[1] * sunW + hc[1] * hemiW),
+      Math.min(1.5, sunCol[2] * sunW + hc[2] * hemiW),
+    );
     this.nvLight.visible = nv > 0.02;
     if (this.nvLight.visible) {
       this.nvLight.position.set(focusPos.x, focusPos.y + 8.5, focusPos.z);
@@ -5668,16 +6255,8 @@ export class AtmosphereSystem {
       this.nvLight.intensity = 65 * nv;
     }
     this.skyDome.position.set(focusPos.x, 0, focusPos.z);
-    (this.skyMat.uniforms.uHorizon.value as THREE.Color).setRGB(
-      horizon[0],
-      horizon[1],
-      horizon[2],
-    );
-    (this.skyMat.uniforms.uZenith.value as THREE.Color).setRGB(
-      zenith[0],
-      zenith[1],
-      zenith[2],
-    );
+    this.uSkyHorizon.value.setRGB(horizon[0], horizon[1], horizon[2]);
+    this.uSkyZenith.value.setRGB(zenith[0], zenith[1], zenith[2]);
     this.sunOrb.visible = sunDirY > -20 && storm < 0.7;
     if (this.sunOrb.visible) {
       this.sunOrb.position.set(
@@ -5703,8 +6282,6 @@ export class AtmosphereSystem {
   }
   public dispose(): void {
     this.scene.remove(
-      this.sunLight,
-      this.sunLight.target,
       this.hemiLight,
       this.nvLight,
       this.skyDome,
@@ -5724,6 +6301,375 @@ export class AtmosphereSystem {
     (this.moonOrb.material as THREE.Material).dispose();
     this.starField.geometry.dispose();
     this.starMat.dispose();
+  }
+}
+```
+
+### File: `web\src\engine\world\grassMaterial.ts` | Size: 5918 bytes | Ext: `.ts` | Mod: 2026-11-30 19:15:40
+```typescript
+import * as THREE from "three";
+import {
+  attribute,
+  clamp,
+  cos,
+  float,
+  length,
+  max,
+  mix,
+  positionLocal,
+  sin,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
+export const MAX_GRASS_TRAMPLERS = 5;
+export interface GrassMaterialBundle {
+  readonly material: MeshBasicNodeMaterial;
+  readonly uTime: { value: number };
+  readonly uWindStrength: { value: number };
+  readonly uWindSpeed: { value: number };
+  readonly uFocusPos: { value: THREE.Vector3 };
+  readonly uLightTint: { value: THREE.Color };
+  readonly uTramplers: ReadonlyArray<{ value: THREE.Vector4 }>;
+}
+/** Tạo cụm cỏ 2 lá bắt chéo (6 tam giác/cụm, không cần alphaTest -> 0% alpha overdraw). */
+export function createGrassTuftGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  const blades = [
+    { angle: 0, height: 1.0, lean: 0.14, width: 0.16 },
+    { angle: 1.08, height: 0.86, lean: -0.12, width: 0.14 },
+  ];
+  let baseVert = 0;
+  for (const b of blades) {
+    const c = Math.cos(b.angle);
+    const s = Math.sin(b.angle);
+    const hw = b.width * 0.5;
+    const mw = hw * 0.62;
+    const midY = b.height * 0.54;
+    const midZ = b.lean * 0.42;
+    const pts: Array<[number, number, number, number]> = [
+      [-hw, 0, 0, 0],
+      [hw, 0, 0, 0],
+      [-mw, midY, midZ, 0.55],
+      [mw, midY, midZ, 0.55],
+      [0, b.height, b.lean, 1.0],
+    ];
+    for (const [lx, ly, lz, v] of pts) {
+      positions.push(lx * c - lz * s, ly, lx * s + lz * c);
+      uvs.push(0.5, v);
+    }
+    indices.push(
+      baseVert,
+      baseVert + 1,
+      baseVert + 2,
+      baseVert + 1,
+      baseVert + 3,
+      baseVert + 2,
+      baseVert + 2,
+      baseVert + 3,
+      baseVert + 4,
+    );
+    baseVert += 5;
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  return geom;
+}
+/** Tạo NodeMaterial TSL cho cỏ: tự uốn theo gió/bão và rẽ lối khi khủng long đi qua (WebGPU & WebGL2). */
+export function createInteractiveGrassMaterial(): GrassMaterialBundle {
+  const uTime = uniform(0);
+  const uWindStrength = uniform(0.24);
+  const uWindSpeed = uniform(2.1);
+  const uFocusPos = uniform(new THREE.Vector3());
+  const uLightTint = uniform(new THREE.Color(1, 1, 1));
+  const uTramplers = Array.from({ length: MAX_GRASS_TRAMPLERS }, () =>
+    uniform(new THREE.Vector4(0, -999, 0, 0.001)),
+  );
+  // aGrassPos = (worldX, worldY, worldZ, scale), aGrassMeta = (yaw, tint01, visible01)
+  const aPos = attribute("aGrassPos", "vec4");
+  const aMeta = attribute("aGrassMeta", "vec3");
+  const instPos = aPos.xyz;
+  const h = uv().y;
+  const bend = h.mul(h);
+  // Làm mượt rìa 25m -> 31.5m để cỏ mọc lên êm ái, không bị bật đột ngột
+  const distToFocus = length(
+    vec2(instPos.x.sub(uFocusPos.x), instPos.z.sub(uFocusPos.z)),
+  );
+  const edgeT = clamp(distToFocus.sub(25.0).div(6.5), 0.0, 1.0);
+  const edgeFade = float(1.0).sub(
+    edgeT.mul(edgeT).mul(float(3.0).sub(edgeT.mul(2.0))),
+  );
+  const finalScale = aPos.w.mul(aMeta.z).mul(edgeFade);
+  // Xoay cụm cỏ quanh trục Y theo góc ngẫu nhiên cố định
+  const cosY = cos(aMeta.x);
+  const sinY = sin(aMeta.x);
+  const rotX = positionLocal.x.mul(cosY).sub(positionLocal.z.mul(sinY));
+  const rotZ = positionLocal.x.mul(sinY).add(positionLocal.z.mul(cosY));
+  // Tính lực rẽ cỏ & đè rạp từ 5 khủng long gần nhất
+  let pushX: Node<"float"> = float(0.0);
+  let pushZ: Node<"float"> = float(0.0);
+  let flatten: Node<"float"> = float(0.0);
+  for (const uDino of uTramplers) {
+    const dx = instPos.x.sub(uDino.x);
+    const dz = instPos.z.sub(uDino.z);
+    const d = length(vec2(dx, dz));
+    const rad = max(uDino.w, float(0.001));
+    const t = clamp(d.sub(0.15).div(rad), 0.0, 1.0);
+    const weight = float(1.0).sub(t.mul(t).mul(float(3.0).sub(t.mul(2.0))));
+    const invD = float(1.0).div(max(d, float(0.08)));
+    pushX = pushX.add(dx.mul(invD).mul(weight));
+    pushZ = pushZ.add(dz.mul(invD).mul(weight));
+    flatten = max(flatten, weight);
+  }
+  // Sóng gió hai tầng (mềm lúc trời quang, quật mạnh khi mưa bão)
+  const windPhase = uTime
+    .mul(uWindSpeed)
+    .add(instPos.x.mul(0.22))
+    .add(instPos.z.mul(0.18))
+    .add(aMeta.y.mul(6.283));
+  const windWave = sin(windPhase)
+    .mul(0.65)
+    .add(sin(windPhase.mul(2.3)).mul(0.35));
+  const windCalm = float(1.0).sub(flatten.mul(0.75));
+  const windX = windWave.mul(uWindStrength).mul(bend).mul(windCalm);
+  const windZ = windWave.mul(uWindStrength.mul(0.45)).mul(bend).mul(windCalm);
+  const tramplePush = finalScale.mul(0.95).mul(h);
+  const squashY = float(1.0).sub(flatten.mul(0.72));
+  const worldPos = instPos.add(
+    vec3(
+      rotX.mul(finalScale).add(windX).add(pushX.mul(tramplePush)),
+      positionLocal.y.mul(finalScale).mul(squashY),
+      rotZ.mul(finalScale).add(windZ).add(pushZ.mul(tramplePush)),
+    ),
+  );
+  // Gradient AO tự nhiên: chân cỏ tối hòa mặt đất, ngọn cỏ sáng ánh nắng
+  const rootColor = vec3(0.11, 0.21, 0.09);
+  const tipColor = mix(vec3(0.31, 0.49, 0.19), vec3(0.45, 0.55, 0.22), aMeta.y);
+  const material = new MeshBasicNodeMaterial({
+    side: THREE.DoubleSide,
+    fog: true,
+    toneMapped: true,
+  });
+  material.positionNode = worldPos;
+  material.colorNode = mix(rootColor, tipColor, h).mul(uLightTint);
+  return {
+    material,
+    uTime,
+    uWindStrength,
+    uWindSpeed,
+    uFocusPos,
+    uLightTint,
+    uTramplers,
+  };
+}
+```
+
+### File: `web\src\engine\world\grassSystem.ts` | Size: 7788 bytes | Ext: `.ts` | Mod: 2026-11-30 19:05:31
+```typescript
+import * as THREE from "three";
+import { WORLD_CONFIG } from "../../config/world";
+import { playersMutable } from "../../store/mutableCache";
+import type { GraphicsQuality, WeatherType } from "../../types";
+import type { IWorldMathEngine } from "../wasmBridge";
+import {
+  createGrassTuftGeometry,
+  createInteractiveGrassMaterial,
+  type GrassMaterialBundle,
+  MAX_GRASS_TRAMPLERS,
+} from "./grassMaterial";
+const FIELD_SPAN = 64;
+const HALF_SPAN = FIELD_SPAN * 0.5;
+const MAX_TUFTS = 4800;
+const QUALITY_COUNTS: Record<GraphicsQuality, number> = {
+  low: 1600,
+  medium: 3000,
+  high: MAX_TUFTS,
+};
+// Dãy R2 chuẩn blue-noise: mọi tiền tố 0..N đều rải đều mặt đất, không vón cục hay kẻ ô
+const R2_A1 = 0.7548776662466927;
+const R2_A2 = 0.5698402909980532;
+export class InteractiveGrassSystem {
+  private readonly scene: THREE.Scene;
+  private readonly math: IWorldMathEngine;
+  private readonly bundle: GrassMaterialBundle;
+  private readonly geom: THREE.InstancedBufferGeometry;
+  private readonly mesh: THREE.Mesh;
+  private readonly baseX = new Float32Array(MAX_TUFTS);
+  private readonly baseZ = new Float32Array(MAX_TUFTS);
+  private readonly posScale = new Float32Array(MAX_TUFTS * 4);
+  private readonly meta = new Float32Array(MAX_TUFTS * 3);
+  private readonly posAttr: THREE.InstancedBufferAttribute;
+  private readonly metaAttr: THREE.InstancedBufferAttribute;
+  private lastWrapX = 99999;
+  private lastWrapZ = 99999;
+  private lastQuality: GraphicsQuality | null = null;
+  private readonly nearestPool: Array<{
+    x: number;
+    y: number;
+    z: number;
+    r: number;
+    distSq: number;
+  }> = [];
+  constructor(scene: THREE.Scene, math: IWorldMathEngine) {
+    this.scene = scene;
+    this.math = math;
+    this.bundle = createInteractiveGrassMaterial();
+    const baseTuft = createGrassTuftGeometry();
+    this.geom = new THREE.InstancedBufferGeometry();
+    this.geom.index = baseTuft.index;
+    this.geom.setAttribute("position", baseTuft.getAttribute("position"));
+    this.geom.setAttribute("uv", baseTuft.getAttribute("uv"));
+    this.geom.instanceCount = QUALITY_COUNTS.low;
+    for (let i = 0; i < MAX_TUFTS; i++) {
+      const u = (0.5 + i * R2_A1) % 1;
+      const v = (0.5 + i * R2_A2) % 1;
+      this.baseX[i] = (u - 0.5) * FIELD_SPAN;
+      this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
+      this.posScale[i * 4] = Number.NaN;
+      this.posScale[i * 4 + 1] = 0;
+      this.posScale[i * 4 + 2] = Number.NaN;
+      this.posScale[i * 4 + 3] = 0.58 + ((i * 37) % 100) * 0.0052; // cao 0.58m .. 1.10m
+      this.meta[i * 3] = ((i * 2.3999632) % (Math.PI * 2));
+      this.meta[i * 3 + 1] = ((i * 73) % 100) / 100;
+      this.meta[i * 3 + 2] = 0;
+    }
+    this.posAttr = new THREE.InstancedBufferAttribute(this.posScale, 4);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    this.metaAttr = new THREE.InstancedBufferAttribute(this.meta, 3);
+    this.metaAttr.setUsage(THREE.DynamicDrawUsage);
+    this.geom.setAttribute("aGrassPos", this.posAttr);
+    this.geom.setAttribute("aGrassMeta", this.metaAttr);
+    this.mesh = new THREE.Mesh(this.geom, this.bundle.material);
+    this.mesh.frustumCulled = false;
+    this.mesh.castShadow = false;
+    this.mesh.receiveShadow = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
+    this.scene.add(this.mesh);
+  }
+  private wrapFieldAround(
+    cx: number,
+    cz: number,
+    activeCount: number,
+    forceAll: boolean,
+  ): void {
+    const waterCut = WORLD_CONFIG.waterLevel + 0.18;
+    const islandLim = WORLD_CONFIG.islandLimit - 6;
+    let changed = false;
+    for (let i = 0; i < activeCount; i++) {
+      const bx = this.baseX[i];
+      const bz = this.baseZ[i];
+      const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
+      const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
+      const po = i * 4;
+      if (!forceAll && this.posScale[po] === wx && this.posScale[po + 2] === wz) {
+        continue;
+      }
+      changed = true;
+      this.posScale[po] = wx;
+      this.posScale[po + 2] = wz;
+      const outOfBounds = Math.abs(wx) > islandLim || Math.abs(wz) > islandLim;
+      if (outOfBounds || this.math.is_inside_lake(wx, wz)) {
+        this.posScale[po + 1] = -20;
+        this.meta[i * 3 + 2] = 0;
+        continue;
+      }
+      const wy = this.math.get_mesh_terrain_height(wx, wz);
+      const validTerrain = wy >= waterCut && wy <= 16.5;
+      this.posScale[po + 1] = wy - 0.04;
+      this.meta[i * 3 + 2] = validTerrain ? 1 : 0;
+    }
+    if (changed) {
+      this.posAttr.clearUpdateRanges();
+      this.posAttr.addUpdateRange(0, activeCount * 4);
+      this.posAttr.needsUpdate = true;
+      this.metaAttr.clearUpdateRanges();
+      this.metaAttr.addUpdateRange(0, activeCount * 3);
+      this.metaAttr.needsUpdate = true;
+    }
+  }
+  private syncTramplers(focusPos: THREE.Vector3): void {
+    const slots = this.bundle.uTramplers;
+    const focusGround = this.math.get_mesh_terrain_height(focusPos.x, focusPos.z);
+    const focusOnGround = Math.abs(focusPos.y - focusGround) < 4.5;
+    let slotIdx = 0;
+    if (focusOnGround) {
+      slots[0].value.set(focusPos.x, focusPos.y, focusPos.z, 1.85);
+      slotIdx = 1;
+    }
+    const pool = this.nearestPool;
+    pool.length = 0;
+    const maxDistSq = (HALF_SPAN + 4) * (HALF_SPAN + 4);
+    for (const id in playersMutable) {
+      const p = playersMutable[id];
+      if (!p || p.isDead) continue;
+      const dx = p.x - focusPos.x;
+      const dz = p.z - focusPos.z;
+      const dSq = dx * dx + dz * dz;
+      if (dSq > maxDistSq) continue;
+      if (focusOnGround && dSq < 0.85) {
+        // Cập nhật bán kính rẽ cỏ chuẩn theo giai đoạn trưởng thành của người chơi
+        slots[0].value.w = 1.05 + (p.growth ?? 0.6) * 1.15;
+        continue;
+      }
+      pool.push({
+        x: p.x,
+        y: p.y ?? focusPos.y,
+        z: p.z,
+        r: 1.0 + (p.growth ?? 0.85) * 1.15,
+        distSq: dSq,
+      });
+    }
+    if (pool.length > 1) {
+      pool.sort((a, b) => a.distSq - b.distSq);
+    }
+    for (let i = 0; i < pool.length && slotIdx < MAX_GRASS_TRAMPLERS; i++) {
+      const d = pool[i];
+      slots[slotIdx++].value.set(d.x, d.y, d.z, d.r);
+    }
+    while (slotIdx < MAX_GRASS_TRAMPLERS) {
+      slots[slotIdx++].value.set(0, -999, 0, 0.001);
+    }
+  }
+  public update(
+    elapsed: number,
+    focusPos: THREE.Vector3,
+    weather: WeatherType,
+    quality: GraphicsQuality,
+    lightTint: THREE.Color,
+  ): void {
+    const activeCount = QUALITY_COUNTS[quality];
+    const qualityChanged = quality !== this.lastQuality;
+    if (qualityChanged) {
+      this.lastQuality = quality;
+      this.geom.instanceCount = activeCount;
+    }
+    const dx = focusPos.x - this.lastWrapX;
+    const dz = focusPos.z - this.lastWrapZ;
+    if (qualityChanged || dx * dx + dz * dz > 2.25) {
+      this.lastWrapX = focusPos.x;
+      this.lastWrapZ = focusPos.z;
+      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, qualityChanged);
+    }
+    const isStorm = weather === "storm";
+    const isRain = weather === "rain";
+    this.bundle.uTime.value = elapsed;
+    this.bundle.uWindStrength.value = isStorm ? 0.56 : isRain ? 0.36 : 0.22;
+    this.bundle.uWindSpeed.value = isStorm ? 4.4 : isRain ? 3.0 : 2.0;
+    this.bundle.uFocusPos.value.copy(focusPos);
+    this.bundle.uLightTint.value.copy(lightTint);
+    this.syncTramplers(focusPos);
+  }
+  public dispose(): void {
+    this.scene.remove(this.mesh);
+    this.geom.dispose();
+    this.bundle.material.dispose();
   }
 }
 ```
@@ -5968,17 +6914,207 @@ export async function simplifyGeometryCached(
 }
 ```
 
-### File: `web\src\engine\world\propInstancer.ts` | Size: 9078 bytes | Ext: `.ts` | Mod: 2026-11-30 00:27:13
+### File: `web\src\engine\world\nightFireflies.ts` | Size: 7149 bytes | Ext: `.ts` | Mod: 2026-11-30 19:13:39
+```typescript
+import * as THREE from "three";
+import {
+  attribute,
+  clamp,
+  cos,
+  float,
+  length,
+  mix,
+  positionLocal,
+  pow,
+  sin,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
+import { WORLD_CONFIG } from "../../config/world";
+import type { GraphicsQuality } from "../../types";
+import type { IWorldMathEngine } from "../wasmBridge";
+const FIELD_SPAN = 56;
+const MAX_FIREFLIES = 150;
+const QUALITY_COUNTS: Record<GraphicsQuality, number> = {
+  low: 55,
+  medium: 95,
+  high: MAX_FIREFLIES,
+};
+const R2_A1 = 0.7548776662466927;
+const R2_A2 = 0.5698402909980532;
+/**
+ * Hệ thống đom đóm & bào tử phát sáng sinh học ban đêm (1 Draw Call, 0% CPU ban ngày).
+ * Chạy 100% trên GPU bằng NodeMaterial TSL + AdditiveBlending.
+ */
+export class NightFirefliesSystem {
+  private readonly scene: THREE.Scene;
+  private readonly math: IWorldMathEngine;
+  private readonly geom: THREE.InstancedBufferGeometry;
+  private readonly mat: MeshBasicNodeMaterial;
+  private readonly mesh: THREE.Mesh;
+  private readonly uTime = uniform(0);
+  private readonly uNightAlpha = uniform(0);
+  private readonly uCamRight = uniform(new THREE.Vector3(1, 0, 0));
+  private readonly uCamUp = uniform(new THREE.Vector3(0, 1, 0));
+  private readonly baseX = new Float32Array(MAX_FIREFLIES);
+  private readonly baseZ = new Float32Array(MAX_FIREFLIES);
+  private readonly posSize = new Float32Array(MAX_FIREFLIES * 4);
+  private readonly posAttr: THREE.InstancedBufferAttribute;
+  private lastWrapX = 99999;
+  private lastWrapZ = 99999;
+  private lastQuality: GraphicsQuality | null = null;
+  constructor(scene: THREE.Scene, math: IWorldMathEngine) {
+    this.scene = scene;
+    this.math = math;
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.geom = new THREE.InstancedBufferGeometry();
+    this.geom.index = quad.index;
+    this.geom.setAttribute("position", quad.getAttribute("position"));
+    this.geom.setAttribute("uv", quad.getAttribute("uv"));
+    this.geom.instanceCount = QUALITY_COUNTS.low;
+    const meta = new Float32Array(MAX_FIREFLIES * 3);
+    for (let i = 0; i < MAX_FIREFLIES; i++) {
+      const u = (0.5 + i * R2_A1) % 1;
+      const v = (0.5 + i * R2_A2) % 1;
+      this.baseX[i] = (u - 0.5) * FIELD_SPAN;
+      this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
+      this.posSize[i * 4] = Number.NaN;
+      this.posSize[i * 4 + 1] = 0;
+      this.posSize[i * 4 + 2] = Number.NaN;
+      this.posSize[i * 4 + 3] = 0.24 + ((i * 29) % 100) * 0.0026; // kích thước 0.24m..0.50m
+      meta[i * 3] = ((i * 3.17) % (Math.PI * 2));       // phase
+      meta[i * 3 + 1] = 0.9 + ((i * 53) % 100) * 0.014; // tốc độ bay/chớp
+      meta[i * 3 + 2] = ((i * 71) % 100) / 100;         // pha màu vàng-lục / ngọc
+    }
+    this.posAttr = new THREE.InstancedBufferAttribute(this.posSize, 4);
+    this.posAttr.setUsage(THREE.DynamicDrawUsage);
+    const metaAttr = new THREE.InstancedBufferAttribute(meta, 3);
+    metaAttr.setUsage(THREE.StaticDrawUsage);
+    this.geom.setAttribute("aFlyPosSize", this.posAttr);
+    this.geom.setAttribute("aFlyMeta", metaAttr);
+    const aPos = attribute("aFlyPosSize", "vec4");
+    const aMeta = attribute("aFlyMeta", "vec3");
+    const t = this.uTime.mul(aMeta.y).add(aMeta.x);
+    const drift = vec3(
+      sin(t.mul(0.85)).mul(1.15),
+      sin(t.mul(1.35)).mul(0.55),
+      cos(t.mul(0.78)).mul(1.15),
+    );
+    const pulse = sin(t.mul(2.4)).mul(0.4).add(0.6);
+    const size = aPos.w.mul(float(0.75).add(pulse.mul(0.35)));
+    const center = aPos.xyz.add(drift);
+    const worldPos = center
+      .add(this.uCamRight.mul(positionLocal.x.mul(size)))
+      .add(this.uCamUp.mul(positionLocal.y.mul(size)));
+    const distCenter = length(uv().sub(vec2(0.5, 0.5))).mul(2.0);
+    const softGlow = pow(clamp(float(1.0).sub(distCenter), 0.0, 1.0), float(2.4));
+    const glowColor = mix(vec3(0.65, 0.96, 0.35), vec3(1.0, 0.88, 0.38), aMeta.z);
+    this.mat = new MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      blending: THREE.AdditiveBlending,
+      fog: true,
+      toneMapped: false,
+    });
+    this.mat.positionNode = worldPos;
+    this.mat.colorNode = glowColor.mul(1.35);
+    this.mat.opacityNode = softGlow.mul(pulse).mul(this.uNightAlpha);
+    this.mesh = new THREE.Mesh(this.geom, this.mat);
+    this.mesh.visible = false;
+    this.mesh.frustumCulled = false;
+    this.mesh.matrixAutoUpdate = false;
+    this.mesh.updateMatrix();
+    this.mesh.renderOrder = 6;
+    this.scene.add(this.mesh);
+  }
+  private wrapFieldAround(cx: number, cz: number, count: number, forceAll: boolean): void {
+    const islandLim = WORLD_CONFIG.islandLimit - 8;
+    let changed = false;
+    for (let i = 0; i < count; i++) {
+      const bx = this.baseX[i];
+      const bz = this.baseZ[i];
+      const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
+      const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
+      const po = i * 4;
+      if (!forceAll && this.posSize[po] === wx && this.posSize[po + 2] === wz) {
+        continue;
+      }
+      changed = true;
+      this.posSize[po] = wx;
+      this.posSize[po + 2] = wz;
+      if (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim) {
+        this.posSize[po + 1] = -30;
+        continue;
+      }
+      const gy = this.math.get_entity_ground_height(wx, wz);
+      const floatH = 0.75 + ((i * 43) % 100) * 0.028; // lơ lửng cao 0.75m .. 3.55m
+      this.posSize[po + 1] = gy + floatH;
+    }
+    if (changed) {
+      this.posAttr.clearUpdateRanges();
+      this.posAttr.addUpdateRange(0, count * 4);
+      this.posAttr.needsUpdate = true;
+    }
+  }
+  public update(
+    elapsed: number,
+    focusPos: THREE.Vector3,
+    camera: THREE.PerspectiveCamera,
+    dayFactor: number,
+    stormBlend: number,
+    quality: GraphicsQuality,
+  ): void {
+    const nightAlpha = Math.max(
+      0,
+      Math.min(0.95, (1 - dayFactor * 2.0) * (1 - stormBlend * 0.85)),
+    );
+    if (nightAlpha <= 0.02) {
+      this.mesh.visible = false;
+      return;
+    }
+    this.mesh.visible = true;
+    const activeCount = QUALITY_COUNTS[quality];
+    const qualityChanged = quality !== this.lastQuality;
+    if (qualityChanged) {
+      this.lastQuality = quality;
+      this.geom.instanceCount = activeCount;
+    }
+    const dx = focusPos.x - this.lastWrapX;
+    const dz = focusPos.z - this.lastWrapZ;
+    if (qualityChanged || dx * dx + dz * dz > 16) {
+      this.lastWrapX = focusPos.x;
+      this.lastWrapZ = focusPos.z;
+      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, qualityChanged);
+    }
+    const e = camera.matrixWorld.elements;
+    this.uCamRight.value.set(e[0], e[1], e[2]);
+    this.uCamUp.value.set(e[4], e[5], e[6]);
+    this.uTime.value = elapsed;
+    this.uNightAlpha.value = nightAlpha;
+  }
+  public dispose(): void {
+    this.scene.remove(this.mesh);
+    this.geom.dispose();
+    this.mat.dispose();
+  }
+}
+```
+
+### File: `web\src\engine\world\propInstancer.ts` | Size: 10309 bytes | Ext: `.ts` | Mod: 2026-11-30 18:56:57
 ```typescript
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { WORLD_CONFIG } from "../../config/world";
 import type { GraphicsQuality } from "../../types";
+import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   createStaticChunkMesh,
-  disposePreparedSubMeshes,
-  type PreparedSubMesh,
+  disposePreparedLayerAssets,
+  type PreparedLayerAssets,
   prepareLayerSubMeshes,
 } from "./propLayerBuilder";
 import {
@@ -5986,10 +7122,14 @@ import {
   PROP_LAYER_CONFIGS,
   QUALITY_LOD_SETTINGS,
 } from "./propLayerConfig";
+import {
+  type BakedTreeImpostor,
+  createImpostorChunkMesh,
+} from "./treeImpostorBaker";
 interface ChunkLayerEntry {
   layerId: number;
   near: THREE.InstancedMesh[];
-  far: THREE.InstancedMesh[];
+  far: THREE.Mesh[];
 }
 interface StaticChunkCell {
   cx: number;
@@ -6000,8 +7140,8 @@ interface StaticChunkCell {
   maxZ: number;
   layers: ChunkLayerEntry[];
 }
-const BOUNDS_PADDING_M = 12;
-function setVisibility(list: THREE.InstancedMesh[], visible: boolean): void {
+const BOUNDS_PADDING_M = 8;
+function setVisibility(list: THREE.Mesh[], visible: boolean): void {
   for (const m of list) {
     if (m.visible !== visible) m.visible = visible;
   }
@@ -6010,7 +7150,9 @@ export class PropInstancer {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
   private readonly loader: GLTFLoader;
+  private readonly renderer: GameRenderer;
   private readonly chunkCells: StaticChunkCell[] = [];
+  private readonly impostors: BakedTreeImpostor[] = [];
   private readonly gridSize: number;
   private readonly timers: number[] = [];
   private readonly boundsBuf = new Float32Array(6);
@@ -6023,11 +7165,13 @@ export class PropInstancer {
     scene: THREE.Scene,
     math: IWorldMathEngine,
     loader: GLTFLoader,
+    renderer: GameRenderer,
     initialQuality: GraphicsQuality,
   ) {
     this.scene = scene;
     this.math = math;
     this.loader = loader;
+    this.renderer = renderer;
     this.lastQuality = initialQuality;
     this.gridSize = Math.max(0, math.prop_chunk_grid());
     if (this.gridSize > 0) {
@@ -6061,18 +7205,19 @@ export class PropInstancer {
   }
   private async loadLayer(cfg: LayerConfig): Promise<void> {
     if (this.math.layer_capacity(cfg.layerId) <= 0) return;
-    let subMeshes: PreparedSubMesh[] = [];
+    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null };
     try {
       const gltf = await this.loader.loadAsync(cfg.url);
       if (this.disposed) return;
-      subMeshes = await prepareLayerSubMeshes(
+      assets = await prepareLayerSubMeshes(
         gltf.scene,
         cfg,
         this.math,
+        this.renderer,
         () => this.disposed,
       );
-      if (this.disposed || subMeshes.length === 0) {
-        disposePreparedSubMeshes(subMeshes);
+      if (this.disposed || assets.subMeshes.length === 0) {
+        disposePreparedLayerAssets(assets);
         return;
       }
       const allowShadow = this.lastQuality !== "low";
@@ -6085,7 +7230,12 @@ export class PropInstancer {
         const count = this.math.chunk_layer_count(cell.cx, cell.cz, cfg.layerId);
         if (count <= 0) continue;
         const matrixBuf = new Float32Array(count * 16);
-        const written = this.math.write_chunk_layer_matrices(cell.cx, cell.cz, cfg.layerId, matrixBuf);
+        const written = this.math.write_chunk_layer_matrices(
+          cell.cx,
+          cell.cz,
+          cfg.layerId,
+          matrixBuf,
+        );
         if (written <= 0) continue;
         const chunkBox = new THREE.Box3();
         if (this.math.get_chunk_layer_bounds(cell.cx, cell.cz, cfg.layerId, this.boundsBuf)) {
@@ -6100,29 +7250,63 @@ export class PropInstancer {
         chunkSphere.radius += BOUNDS_PADDING_M;
         chunkBox.expandByScalar(BOUNDS_PADDING_M);
         const nears: THREE.InstancedMesh[] = [];
-        const fars: THREE.InstancedMesh[] = [];
-        for (const sub of subMeshes) {
+        const fars: THREE.Mesh[] = [];
+        for (const sub of assets.subMeshes) {
           const nearInst = createStaticChunkMesh(
-            sub.nearGeom, sub.material, written, matrixBuf, chunkBox, chunkSphere, castShadow, receiveShadow,
+            sub.nearGeom,
+            sub.material,
+            written,
+            matrixBuf,
+            chunkBox,
+            chunkSphere,
+            castShadow,
+            receiveShadow,
           );
           this.scene.add(nearInst);
           nears.push(nearInst);
-          if (sub.farGeom) {
+          if (!assets.impostor && sub.farGeom) {
             const farInst = createStaticChunkMesh(
-              sub.farGeom, sub.material, written, matrixBuf, chunkBox, chunkSphere, false, false,
+              sub.farGeom,
+              sub.material,
+              written,
+              matrixBuf,
+              chunkBox,
+              chunkSphere,
+              false,
+              false,
             );
             this.scene.add(farInst);
             fars.push(farInst);
           }
         }
+        if (assets.impostor) {
+          const impMesh = createImpostorChunkMesh(
+            assets.impostor,
+            written,
+            matrixBuf,
+            chunkBox,
+            chunkSphere,
+          );
+          this.scene.add(impMesh);
+          fars.push(impMesh);
+        }
         cell.layers.push({ layerId: cfg.layerId, near: nears, far: fars });
         mountedChunks++;
       }
-      if (mountedChunks === 0) disposePreparedSubMeshes(subMeshes);
-      else this.dirty = true;
+      if (mountedChunks === 0) {
+        disposePreparedLayerAssets(assets);
+      } else {
+        if (assets.impostor) this.impostors.push(assets.impostor);
+        this.dirty = true;
+      }
     } catch (err) {
-      disposePreparedSubMeshes(subMeshes);
+      disposePreparedLayerAssets(assets);
       console.warn(`[PropInstancer] Không tải được ${cfg.url}:`, err);
+    }
+  }
+  public syncImpostorLighting(lightTint: THREE.Color): void {
+    for (const imp of this.impostors) {
+      imp.lightTintUniform.value.copy(lightTint);
     }
   }
   public update(
@@ -6134,7 +7318,7 @@ export class PropInstancer {
     const qualityChanged = quality !== this.lastQuality;
     const fogChanged = Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;
     const movedSq = camera.position.distanceToSquared(this.lastCamPos);
-    if (!this.dirty && !qualityChanged && !fogChanged && movedSq <= 36) return;
+    if (!this.dirty && !qualityChanged && !fogChanged && movedSq <= 16) return;
     this.dirty = false;
     this.lastQuality = quality;
     this.lastFogEnd = effectiveFogEnd;
@@ -6192,13 +7376,13 @@ export class PropInstancer {
     const disposedMaps = new Set<THREE.Texture>();
     for (const cell of this.chunkCells) {
       for (const entry of cell.layers) {
-        for (const inst of [...entry.near, ...entry.far]) {
-          this.scene.remove(inst);
-          if (!disposedGeoms.has(inst.geometry)) {
-            disposedGeoms.add(inst.geometry);
-            inst.geometry.dispose();
+        for (const m of [...entry.near, ...entry.far]) {
+          this.scene.remove(m);
+          if (!disposedGeoms.has(m.geometry)) {
+            disposedGeoms.add(m.geometry);
+            m.geometry.dispose();
           }
-          const mat = inst.material as THREE.Material;
+          const mat = m.material as THREE.Material;
           if (!disposedMats.has(mat)) {
             disposedMats.add(mat);
             if (mat instanceof THREE.MeshLambertMaterial && mat.map && !disposedMaps.has(mat.map)) {
@@ -6211,14 +7395,19 @@ export class PropInstancer {
       }
       cell.layers.length = 0;
     }
+    for (const imp of this.impostors) {
+      imp.renderTarget.dispose();
+    }
+    this.impostors.length = 0;
     this.chunkCells.length = 0;
   }
 }
 ```
 
-### File: `web\src\engine\world\propLayerBuilder.ts` | Size: 5807 bytes | Ext: `.ts` | Mod: 2026-11-30 00:25:56
+### File: `web\src\engine\world\propLayerBuilder.ts` | Size: 6824 bytes | Ext: `.ts` | Mod: 2026-11-30 18:56:46
 ```typescript
 import * as THREE from "three";
+import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   disposeUnusedStandardMaps,
@@ -6226,10 +7415,16 @@ import {
   simplifyGeometryCached,
 } from "./meshSimplify";
 import type { LayerConfig } from "./propLayerConfig";
+import { bindShadowMaterial } from "./shadowCascades";
+import { type BakedTreeImpostor, bakeTreeImpostor } from "./treeImpostorBaker";
 export interface PreparedSubMesh {
   nearGeom: THREE.BufferGeometry;
   farGeom: THREE.BufferGeometry | null;
   material: THREE.MeshLambertMaterial;
+}
+export interface PreparedLayerAssets {
+  subMeshes: PreparedSubMesh[];
+  impostor: BakedTreeImpostor | null;
 }
 const EXCLUDED_KEYWORDS = [
   "human", "man", "person", "character", "figure", "scale", "ref", "dummy", "mannequin",
@@ -6238,9 +7433,9 @@ function isExcludedMesh(name: string): boolean {
   const low = name.toLowerCase();
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
-export function disposePreparedSubMeshes(list: PreparedSubMesh[]): void {
+export function disposePreparedLayerAssets(assets: PreparedLayerAssets): void {
   const mats = new Set<THREE.Material>();
-  for (const item of list) {
+  for (const item of assets.subMeshes) {
     item.nearGeom.dispose();
     item.farGeom?.dispose();
     if (!mats.has(item.material)) {
@@ -6248,6 +7443,10 @@ export function disposePreparedSubMeshes(list: PreparedSubMesh[]): void {
       item.material.map?.dispose();
       item.material.dispose();
     }
+  }
+  if (assets.impostor) {
+    assets.impostor.material.dispose();
+    assets.impostor.renderTarget.dispose();
   }
 }
 export function createStaticChunkMesh(
@@ -6275,13 +7474,13 @@ export function createStaticChunkMesh(
   inst.visible = false;
   return inst;
 }
-/** Chuẩn hóa tâm gốc (X, Z) + đáy Y=0, chuyển MeshLambertMaterial và rút gọn LOD có cache IndexedDB. */
 export async function prepareLayerSubMeshes(
   gltfScene: THREE.Group,
   cfg: LayerConfig,
   math: IWorldMathEngine,
+  renderer: GameRenderer,
   isDisposed: () => boolean,
-): Promise<PreparedSubMesh[]> {
+): Promise<PreparedLayerAssets> {
   gltfScene.updateMatrixWorld(true);
   const keptMeshes: THREE.Mesh[] = [];
   gltfScene.traverse((obj) => {
@@ -6298,7 +7497,6 @@ export async function prepareLayerSubMeshes(
     }
     keptMeshes.push(obj);
   });
-  // Tính offset căn đáy Y=0 và tâm X/Z dựa trên đúng những mesh giữ lại (ưu tiên thân cây với spruce_tree)
   const anchorBox = new THREE.Box3();
   const trunkBox = new THREE.Box3();
   let hasTrunkBox = false;
@@ -6320,7 +7518,8 @@ export async function prepareLayerSubMeshes(
     offsetY = -refBox.min.y;
   }
   const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
-  const result: PreparedSubMesh[] = [];
+  const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3;
+  const subMeshes: PreparedSubMesh[] = [];
   for (let meshIdx = 0; meshIdx < keptMeshes.length; meshIdx++) {
     const obj = keptMeshes[meshIdx];
     const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
@@ -6332,6 +7531,14 @@ export async function prepareLayerSubMeshes(
     }
     baseGeom.deleteAttribute("tangent");
     baseGeom.computeBoundingBox();
+    if (isRockLayer && baseGeom.boundingBox) {
+      const b = baseGeom.boundingBox;
+      const halfX = Math.max(0.01, (b.max.x - b.min.x) * 0.5);
+      const halfZ = Math.max(0.01, (b.max.z - b.min.z) * 0.5);
+      const heightY = Math.max(0.01, b.max.y - b.min.y);
+      baseGeom.scale(1 / halfX, 1 / heightY, 1 / halfZ);
+      baseGeom.computeBoundingBox();
+    }
     const map = std.map ?? null;
     if (map) map.anisotropy = 1;
     const useLeafMask = cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
@@ -6344,19 +7551,20 @@ export async function prepareLayerSubMeshes(
       material.alphaTest = cfg.alphaCutoff;
       material.transparent = false;
     }
+    bindShadowMaterial(material);
     const nearGeom = await simplifyGeometryCached(
       math,
       baseGeom,
-      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v2`,
+      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v3`,
       cfg.nearTargetTris,
       useLeafMask,
     );
     let farGeom: THREE.BufferGeometry | null = null;
-    if (!isDisposed() && cfg.farTargetTris > 0) {
+    if (!isDisposed() && !isTreeLayer && cfg.farTargetTris > 0) {
       const candidate = await simplifyGeometryCached(
         math,
         baseGeom,
-        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v2`,
+        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v3`,
         cfg.farTargetTris,
         useLeafMask,
       );
@@ -6377,16 +7585,23 @@ export async function prepareLayerSubMeshes(
       farGeom?.dispose();
       material.map?.dispose();
       material.dispose();
-      disposePreparedSubMeshes(result);
-      return [];
+      disposePreparedLayerAssets({ subMeshes, impostor: null });
+      return { subMeshes: [], impostor: null };
     }
-    result.push({ nearGeom, farGeom, material });
+    subMeshes.push({ nearGeom, farGeom, material });
   }
-  return result;
+  let impostor: BakedTreeImpostor | null = null;
+  if (isTreeLayer && subMeshes.length > 0 && !isDisposed()) {
+    impostor = bakeTreeImpostor(
+      renderer,
+      subMeshes.map((s) => ({ geometry: s.nearGeom, material: s.material })),
+    );
+  }
+  return { subMeshes, impostor };
 }
 ```
 
-### File: `web\src\engine\world\propLayerConfig.ts` | Size: 1984 bytes | Ext: `.ts` | Mod: 2026-11-30 00:25:54
+### File: `web\src\engine\world\propLayerConfig.ts` | Size: 2050 bytes | Ext: `.ts` | Mod: 2026-11-30 01:16:03
 ```typescript
 import envManifest from "../../../../shared/env_manifest.json";
 import type { GraphicsQuality } from "../../types";
@@ -6414,8 +7629,8 @@ export const PROP_LAYER_CONFIGS: LayerConfig[] = [
     alphaMask: false,
     alphaCutoff: 0,
     stageDelayMs: 30,
-    nearTargetTris: 2200,
-    farTargetTris: 650,
+    nearTargetTris: 1600,
+    farTargetTris: 500,
     maxSubMeshes: 1,
   },
   {
@@ -6424,59 +7639,222 @@ export const PROP_LAYER_CONFIGS: LayerConfig[] = [
     alphaMask: false,
     alphaCutoff: 0,
     stageDelayMs: 90,
-    nearTargetTris: 2200,
-    farTargetTris: 650,
+    nearTargetTris: 1600,
+    farTargetTris: 500,
     maxSubMeshes: 1,
   },
   {
     layerId: 2,
     url: `/${envManifest.spruceTree}`,
     alphaMask: true,
-    alphaCutoff: 0.15,
+    alphaCutoff: 0.42,
     stageDelayMs: 180,
-    nearTargetTris: 6500,
-    farTargetTris: 2200,
+    nearTargetTris: 4600,
+    farTargetTris: 1600,
   },
   {
     layerId: 3,
     url: `/${envManifest.pineSapling}`,
     alphaMask: true,
-    alphaCutoff: 0.15,
+    alphaCutoff: 0.42,
     stageDelayMs: 300,
-    nearTargetTris: 7500,
-    farTargetTris: 2400,
+    nearTargetTris: 5200,
+    farTargetTris: 1800,
   },
   {
     layerId: 4,
     url: `/${envManifest.fern}`,
     alphaMask: true,
-    alphaCutoff: 0.15,
+    alphaCutoff: 0.42,
     stageDelayMs: 450,
-    nearTargetTris: 2400,
+    nearTargetTris: 1500,
     farTargetTris: 0,
   },
   {
     layerId: 5,
     url: `/${envManifest.weed}`,
     alphaMask: true,
-    alphaCutoff: 0.15,
+    alphaCutoff: 0.42,
     stageDelayMs: 600,
-    nearTargetTris: 2600,
+    nearTargetTris: 1600,
     farTargetTris: 0,
   },
 ];
 export const QUALITY_LOD_SETTINGS: Record<GraphicsQuality, QualityLodConfig> = {
-  low: { treeNear: 105, treeFar: 250, rockNear: 90, rockFar: 225, detailDist: 105 },
-  medium: { treeNear: 155, treeFar: 330, rockNear: 125, rockFar: 280, detailDist: 150 },
-  high: { treeNear: 220, treeFar: 420, rockNear: 175, rockFar: 360, detailDist: 210 },
+  low: {
+    treeNear: 85,
+    treeFar: 230,
+    rockNear: 75,
+    rockFar: 210,
+    detailDist: 75,
+  },
+  medium: {
+    treeNear: 135,
+    treeFar: 310,
+    rockNear: 110,
+    rockFar: 270,
+    detailDist: 120,
+  },
+  high: {
+    treeNear: 195,
+    treeFar: 400,
+    rockNear: 160,
+    rockFar: 350,
+    detailDist: 175,
+  },
 };
 ```
 
-### File: `web\src\engine\world\terrainChunks.ts` | Size: 2575 bytes | Ext: `.ts` | Mod: 2026-11-29 23:54:04
+### File: `web\src\engine\world\shadowCascades.ts` | Size: 4839 bytes | Ext: `.ts` | Mod: 2026-11-30 18:59:24
+```typescript
+import * as THREE from "three";
+import { CSMShadowNode } from "three/examples/jsm/csm/CSMShadowNode.js";
+import type { GraphicsQuality } from "../../types";
+/**
+ * Giữ lại để tương thích ngược với các module cũ:
+ * Với WebGPURenderer + CSMShadowNode, mọi vật liệu nhận sáng tự động ăn bóng đa tầng không cần vá GLSL.
+ */
+export function bindShadowMaterial(
+  _mat: THREE.Material | THREE.Material[] | null | undefined,
+): void {
+  // No-op trên kiến trúc NodeMaterial / CSMShadowNode
+}
+export function bindShadowObject(_root: THREE.Object3D): void {
+  // No-op trên kiến trúc NodeMaterial / CSMShadowNode
+}
+function shadowConfigFor(quality: GraphicsQuality): {
+  mapSize: number;
+  maxFar: number;
+} {
+  if (quality === "high") return { mapSize: 1536, maxFar: 195 };
+  if (quality === "medium") return { mapSize: 1024, maxFar: 150 };
+  return { mapSize: 512, maxFar: 115 };
+}
+export class ShadowCascadeSystem {
+  private readonly scene: THREE.Scene;
+  private readonly sunLight: THREE.DirectionalLight;
+  private readonly csm: CSMShadowNode;
+  private appliedQuality: GraphicsQuality;
+  private lastFov = 0;
+  private lastAspect = 0;
+  private shadowAccum = 0;
+  constructor(
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+    initialQuality: GraphicsQuality,
+  ) {
+    this.scene = scene;
+    this.appliedQuality = initialQuality;
+    const cfg = shadowConfigFor(initialQuality);
+    this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.0);
+    this.sunLight.position.set(50, 100, 35);
+    this.sunLight.castShadow = true;
+    this.sunLight.shadow.mapSize.set(cfg.mapSize, cfg.mapSize);
+    this.sunLight.shadow.camera.near = 1;
+    this.sunLight.shadow.camera.far = 260;
+    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.normalBias = 0.04;
+    this.sunLight.shadow.autoUpdate = false;
+    this.sunLight.shadow.needsUpdate = true;
+    this.csm = new CSMShadowNode(this.sunLight, {
+      cascades: 2,
+      maxFar: cfg.maxFar,
+      mode: "practical",
+      lightMargin: 45,
+    });
+    this.csm.fade = true;
+    (this.sunLight.shadow as unknown as { shadowNode?: CSMShadowNode }).shadowNode =
+      this.csm;
+    this.scene.add(this.sunLight, this.sunLight.target);
+    this.lastFov = camera.fov;
+    this.lastAspect = camera.aspect;
+  }
+  public onCameraProjectionChanged(): void {
+    if (this.csm.camera) {
+      this.csm.updateFrustums();
+    }
+    this.markDirty();
+  }
+  public markDirty(): void {
+    this.sunLight.shadow.needsUpdate = true;
+    for (const light of this.csm.lights) {
+      const sh = light.shadow;
+      if (!sh) continue;
+      sh.autoUpdate = false;
+      sh.needsUpdate = true;
+    }
+  }
+  public update(
+    dt: number,
+    camera: THREE.PerspectiveCamera,
+    quality: GraphicsQuality,
+    lightDir: THREE.Vector3,
+    colorR: number,
+    colorG: number,
+    colorB: number,
+    intensity: number,
+  ): void {
+    let frustumDirty = false;
+    if (quality !== this.appliedQuality) {
+      this.appliedQuality = quality;
+      const cfg = shadowConfigFor(quality);
+      this.csm.maxFar = cfg.maxFar;
+      this.sunLight.shadow.mapSize.set(cfg.mapSize, cfg.mapSize);
+      for (const light of this.csm.lights) {
+        const sh = light.shadow;
+        if (!sh) continue;
+        sh.mapSize.set(cfg.mapSize, cfg.mapSize);
+        if (sh.map) {
+          sh.map.dispose();
+          sh.map = null;
+        }
+      }
+      frustumDirty = true;
+    }
+    if (
+      Math.abs(camera.fov - this.lastFov) > 0.3 ||
+      Math.abs(camera.aspect - this.lastAspect) > 0.005
+    ) {
+      this.lastFov = camera.fov;
+      this.lastAspect = camera.aspect;
+      frustumDirty = true;
+    }
+    if (frustumDirty && this.csm.camera) {
+      this.csm.updateFrustums();
+      this.markDirty();
+    }
+    // Đặt nguồn sáng ngược hướng chiếu lightDir (lightDir đi từ mặt trời xuống mặt đất)
+    this.sunLight.position.set(
+      -lightDir.x * 100,
+      -lightDir.y * 100,
+      -lightDir.z * 100,
+    );
+    this.sunLight.target.position.set(0, 0, 0);
+    this.sunLight.target.updateMatrixWorld();
+    this.sunLight.intensity = intensity;
+    this.sunLight.color.setRGB(colorR, colorG, colorB);
+    // Shadow Amortization: cập nhật bóng 15Hz (Low) / 20Hz (Medium) / 30Hz (High)
+    const interval = quality === "low" ? 0.066 : quality === "medium" ? 0.05 : 0.033;
+    this.shadowAccum += dt;
+    if (this.shadowAccum >= interval) {
+      this.shadowAccum = 0;
+      this.markDirty();
+    }
+  }
+  public dispose(): void {
+    this.csm.dispose();
+    this.scene.remove(this.sunLight, this.sunLight.target);
+    this.sunLight.dispose();
+  }
+}
+```
+
+### File: `web\src\engine\world\terrainChunks.ts` | Size: 2671 bytes | Ext: `.ts` | Mod: 2026-11-30 18:05:02
 ```typescript
 import * as THREE from "three";
 import envManifest from "../../../../shared/env_manifest.json";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { bindShadowMaterial } from "./shadowCascades";
 const CHUNK_GRID = 4; // 4×4 = 16 mảnh địa hình độc lập
 export class TerrainChunkSystem {
   private readonly group = new THREE.Group();
@@ -6496,6 +7874,7 @@ export class TerrainChunkSystem {
       map: this.texture,
       vertexColors: true,
     });
+    bindShadowMaterial(this.material);
     for (let cz = 0; cz < CHUNK_GRID; cz++) {
       for (let cx = 0; cx < CHUNK_GRID; cx++) {
         math.build_terrain_chunk(cx, cz, CHUNK_GRID);
@@ -6534,62 +7913,444 @@ export class TerrainChunkSystem {
 }
 ```
 
-### File: `web\src\engine\world\waterSystem.ts` | Size: 3225 bytes | Ext: `.ts` | Mod: 2026-11-29 22:00:04
+### File: `web\src\engine\world\treeImpostorBaker.ts` | Size: 8950 bytes | Ext: `.ts` | Mod: 2026-11-30 22:22:00
+```typescript
+import * as THREE from "three";
+import {
+  atan,
+  attribute,
+  cameraPosition,
+  clamp,
+  dot,
+  float,
+  floor,
+  fract,
+  length,
+  max,
+  mix,
+  mod,
+  normalWorld,
+  positionLocal,
+  select,
+  texture,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
+import type { GameRenderer } from "../rendererFactory";
+export interface ImpostorSourcePart {
+  geometry: THREE.BufferGeometry;
+  material: THREE.MeshLambertMaterial;
+}
+export interface BakedTreeImpostor {
+  readonly width: number;
+  readonly height: number;
+  readonly centerY: number;
+  readonly material: MeshBasicNodeMaterial;
+  readonly lightTintUniform: { value: THREE.Color };
+  readonly renderTarget: THREE.RenderTarget;
+}
+const ATLAS_COLS = 4;
+const ATLAS_ROWS = 2;
+const SLICE_COUNT = ATLAS_COLS * ATLAS_ROWS;
+const CELL_SIZE = 256;
+/** Tạo Mesh Impostor tĩnh cho 1 chunk rừng (7 float/cây, 2 tam giác/cây). */
+export function createImpostorChunkMesh(
+  impostor: BakedTreeImpostor,
+  count: number,
+  matrices: Float32Array,
+  box: THREE.Box3,
+  sphere: THREE.Sphere,
+): THREE.Mesh {
+  const baseQuad = new THREE.PlaneGeometry(impostor.width, impostor.height);
+  baseQuad.translate(0, impostor.centerY, 0);
+  const geom = new THREE.InstancedBufferGeometry();
+  geom.index = baseQuad.index;
+  geom.setAttribute("position", baseQuad.getAttribute("position"));
+  geom.setAttribute("uv", baseQuad.getAttribute("uv"));
+  geom.instanceCount = count;
+  const posScale = new Float32Array(count * 4);
+  const fwdScaleY = new Float32Array(count * 3);
+  for (let i = 0; i < count; i++) {
+    const o = i * 16;
+    const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
+    const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
+    const fx = matrices[o + 8];
+    const fz = matrices[o + 10];
+    const fLen = Math.hypot(fx, fz) || 1;
+    posScale[i * 4] = matrices[o + 12];
+    posScale[i * 4 + 1] = matrices[o + 13];
+    posScale[i * 4 + 2] = matrices[o + 14];
+    posScale[i * 4 + 3] = sx;
+    fwdScaleY[i * 3] = fx / fLen;
+    fwdScaleY[i * 3 + 1] = fz / fLen;
+    fwdScaleY[i * 3 + 2] = sy;
+  }
+  const posAttr = new THREE.InstancedBufferAttribute(posScale, 4);
+  posAttr.setUsage(THREE.StaticDrawUsage);
+  const fwdAttr = new THREE.InstancedBufferAttribute(fwdScaleY, 3);
+  fwdAttr.setUsage(THREE.StaticDrawUsage);
+  geom.setAttribute("aInstPosScale", posAttr);
+  geom.setAttribute("aInstFwdScaleY", fwdAttr);
+  geom.boundingBox = box.clone();
+  geom.boundingSphere = sphere.clone();
+  const mesh = new THREE.Mesh(geom, impostor.material);
+  mesh.frustumCulled = true;
+  mesh.castShadow = false;
+  mesh.receiveShadow = false;
+  mesh.matrixAutoUpdate = false;
+  mesh.updateMatrix();
+  mesh.visible = false;
+  return mesh;
+}
+/** Tạo vật liệu TSL trung tính cho bước nướng Atlas (kẹp RGB >= 0.03 để tách tuyệt đối khỏi nền đen). */
+function createBakePartMaterial(
+  srcMat: THREE.MeshLambertMaterial,
+): MeshBasicNodeMaterial {
+  const mat = new MeshBasicNodeMaterial({
+    side: srcMat.side,
+    fog: false,
+    toneMapped: false,
+  });
+  const hemi = normalWorld.y.mul(0.5).add(0.5);
+  const shade = mix(float(0.62), float(1.12), hemi);
+  const uTint = uniform(srcMat.color.clone());
+  if (srcMat.map) {
+    const tex = texture(srcMat.map);
+    mat.colorNode = max(tex.rgb.mul(uTint).mul(shade), vec3(0.03, 0.03, 0.03));
+    if (srcMat.alphaTest > 0) {
+      mat.alphaTest = srcMat.alphaTest;
+      mat.opacityNode = tex.a;
+    }
+  } else {
+    mat.colorNode = max(uTint.mul(shade), vec3(0.03, 0.03, 0.03));
+  }
+  return mat;
+}
+/**
+ * Nướng 8 góc nhìn 360° của cây trong 1 lượt render duy nhất (lưới 4x2),
+ * tránh hoàn toàn lỗi setViewport/setScissor và clearAlpha trên WebGPURenderer.
+ */
+export function bakeTreeImpostor(
+  renderer: GameRenderer,
+  parts: ImpostorSourcePart[],
+): BakedTreeImpostor | null {
+  if (parts.length === 0) return null;
+  const bounds = new THREE.Box3();
+  for (const p of parts) {
+    if (!p.geometry.boundingBox) p.geometry.computeBoundingBox();
+    if (p.geometry.boundingBox) bounds.union(p.geometry.boundingBox);
+  }
+  if (bounds.isEmpty()) return null;
+  const radiusXZ =
+    Math.max(
+      0.25,
+      Math.abs(bounds.min.x),
+      Math.abs(bounds.max.x),
+      Math.abs(bounds.min.z),
+      Math.abs(bounds.max.z),
+    ) * 1.06;
+  const minY = Math.min(0, bounds.min.y);
+  const maxY = Math.max(minY + 0.5, bounds.max.y);
+  const treeH = maxY - minY;
+  const cellW = radiusXZ * 2.12;
+  const cellH = treeH * 1.06;
+  const padY = (cellH - treeH) * 0.5;
+  const centerY = (minY + maxY) * 0.5;
+  const bakeScene = new THREE.Scene();
+  const bakeMats = parts.map((p) => createBakePartMaterial(p.material));
+  for (let i = 0; i < SLICE_COUNT; i++) {
+    const col = i % ATLAS_COLS;
+    const row = Math.floor(i / ATLAS_COLS);
+    const cellGroup = new THREE.Group();
+    cellGroup.position.set(
+      (col - 1.5) * cellW,
+      (row - 1) * cellH + padY - minY,
+      0,
+    );
+    cellGroup.rotation.y = -(i / SLICE_COUNT) * Math.PI * 2;
+    for (let pIdx = 0; pIdx < parts.length; pIdx++) {
+      cellGroup.add(new THREE.Mesh(parts[pIdx].geometry, bakeMats[pIdx]));
+    }
+    bakeScene.add(cellGroup);
+  }
+  const atlasW = ATLAS_COLS * CELL_SIZE;
+  const atlasH = ATLAS_ROWS * CELL_SIZE;
+  const rt = new THREE.RenderTarget(atlasW, atlasH, {
+    minFilter: THREE.LinearFilter,
+    magFilter: THREE.LinearFilter,
+    format: THREE.RGBAFormat,
+    generateMipmaps: false,
+    depthBuffer: true,
+  });
+  rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
+  const halfW = (ATLAS_COLS * cellW) * 0.5;
+  const halfH = (ATLAS_ROWS * cellH) * 0.5;
+  const cam = new THREE.OrthographicCamera(
+    -halfW,
+    halfW,
+    halfH,
+    -halfH,
+    0.1,
+    radiusXZ * 10 + 10,
+  );
+  cam.position.set(0, 0, radiusXZ * 4 + 2);
+  cam.lookAt(0, 0, 0);
+  cam.updateMatrixWorld();
+  const prevTarget = renderer.getRenderTarget();
+  const prevClearColor = new THREE.Color();
+  renderer.getClearColor(prevClearColor);
+  const prevClearAlpha = renderer.getClearAlpha();
+  const prevShadow = renderer.shadowMap.enabled;
+  const prevTone = renderer.toneMapping;
+  const prevAutoClear = renderer.autoClear;
+  renderer.shadowMap.enabled = false;
+  renderer.toneMapping = THREE.NoToneMapping;
+  renderer.autoClear = true;
+  renderer.setRenderTarget(rt);
+  renderer.setClearColor(0x000000, 0);
+  renderer.render(bakeScene, cam);
+  renderer.setRenderTarget(prevTarget);
+  renderer.setClearColor(prevClearColor, prevClearAlpha);
+  renderer.shadowMap.enabled = prevShadow;
+  renderer.toneMapping = prevTone;
+  renderer.autoClear = prevAutoClear;
+  for (const m of bakeMats) m.dispose();
+  // Dựng vật liệu Billboard 8 góc nhìn bằng TSL (cắt sạch nền bằng cả alpha lẫn color-key)
+  const uLightTint = uniform(new THREE.Color(1, 1, 1));
+  const aPosScale = attribute("aInstPosScale", "vec4");
+  const aFwdScaleY = attribute("aInstFwdScaleY", "vec3");
+  const instPos = aPosScale.xyz;
+  const scaleX = aPosScale.w;
+  const instFwd = aFwdScaleY.xy;
+  const scaleY = aFwdScaleY.z;
+  const toCamRaw = vec2(
+    cameraPosition.x.sub(instPos.x),
+    cameraPosition.z.sub(instPos.z),
+  );
+  const toCam = toCamRaw.div(max(length(toCamRaw), float(0.001)));
+  const billRight = vec3(toCam.y, float(0.0), toCam.x.negate());
+  const instRight = vec2(instFwd.y, instFwd.x.negate());
+  const angle = atan(dot(toCam, instRight), dot(toCam, instFwd));
+  const normA = fract(angle.div(6.2831853).add(1.0625));
+  const slice = floor(normA.mul(8.0));
+  const col = mod(slice, 4.0);
+  const row = floor(slice.mul(0.25));
+  const baseUv = uv();
+  const safeU = clamp(baseUv.x, 0.004, 0.996);
+  const safeV = clamp(baseUv.y, 0.004, 0.996);
+  const atlasV = float(1.0).sub(row.add(safeV).mul(0.5));
+  const atlasUv = vec2(col.add(safeU).mul(0.25), atlasV);
+  const texSample = texture(rt.texture, atlasUv);
+  const maxRgb = max(texSample.r, max(texSample.g, texSample.b));
+  const hasTree = maxRgb.greaterThan(0.015);
+  const maskAlpha = select(hasTree, texSample.a, float(0.0));
+  const material = new MeshBasicNodeMaterial({
+    side: THREE.DoubleSide,
+    alphaTest: 0.42,
+    fog: true,
+    toneMapped: true,
+  });
+  material.positionNode = instPos
+    .add(billRight.mul(positionLocal.x.mul(scaleX)))
+    .add(vec3(float(0.0), positionLocal.y.mul(scaleY), float(0.0)));
+  material.colorNode = texSample.rgb.mul(uLightTint);
+  material.opacityNode = maskAlpha;
+  return {
+    width: cellW,
+    height: cellH,
+    centerY,
+    material,
+    lightTintUniform: uLightTint,
+    renderTarget: rt,
+  };
+}
+```
+
+### File: `web\src\engine\world\waterMaterial.ts` | Size: 5793 bytes | Ext: `.ts` | Mod: 2026-11-30 19:07:27
+```typescript
+import * as THREE from "three";
+import {
+  cameraPosition,
+  clamp,
+  cos,
+  dot,
+  float,
+  length,
+  max,
+  mix,
+  positionLocal,
+  positionWorld,
+  pow,
+  sin,
+  uniform,
+  uv,
+  vec2,
+  vec3,
+} from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
+export interface WaterMaterialBundle {
+  readonly material: MeshBasicNodeMaterial;
+  readonly uTime: { value: number };
+  readonly uStorm: { value: number };
+  readonly uDayFactor: { value: number };
+  readonly uDeepColor: { value: THREE.Color };
+  readonly uShallowColor: { value: THREE.Color };
+  readonly uSkyColor: { value: THREE.Color };
+  readonly uSunColor: { value: THREE.Color };
+  readonly uSunDir: { value: THREE.Vector3 };
+}
+/** Tạo đĩa mặt nước chia vòng đồng tâm nằm sẵn trên mặt phẳng XZ (hỗ trợ sóng đỉnh mượt). */
+export function createWaterDiscGeometry(
+  radius: number,
+  radialSegs = 40,
+  rings = 8,
+): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+  for (let r = 0; r <= rings; r++) {
+    const t = r / rings;
+    const rad = t * radius;
+    for (let s = 0; s <= radialSegs; s++) {
+      const a = (s / radialSegs) * Math.PI * 2;
+      const ca = Math.cos(a);
+      const sa = Math.sin(a);
+      positions.push(ca * rad, 0, sa * rad);
+      uvs.push(0.5 + ca * t * 0.5, 0.5 + sa * t * 0.5);
+    }
+  }
+  const stride = radialSegs + 1;
+  for (let r = 0; r < rings; r++) {
+    for (let s = 0; s < radialSegs; s++) {
+      const a = r * stride + s;
+      const b = (r + 1) * stride + s;
+      const c = (r + 1) * stride + s + 1;
+      const d = r * stride + s + 1;
+      indices.push(a, d, b, b, d, c);
+    }
+  }
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  geom.computeBoundingSphere();
+  geom.computeBoundingBox();
+  return geom;
+}
+/** Tạo NodeMaterial TSL cho mặt nước: sóng 2 tầng, phản chiếu Fresnel, ánh nắng & bọt ven bờ động. */
+export function createTslWaterMaterial(): WaterMaterialBundle {
+  const uTime = uniform(0);
+  const uStorm = uniform(0);
+  const uDayFactor = uniform(1);
+  const uDeepColor = uniform(new THREE.Color(0.03, 0.25, 0.38));
+  const uShallowColor = uniform(new THREE.Color(0.08, 0.5, 0.6));
+  const uSkyColor = uniform(new THREE.Color(0.56, 0.72, 0.8));
+  const uSunColor = uniform(new THREE.Color(1.0, 0.94, 0.85));
+  const uSunDir = uniform(new THREE.Vector3(0.4, 0.85, 0.3));
+  const rNorm = clamp(length(uv().sub(vec2(0.5, 0.5))).mul(2.0), 0.0, 1.0);
+  // 1. Sóng mặt nước 2 chiều (giảm biên độ sát mép bờ để không hở đất)
+  const w1 = sin(positionWorld.x.mul(0.28).add(uTime.mul(1.8)));
+  const w2 = cos(positionWorld.z.mul(0.32).sub(uTime.mul(1.45)));
+  const shoreDamp = float(1.0).sub(clamp(rNorm.sub(0.82).div(0.18), 0.0, 1.0));
+  const waveAmp = float(0.045).add(uStorm.mul(0.07));
+  const dy = w1.add(w2).mul(waveAmp).mul(shoreDamp);
+  // 2. Pháp tuyến gợn sóng thủ tục + Phản chiếu bầu trời Fresnel
+  const ripScale = float(1.0).add(uStorm.mul(0.9));
+  const nx = cos(positionWorld.x.mul(0.75).add(uTime.mul(2.2)))
+    .mul(0.075)
+    .add(sin(positionWorld.z.mul(1.15).sub(uTime.mul(1.7))).mul(0.045))
+    .mul(ripScale);
+  const nz = sin(positionWorld.z.mul(0.82).add(uTime.mul(1.9)))
+    .mul(0.075)
+    .add(cos(positionWorld.x.mul(1.05).add(uTime.mul(2.4))).mul(0.045))
+    .mul(ripScale);
+  const nRaw = vec3(nx, float(1.0), nz);
+  const N = nRaw.div(max(length(nRaw), float(0.001)));
+  const vRaw = cameraPosition.sub(positionWorld);
+  const V = vRaw.div(max(length(vRaw), float(0.001)));
+  const ndv = clamp(dot(N, V), 0.0, 1.0);
+  const fresnel = float(0.06).add(
+    float(0.72).mul(pow(float(1.0).sub(ndv), float(3.2))),
+  );
+  // 3. Ánh lấp lánh mặt trời / mặt trăng trên mặt hồ
+  const hRaw = uSunDir.add(V);
+  const H = hRaw.div(max(length(hRaw), float(0.001)));
+  const specPower = pow(max(dot(N, H), float(0.0)), float(64.0));
+  const spec = specPower
+    .mul(uDayFactor.mul(0.85).add(0.22))
+    .mul(float(1.0).sub(uStorm.mul(0.75)));
+  // 4. Sắc nước sâu -> nông & vòng bọt sóng đánh ven bờ
+  const waterBase = mix(uDeepColor, uShallowColor, pow(rNorm, float(1.6)));
+  const foamWave = sin(
+    rNorm.mul(26.0).sub(uTime.mul(2.6)).add(positionWorld.x.mul(0.35)),
+  )
+    .mul(0.5)
+    .add(0.5);
+  const shoreBand = clamp(rNorm.sub(0.83).div(0.14), 0.0, 1.0);
+  const outerFade = float(1.0).sub(clamp(rNorm.sub(0.95).div(0.05), 0.0, 1.0));
+  const foamMask = shoreBand
+    .mul(outerFade)
+    .mul(float(0.35).add(foamWave.mul(0.65)));
+  const litWater = mix(waterBase, uSkyColor, fresnel).add(uSunColor.mul(spec));
+  const foamColor = mix(vec3(0.65, 0.8, 0.88), vec3(0.95, 0.99, 1.0), uDayFactor);
+  const edgeAlpha = float(1.0).sub(clamp(rNorm.sub(0.92).div(0.08), 0.0, 1.0));
+  const baseAlpha = mix(float(0.82), float(0.94), fresnel);
+  const material = new MeshBasicNodeMaterial({
+    transparent: true,
+    side: THREE.DoubleSide,
+    depthWrite: false,
+    fog: true,
+    toneMapped: true,
+  });
+  material.positionNode = positionLocal.add(vec3(float(0.0), dy, float(0.0)));
+  material.colorNode = mix(litWater, foamColor, clamp(foamMask, 0.0, 0.82));
+  material.opacityNode = max(baseAlpha.mul(edgeAlpha), foamMask.mul(0.68));
+  return {
+    material,
+    uTime,
+    uStorm,
+    uDayFactor,
+    uDeepColor,
+    uShallowColor,
+    uSkyColor,
+    uSunColor,
+    uSunDir,
+  };
+}
+```
+
+### File: `web\src\engine\world\waterSystem.ts` | Size: 2493 bytes | Ext: `.ts` | Mod: 2026-11-30 19:07:58
 ```typescript
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
-interface WaterEntry {
-  mesh: THREE.Mesh;
-  foam: THREE.Mesh;
-  baseY: number;
-  phase: number;
-}
+import {
+  createTslWaterMaterial,
+  createWaterDiscGeometry,
+  type WaterMaterialBundle,
+} from "./waterMaterial";
 export class WaterSystem {
   private readonly group = new THREE.Group();
-  private readonly entries: WaterEntry[] = [];
-  private readonly waterMat: THREE.MeshLambertMaterial;
-  private readonly foamMat: THREE.MeshBasicMaterial;
+  private readonly bundle: WaterMaterialBundle;
   private readonly geometries: THREE.BufferGeometry[] = [];
   constructor(scene: THREE.Scene) {
-    this.waterMat = new THREE.MeshLambertMaterial({
-      color: new THREE.Color(0.05, 0.42, 0.56),
-      transparent: true,
-      opacity: 0.82,
-      side: THREE.DoubleSide,
-    });
-    this.foamMat = new THREE.MeshBasicMaterial({
-      color: new THREE.Color(0.84, 0.96, 1.0),
-      transparent: true,
-      opacity: 0.28,
-      side: THREE.DoubleSide,
-      depthWrite: false,
-    });
+    this.bundle = createTslWaterMaterial();
     const w = WORLD_CONFIG;
     const specs = [
-      { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 5.5, phase: 0 },
-      {
-        x: w.highlandLakeX,
-        z: w.highlandLakeZ,
-        r: w.highlandLakeRadius + 6.5,
-        phase: 1.7,
-      },
+      { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 6.2 },
+      { x: w.highlandLakeX, z: w.highlandLakeZ, r: w.highlandLakeRadius + 7.2 },
     ];
     for (const sp of specs) {
-      const waterGeom = new THREE.CircleGeometry(sp.r, 36);
-      const foamGeom = new THREE.RingGeometry(
-        Math.max(1, sp.r - 1.5),
-        sp.r + 0.45,
-        36,
-      );
-      this.geometries.push(waterGeom, foamGeom);
-      const mesh = new THREE.Mesh(waterGeom, this.waterMat);
-      mesh.rotation.x = -Math.PI / 2;
+      const geom = createWaterDiscGeometry(sp.r, 40, 8);
+      this.geometries.push(geom);
+      const mesh = new THREE.Mesh(geom, this.bundle.material);
       mesh.position.set(sp.x, w.waterLevel, sp.z);
-      const foam = new THREE.Mesh(foamGeom, this.foamMat);
-      foam.rotation.x = -Math.PI / 2;
-      foam.position.set(sp.x, w.waterLevel + 0.03, sp.z);
-      this.group.add(mesh, foam);
-      this.entries.push({ mesh, foam, baseY: w.waterLevel, phase: sp.phase });
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      mesh.renderOrder = 2;
+      this.group.add(mesh);
     }
     scene.add(this.group);
   }
@@ -6598,73 +8359,90 @@ export class WaterSystem {
     day: number,
     storm: number,
     nvStrength: number,
+    skyColor: THREE.Color,
+    sunColor: THREE.Color,
+    sunDir: THREE.Vector3,
   ): void {
-    const waveAmp = 0.035 + storm * 0.055;
-    for (const w of this.entries) {
-      const wave = Math.sin(elapsed * 1.5 + w.phase);
-      w.mesh.position.y = w.baseY + wave * waveAmp;
-      w.foam.position.y = w.baseY + 0.03 + wave * waveAmp;
-      const fs = 1 + wave * 0.008;
-      w.foam.scale.set(fs, fs, 1);
-    }
-    const dayR = 0.05 * (1 - storm * 0.45);
-    const dayG = 0.42 * (1 - storm * 0.42);
-    const dayB = 0.56 * (1 - storm * 0.38);
-    let r = 0.02 + (dayR - 0.02) * day;
-    let g = 0.08 + (dayG - 0.08) * day;
-    let b = 0.17 + (dayB - 0.17) * day;
+    const b = this.bundle;
+    b.uTime.value = elapsed;
+    b.uStorm.value = storm;
+    b.uDayFactor.value = day;
+    b.uSkyColor.value.copy(skyColor);
+    b.uSunColor.value.copy(sunColor);
+    b.uSunDir.value.copy(sunDir);
+    const stormDim = 1 - storm * 0.42;
+    let dR = 0.015 + (0.03 * stormDim - 0.015) * day;
+    let dG = 0.06 + (0.26 * stormDim - 0.06) * day;
+    let dB = 0.13 + (0.4 * stormDim - 0.13) * day;
+    let sR = 0.03 + (0.08 * stormDim - 0.03) * day;
+    let sG = 0.12 + (0.5 * stormDim - 0.12) * day;
+    let sB = 0.2 + (0.6 * stormDim - 0.2) * day;
     if (nvStrength > 0.01) {
-      const nv = nvStrength * 0.5;
-      r = r * (1 - nv) + 0.08 * nv;
-      g = g * (1 - nv) + 0.42 * nv;
-      b = b * (1 - nv) + 0.3 * nv;
+      const nv = nvStrength * 0.55;
+      dR = dR * (1 - nv) + 0.04 * nv;
+      dG = dG * (1 - nv) + 0.34 * nv;
+      dB = dB * (1 - nv) + 0.24 * nv;
+      sR = sR * (1 - nv) + 0.1 * nv;
+      sG = sG * (1 - nv) + 0.58 * nv;
+      sB = sB * (1 - nv) + 0.42 * nv;
     }
-    this.waterMat.color.setRGB(r, g, b);
-    this.foamMat.opacity = Math.max(
-      0.08,
-      Math.min(0.4, 0.12 + 0.2 * day + 0.1 * storm),
-    );
+    b.uDeepColor.value.setRGB(dR, dG, dB);
+    b.uShallowColor.value.setRGB(sR, sG, sB);
   }
   public dispose(scene: THREE.Scene): void {
     scene.remove(this.group);
     for (const g of this.geometries) g.dispose();
     this.geometries.length = 0;
-    this.waterMat.dispose();
-    this.foamMat.dispose();
+    this.bundle.material.dispose();
   }
 }
 ```
 
-### File: `web\src\engine\world\worldManager.ts` | Size: 2135 bytes | Ext: `.ts` | Mod: 2026-11-29 22:04:44
+### File: `web\src\engine\world\worldManager.ts` | Size: 3487 bytes | Ext: `.ts` | Mod: 2026-11-30 19:14:21
 ```typescript
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { GraphicsQuality, WeatherType } from "../../types";
+import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { AtmosphereSystem } from "./atmosphereSystem";
+import { InteractiveGrassSystem } from "./grassSystem";
+import { NightFirefliesSystem } from "./nightFireflies";
 import { PropInstancer } from "./propInstancer";
+import { ShadowCascadeSystem } from "./shadowCascades";
 import { TerrainChunkSystem } from "./terrainChunks";
 import { WaterSystem } from "./waterSystem";
 export class WorldManager {
   private readonly scene: THREE.Scene;
+  private readonly shadows: ShadowCascadeSystem;
   private readonly terrain: TerrainChunkSystem;
   private readonly water: WaterSystem;
   private readonly atmosphere: AtmosphereSystem;
   private readonly props: PropInstancer;
+  private readonly grass: InteractiveGrassSystem;
+  private readonly fireflies: NightFirefliesSystem;
   constructor(
     scene: THREE.Scene,
     math: IWorldMathEngine,
     loader: GLTFLoader,
+    camera: THREE.PerspectiveCamera,
+    renderer: GameRenderer,
     initialQuality: GraphicsQuality,
   ) {
     this.scene = scene;
+    this.shadows = new ShadowCascadeSystem(scene, camera, initialQuality);
     this.terrain = new TerrainChunkSystem(scene, math);
     this.water = new WaterSystem(scene);
-    this.atmosphere = new AtmosphereSystem(scene, initialQuality);
-    this.props = new PropInstancer(scene, math, loader, initialQuality);
+    this.atmosphere = new AtmosphereSystem(scene);
+    this.props = new PropInstancer(scene, math, loader, renderer, initialQuality);
+    this.grass = new InteractiveGrassSystem(scene, math);
+    this.fireflies = new NightFirefliesSystem(scene, math);
   }
   public get effectiveFogEnd(): number {
     return this.atmosphere.effectiveFogEnd;
+  }
+  public onCameraProjectionChanged(): void {
+    this.shadows.onCameraProjectionChanged();
   }
   public update(
     dt: number,
@@ -6677,12 +8455,14 @@ export class WorldManager {
     brightness: number,
     nightVision: boolean,
     myModel: string,
-    renderer: THREE.WebGLRenderer,
+    renderer: GameRenderer,
   ): void {
     this.atmosphere.update(
       dt,
       elapsed,
       focusPos,
+      camera,
+      this.shadows,
       worldTime,
       weather,
       quality,
@@ -6696,14 +8476,36 @@ export class WorldManager {
       this.atmosphere.dayFactor,
       this.atmosphere.stormBlend,
       this.atmosphere.nvStrength,
+      this.atmosphere.skyHorizonColor,
+      this.atmosphere.sunLightColor,
+      this.atmosphere.sunDirection,
     );
+    this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);
     this.props.update(camera, quality, this.atmosphere.effectiveFogEnd);
+    this.grass.update(
+      elapsed,
+      focusPos,
+      weather,
+      quality,
+      this.atmosphere.impostorLightTint,
+    );
+    this.fireflies.update(
+      elapsed,
+      focusPos,
+      camera,
+      this.atmosphere.dayFactor,
+      this.atmosphere.stormBlend,
+      quality,
+    );
   }
   public dispose(): void {
     this.terrain.dispose(this.scene);
     this.water.dispose(this.scene);
     this.atmosphere.dispose();
     this.props.dispose();
+    this.grass.dispose();
+    this.fireflies.dispose();
+    this.shadows.dispose();
   }
 }
 ```
@@ -8296,7 +10098,7 @@ export const ControlsHelp: React.FC = () => {
 };
 ```
 
-### File: `web\src\features\overlays\DamageOverlay.tsx` | Size: 805 bytes | Ext: `.tsx` | Mod: 2026-11-27 00:23:55
+### File: `web\src\features\overlays\DamageOverlay.tsx` | Size: 874 bytes | Ext: `.tsx` | Mod: 2026-11-30 01:22:02
 ```tsx
 import React, { useEffect, useState } from "react";
 import { useGameStore } from "../../store/useGameStore";
@@ -8316,7 +10118,9 @@ export const DamageOverlay: React.FC = () => {
         position: "fixed",
         inset: 0,
         pointerEvents: "none",
-        boxShadow: "inset 0 0 95px 35px rgba(220, 38, 38, 0.55)",
+        background:
+          "radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.48) 100%)",
+        willChange: "opacity",
         transition: "opacity 0.25s ease-out",
         zIndex: 60,
       }}
@@ -10810,7 +12614,7 @@ export const useGameStore = create<GameStore>()((...a) => {
 });
 ```
 
-### File: `web\src\styles\global.css` | Size: 1320 bytes | Ext: `.css` | Mod: 2026-11-27 23:26:57
+### File: `web\src\styles\global.css` | Size: 1285 bytes | Ext: `.css` | Mod: 2026-11-30 01:22:15
 ```css
 @import "./theme.css";
 * {
@@ -10842,10 +12646,15 @@ input {
   font-family: inherit;
 }
 .hud-glass {
-  background-image: linear-gradient(180deg, rgba(255, 255, 255, 0.05) 0%, rgba(255, 255, 255, 0) 48%);
+  background-image: linear-gradient(180deg,
+      rgba(255, 255, 255, 0.05) 0%,
+      rgba(255, 255, 255, 0) 48%);
 }
 .hud-icon-btn {
-  transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  transition:
+    transform 0.12s ease,
+    border-color 0.15s ease,
+    background 0.15s ease;
 }
 .hud-icon-btn:hover {
   transform: translateY(-1px);
@@ -10857,14 +12666,14 @@ input {
 @keyframes pulseCritical {
   0%,
   100% {
-    box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.45), var(--shadow-panel);
+    border-color: rgba(239, 68, 68, 0.45);
   }
   50% {
-    box-shadow: 0 0 18px 2px rgba(239, 68, 68, 0.65), var(--shadow-panel);
+    border-color: rgba(248, 113, 113, 1);
   }
 }
 .hud-critical-pulse {
-  animation: pulseCritical 1.3s ease-in-out infinite;
+  animation: pulseCritical 1.2s ease-in-out infinite;
 }
 ::-webkit-scrollbar {
   width: 6px;
@@ -11111,7 +12920,7 @@ export interface DeathInfo {
 /// <reference types="vite/client" />
 ```
 
-### File: `web\src\wasm-pkg\dino_wasm_core.d.ts` | Size: 6768 bytes | Ext: `.ts` | Mod: 2026-11-30 00:21:48
+### File: `web\src\wasm-pkg\dino_wasm_core.d.ts` | Size: 7880 bytes | Ext: `.ts` | Mod: 2026-11-30 19:18:48
 ```typescript
 /* tslint:disable */
 /* eslint-disable */
@@ -11124,9 +12933,6 @@ export class WorldEngine {
     calc_growth_visual_scale(growth: number): number;
     chunk_layer_count(cx: number, cz: number, layer_id: number): number;
     cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
-    /**
-     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
-     */
     cull_props_frustum(cam_x: number, cam_z: number, frustum_planes: Float32Array | number[], tree_near: number, tree_far: number, rock_near: number, rock_far: number, detail_max: number, density_limit: number): void;
     get_chunk_layer_bounds(cx: number, cz: number, layer_id: number, out_bounds: Float32Array): boolean;
     get_entity_ground_height(x: number, z: number): number;
@@ -11137,7 +12943,17 @@ export class WorldEngine {
     layer_capacity(layer_id: number): number;
     constructor();
     prop_chunk_grid(): number;
+    resolve_entity_pos_3d(x: number, z: number, radius: number, step_height: number, out_xyz: Float64Array): void;
+    /**
+     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+     */
+    resolve_entity_pose_3d(x: number, z: number, rot: number, radius: number, step_height: number, half_len: number, half_width: number, out_pose: Float64Array): void;
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
+    /**
+     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+     */
+    sample_surface_tilt(x: number, z: number, rot: number, half_len: number, half_width: number, step_height: number, out_tilt: Float32Array): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
     take_opt_indices(): Uint32Array;
     take_opt_normals(): Float32Array;
@@ -11173,7 +12989,10 @@ export interface InitOutput {
     readonly worldengine_layer_capacity: (a: number, b: number) => number;
     readonly worldengine_new: () => [number, number, number];
     readonly worldengine_prop_chunk_grid: (a: number) => number;
+    readonly worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+    readonly worldengine_resolve_entity_pose_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any) => void;
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+    readonly worldengine_sample_surface_tilt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: any) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
     readonly worldengine_take_opt_normals: (a: number) => [number, number];
@@ -11215,7 +13034,7 @@ export function initSync(module: { module: SyncInitInput } | SyncInitInput): Ini
 export default function __wbg_init (module_or_path?: { module_or_path: InitInput | Promise<InitInput> } | InitInput | Promise<InitInput>): Promise<InitOutput>;
 ```
 
-### File: `web\src\wasm-pkg\dino_wasm_core.js` | Size: 20024 bytes | Ext: `.js` | Mod: 2026-11-30 00:21:48
+### File: `web\src\wasm-pkg\dino_wasm_core.js` | Size: 22362 bytes | Ext: `.js` | Mod: 2026-11-30 19:18:48
 ```javascript
 /* @ts-self-types="./dino_wasm_core.d.ts" */
 export class WorldEngine {
@@ -11280,7 +13099,6 @@ export class WorldEngine {
         wasm.worldengine_cull_props(this.__wbg_ptr, player_x, player_z, tree_max, rock_max, detail_max, density_limit);
     }
     /**
-     * Lọc chính xác theo 6 mặt phẳng Camera Frustum (ẩn 100% vật thể ngoài màn hình) + tách Near/Far LOD.
      * @param {number} cam_x
      * @param {number} cam_z
      * @param {Float32Array | number[]} frustum_planes
@@ -11393,6 +13211,46 @@ export class WorldEngine {
      * @param {number} x
      * @param {number} z
      * @param {number} radius
+     * @param {number} step_height
+     * @param {Float64Array} out_xyz
+     */
+    resolve_entity_pos_3d(x, z, radius, step_height, out_xyz) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +radius;
+        const val5 = +step_height;
+        var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_resolve_entity_pos_3d(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0, out_xyz);
+    }
+    /**
+     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
+     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
+     * @param {number} x
+     * @param {number} z
+     * @param {number} rot
+     * @param {number} radius
+     * @param {number} step_height
+     * @param {number} half_len
+     * @param {number} half_width
+     * @param {Float64Array} out_pose
+     */
+    resolve_entity_pose_3d(x, z, rot, radius, step_height, half_len, half_width, out_pose) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +rot;
+        const val5 = +radius;
+        const val6 = +step_height;
+        const val7 = +half_len;
+        const val8 = +half_width;
+        var ptr0 = passArrayF64ToWasm0(out_pose, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_resolve_entity_pose_3d(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, val8, ptr0, len0, out_pose);
+    }
+    /**
+     * @param {number} x
+     * @param {number} z
+     * @param {number} radius
      * @param {Float64Array} out_xyz
      */
     resolve_player_pos(x, z, radius, out_xyz) {
@@ -11402,6 +13260,27 @@ export class WorldEngine {
         var ptr0 = passArrayF64ToWasm0(out_xyz, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
         wasm.worldengine_resolve_player_pos(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_xyz);
+    }
+    /**
+     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+     * @param {number} x
+     * @param {number} z
+     * @param {number} rot
+     * @param {number} half_len
+     * @param {number} half_width
+     * @param {number} step_height
+     * @param {Float32Array} out_tilt
+     */
+    sample_surface_tilt(x, z, rot, half_len, half_width, step_height, out_tilt) {
+        const val2 = +x;
+        const val3 = +z;
+        const val4 = +rot;
+        const val5 = +half_len;
+        const val6 = +half_width;
+        const val7 = +step_height;
+        var ptr0 = passArrayF32ToWasm0(out_tilt, wasm.__wbindgen_malloc);
+        var len0 = WASM_VECTOR_LEN;
+        wasm.worldengine_sample_surface_tilt(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, ptr0, len0, out_tilt);
     }
     /**
      * @param {Float32Array | number[]} positions
@@ -11766,54 +13645,58 @@ async function __wbg_init_once(module_or_path) {
 export { initSync, __wbg_init as default };
 ```
 
-### File: `web\src\wasm-pkg\dino_wasm_core_bg.wasm` | Size: 229662 bytes | Ext: `.wasm` | Mod: 2026-11-30 00:21:48
+### File: `web\src\wasm-pkg\dino_wasm_core_bg.wasm` | Size: 232760 bytes | Ext: `.wasm` | Mod: 2026-11-30 19:18:48
 ```wasm
- asm   �G`  ` ` ` ``` ```o` ``~` `` `` `` `` `
+ asm   �Q`  ` ` ` ``` ```o` ``~` `` `` `` `` `
 `
- ` `	~~~ `o`o`~ `~ `~ `} `| `~ `~`} `}`| `|`||| `o `o`~ `~`~~`~~ `~~~~ `}}`} `}`
-}}}}}}}} `}}}}}} `| `| `|`||`|||`||| `||| `|||o `~~~`~~~`}}`}}`}}}`||`|`|||`|||`||||`oo �./dino_wasm_core_bg.js__wbg_set_06b83ca632e9a5b3 F./dino_wasm_core_bg.js'__wbg___wbindgen_throw_4c88d8bf264fd984 ./dino_wasm_core_bg.js5__wbg___wbindgen_copy_to_typed_array_680b191e71920dc1 (./dino_wasm_core_bg.js__wbindgen_init_externref_table  ./dino_wasm_core_bg.js#__wbindgen_generic_0000000000000001 	./dino_wasm_core_bg.js#__wbindgen_generic_0000000000000002 	��
-B
-@4C2E
-.>>9
-'6
-6
-6
-<
-
-AADC
+ ` `	~~~ `o`o`~ `~ `~ `} `| `~ `~`} `}`| `|`||| `|||||| `o `o`~ `~`~~`~~ `~~~~ `}}`} `}`
+}}}}}}}} `}}}}}} `| `| `|`||`|||`||||`||| `|||o `|||| `|||| `||||o `	|||||| `
+|||||| `
+||||||o `
+||||||| `
+||||||| `
+|||||||o `~~~`~~~`}}`}}`}}}`||`|`|||`|||`||||`oo �./dino_wasm_core_bg.js__wbg_set_06b83ca632e9a5b3 P./dino_wasm_core_bg.js'__wbg___wbindgen_throw_4c88d8bf264fd984 ./dino_wasm_core_bg.js5__wbg___wbindgen_copy_to_typed_array_680b191e71920dc1 )./dino_wasm_core_bg.js__wbindgen_init_externref_table  ./dino_wasm_core_bg.js#__wbindgen_generic_0000000000000001 	./dino_wasm_core_bg.js#__wbindgen_generic_0000000000000002 	��
+L
+
+J5
+MO(
+/3HH:
+7'2
+72
+C72F
+KKNM
 
-8,
+9-
 
-==
-A
+GG=
+K
 
 
-8C
-
-:
-
-2
-38877
-?
+9M
+@DA>;
+
+3
+
+49988
+I
 
-.
-
+/
 
  
 
 
 
-/
---
+0
+..
 
 
 
->
-..
-)))&%#$"!
+H
+//
+***&%#$"!
 
-
-;
+EB
+?<
 
 
 
@@ -11822,34 +13705,35 @@ A
  
  
  
-EC@CC>AA>   	pllo � A��� 
- A�� 
- A�� 
+OMJMMHKKH   	pmmo � A��� 
+ A��� 
+ A��� 
 A�
-�	(memory __wbg_worldengine_free �
-worldengine_build_minimap_rgba �worldengine_build_terrain zworldengine_build_terrain_chunk y$worldengine_calc_growth_visual_scale �
+�
++memory __wbg_worldengine_free �
+worldengine_build_minimap_rgba �worldengine_build_terrain �worldengine_build_terrain_chunk �$worldengine_calc_growth_visual_scale �
 worldengine_chunk_layer_count �worldengine_cull_props �
-worldengine_cull_props_frustum |"worldengine_get_chunk_layer_bounds �$worldengine_get_entity_ground_height `#worldengine_get_mesh_terrain_height �
-worldengine_get_terrain_height �worldengine_is_inside_lake �worldengine_is_near_water �worldengine_layer_capacity �worldengine_new �worldengine_prop_chunk_grid �
-worldengine_resolve_player_pos �
-worldengine_simplify_env_mesh Y
+worldengine_cull_props_frustum �"worldengine_get_chunk_layer_bounds �$worldengine_get_entity_ground_height f#worldengine_get_mesh_terrain_height �
+worldengine_get_terrain_height �worldengine_is_inside_lake �worldengine_is_near_water �worldengine_layer_capacity �worldengine_new �worldengine_prop_chunk_grid �!worldengine_resolve_entity_pos_3d �"worldengine_resolve_entity_pose_3d �
+worldengine_resolve_player_pos �worldengine_sample_surface_tilt �
+worldengine_simplify_env_mesh _
 worldengine_take_opt_indices �
 worldengine_take_opt_normals �
 worldengine_take_opt_positions �worldengine_take_opt_uvs �worldengine_take_terrain_colors � worldengine_take_terrain_indices � worldengine_take_terrain_normals �"worldengine_take_terrain_positions �
 worldengine_take_terrain_uvs �&worldengine_write_chunk_layer_matrices �$worldengine_write_layer_far_matrices � worldengine_write_layer_matrices �%worldengine_write_layer_near_matrices �__abort_handler__instance_terminated__wbindgen_externrefs__wbindgen_free �__wbindgen_malloc �__externref_table_dealloc �__wbindgen_start 	� A
-k���������}me��������������������������������������������������jf�x��������v��������������w�����G���g�~���
-��	��(	~}"|# A�k"$  Aؚ� 6� A� : � A 6� B����7� B����7� A�j!B !)A�!A!A !B !*A !B !+B !,A !B !-B !.B !/B !0B !1A!@@@@@@@@@@ (�!	@@ 	 j-  "
+l�����������wk��������������������������������������������������sl�������������������������������M���m�����
+��	��v(	~}"|{# A�k"$  A��� 6� A� : � A 6� B����7� B����7� A�j!B !)A�!A!A !B !*A !B !+B !,A !B !-B !.B !/B !0B !1A!@@@@@@@@@@ (�!	@@ 	 j-  "
 Awj"
 AK
 A
 tA���qE
   Aj"G
  
-  6�
+  6�
 
 @@@@@@@@@@@@@@
 A� G
-   6�A! )�AqE
+   6�A! )�AqE
 A! *�AqE
 A! +�AqE
 A! ,�AqE
@@ -11863,10 +13747,10 @@ A! AqE
 A! AqE
 A !
 
-  6�@@ Aq
+  6�@@ Aq
  
 A,G
-  Aj"6�@  O
+  Aj"6�@  O
  @ 	 j-  "
 Awj"
 AK
@@ -11878,15 +13762,15 @@ AG
 
   Aj"G
  
-  6�
- A6� A�j � A�j (� (��!
+  6�
+ A6� A�j � A�j (� (��!
 A!
 
 A"F
- A6� A�j � A�j (� (��!
+ A6� A�j � A�j (� (��!
 A!
 
- A6� A�j � A�j (� (��!
+ A6� A�j � A�j (� (��!
 
 AɁ� A�!
 
@@ -11913,7 +13797,7 @@ A��� A
 A��� A�!
 A��� A	�!
 AĂ� A�!
- A 6�  Aj6� A�j  A�jC (�!
+ A 6�  Aj6� A�j  A�jI (�!
  (�AF
 @@@@@@@@@@@@@@@@@@@@@@@@@@@ (�Azj
  
@@ -11923,7 +13807,7 @@ Aj"/  A�srE
 (  A����s /  A�sr
  *BQ
  A�j�"
- A�j A�jX (�E
+ A�j A�j^ (�E
  (�!
 A!
 "
@@ -11933,7 +13817,7 @@ Aj")  B�ܑ��ڲ� ��P
 )  B�ҝ�ƭ��� � )  B�ܑ��ڲ� ��PE
  -BQ
  A�j�"
- A�j A�jX (�E
+ A�j A�j^ (�E
  (�!
 A!
 !
@@ -11944,14 +13828,14 @@ Aj")  B��ɊƬں� ��P
 )  B��ɓ����� � )  B�¥󶪚�� ��PE
  /BQ
  A�j�"
- A�j A�jX (�E
+ A�j A�j^ (�E
 	 (�!
 A!
 )  B��ѫ��Ӳ� �
 Aj3  B����PE
  1BQ
  A�j�"
- A�j A�jX (�E
+ A�j A�j^ (�E
  (�!
 A!
 )  B��ɓ����� �
@@ -11963,119 +13847,119 @@ Aj1  B� ��PE
  AG
 A!A��� A	�!
 )  B�ܥ������ �
-Aj)  B�¹���ۺ� ��
-Aj1  B� ��PE
+Aj1  B� ��
+) B�¹���ۺ� ��PE
  AG
 A!AĂ� A�!
 )  B�ҝ�ƭ��� �
-Aj)  B�­������ ��
-Aj3  B����P
+Aj3  B����
+) B�­������ ��P
  A�j�"
- A 6� (�" (�"	O
+ A 6� (�" (�"	O
 A !
- (�!
+ (�!
 @@@@@@@@@@@@@@@
  j"-  "
 Awj% 
 A�j!
  	 Aj"G
-  	6�
+  	6�
 "
   Aj"
-6�
+6�
  	O
   Aj"
-6�@ Aj-  A� G
+6�@ Aj-  A� G
  
  	K"
 F
-  Aj"	6� Aj-  A� G
+  Aj"	6� Aj-  A� G
  
 F
-  Aj6� Aj-  A� F
- A	6� A� j � A�j (p (t�!
+  Aj6� Aj-  A� F
+ A	6� A� j � A�j (x (|�!
 A!
 '
   Aj"
-6�
+6�
  	O
   Aj"
-6�@ Aj-  A� G
+6�@ Aj-  A� G
  
  	K"
 F
-  Aj"	6� Aj-  A� G
+  Aj"	6� Aj-  A� G
  
 F
-  Aj6� Aj-  A� F
- A	6� A�j � A�j (� (��!
+  Aj6� Aj-  A� F
+ A	6� A�j � A�j (� (��!
 A!
 &
   Aj"
-6�
+6�
  	O
   Aj"
-6�@ Aj-  A� G
+6�@ Aj-  A� G
  
  	K"
 F
-  Aj"	6� Aj-  A� G
+  Aj"	6� Aj-  A� G
  
 F
-  Aj"	6� Aj-  A� G
+  Aj"	6� Aj-  A� G
  
 F
-  Aj6� Aj-  A� F
+  Aj6� Aj-  A� F
 
- A	6� A�j � A�j (� (��!
+ A	6� A�j � A�j (� (��!
 A!
 %
-A!  Aj6� �"
+A!  Aj6� �"
 E
 
 $
-  6�@ (� (�"k
+  6�@ (� (�"k
 Aq"
 O
   A�j 
-AA� (�!
+AA� (�!
 @
 E
   (� j :   Aj!
-  6�  (�Aj6�A !
+  6�  (�Aj6�A !
 
-A!  Aj6� A�jH"
+A!  Aj6� A�jN"
 "
 
-  6�@
+  6�@
 APjA�qA
 I
   A
-6� A� j � A�j (` (d�!
+6� A� j � A�j (h (l�!
 A!
 "
- A�jH"
+ A�jN"
 
- A6� A� j � A�j (h (l�!
+ A6� A� j � A�j (p (t�!
 A!
- A6� A� j � A�j (x (|�!
+ A6� A�j � A�j (� (��!
 A!
- A6� A�j � A�j (� (��!
+ A6� A�j � A�j (� (��!
 A!
 A!
 @
 AqE
   !
 
- (�"E
-  Aj"6� (� j-  !
-@ (�" (�"	I
+ (�"E
+  Aj"6� (� j-  !
+@ (�" (�"	I
  
 !
 
  (�!
- (�!
- (�!
+ (�!
+ (�!
 !@@@@@@@@@@
  j-  "
 Awj$ 
@@ -12083,21 +13967,21 @@ A� F
 
 A� F
 
-  6�
+  6�
 
  	 Aj"G
-  	6�
-  6�
+  	6�
+  6�
 AqE
-  Aj"6�
+  Aj"6�
 
-  6� A�qA� F
+  6� A�qA� F
 
 
-  6� A�qA� G
+  6� A�qA� G
 
-  Aj"6� E
-  Aj"6�
+  Aj"6� E
+  Aj"6�
  j-  !A!
   	I
  
@@ -12113,26 +13997,26 @@ AK
 tA���q
 
 AG
- A!  Aj6� �"
- @@@ (�" (�"	O
-  (�!
+ A!  Aj6� �"
+ @@@ (�" (�"	O
+  (�!
 @@
  j-  Awj2    
  	 Aj"G
  
-  	6�
- A6� A� j � A�j (@ (D�!
+  	6�
+ A6� A� j � A�j (H (L�!
 "
-  6� A6� A8j � A�j (8 (<�!
+  6� A6� A� j � A�j (@ (D�!
 !
-  Aj"6�
+  Aj"6�
 
-  6� A6� A(j � A�j (( (,�!
+  6� A6� A0j � A�j (0 (4�!
 A!
  	 Aj"G
  
-  	6�
- A6� A0j � A�j (0 (4�!
+  	6�
+ A6� A8j � A�j (8 (<�!
 A!
 A!
   	I
@@ -12141,7 +14025,7 @@ A!
 @@ A�j�"E
  A!
 
- A�j A�j< (�! (�!
+ A�j A�jA (�! (�!
 A!@ AqE
   !
 
@@ -12150,7 +14034,7 @@ A!
 @@ A�j�"E
  A!
 
- A�j A�j< (�! (�!
+ A�j A�jA (�! (�!
 A!@ AqE
   !
 
@@ -12159,7 +14043,7 @@ A!
 @@ A�j�"E
  A!
 
- A�j A�j< (�! (�!
+ A�j A�jA (�! (�!
 A!@ AqE
   !
 
@@ -12174,7 +14058,7 @@ A!A��� A
 
 @ 0BQ
   A�j�"
- A�j A�jX@ (�E
+ A�j A�j^@ (�E
   (�!
 A!
 
@@ -12184,7 +14068,7 @@ A!A��� A
 
 @ .BQ
   A�j�"
- A�j A�jX@ (�E
+ A�j A�j^@ (�E
   (�!
 A!
 
@@ -12199,7 +14083,7 @@ A!A�� A
 
 @ ,BQ
   A�j�"
- A�j A�jX@ (�E
+ A�j A�j^@ (�E
   (�!
 A!
 
@@ -12210,7 +14094,7 @@ A!A��� A
 
 @ +BQ
   A�j�"
- A�j A�jX@ (�E
+ A�j A�j^@ (�E
   (�!
 A!
 
@@ -12223,11 +14107,11 @@ A!AՁ� A
 A!Aρ� A�!
  )BQ
  A�j�"
- A�j A�jX@ (�E
+ A�j A�j^@ (�E
   (�!
 A!
  +�!NB!)
-A ! (�" (�"I
+A ! (�" (�"I
 
 
 A!AɁ� A�!
@@ -12236,9 +14120,9 @@ A!@ A�q"
 A� F
  @
 A� F
- A��� A(AȚ� � 
+ A��� A(A�� � 
 A!
-  6� A j � A�j (  ($�!
+  6� A(j � A�j (( (,�!
 A!
 
 A!@@ A�q"
@@ -12246,11 +14130,11 @@ A� F
  
 A� G
 A!
-  6� A� j � A�j (P (T�!
+  6� A� j � A�j (X (\�!
 A!
 
 A��� A(A��� � 
- A6� A� j � A�j (H (L�!
+ A6� A� j � A�j (P (T�!
 A!
 
 A!
@@ -12259,35 +14143,34 @@ A!
 
 @
 A� F
-   6� A6� A�j � A�j (� (��!
+   6� A6� A�j � A�j (� (��!
 A!
 
-  6� A6� A�j � A�j (� (��!
+  6� A6� A�j � A�j (� (��!
 A!
 
- A6� A� j � A�j (X (\�!
+ A6� A� j � A�j (` (d�!
 A!
-  - �Aj: �@@@@@@@@@ (�" (�"	O
-  (�!
+  - �Aj: �@@@@@@@@@ (�" (�"	O
+  (�!
 @@
  j-  "
 Awj$    
  	 Aj"G
  
-  	6�
- A6� Aj � A�j ( (
-�!
+  	6�
+ A6� Aj � A�j ( (�!
  
 
 
 A� F
 
-  6� A6�  � A�j (  (�!
+  6� A6� Aj � A�j ( (
+�!
  
 
 
-  6� A6� Aj � A�j ( (
-�!
+  6� A6� A j � A�j (  ($�!
  E
 
 @@@
@@ -12302,7 +14185,7 @@ Aj�
 AA�
 !
 
-  Aj"6�
+  Aj"6�
 !
  
  @@@@  	O
@@ -12313,10 +14196,10 @@ AK
 tA���qE
  	 Aj"G
  
-  	6�
+  	6�
 @ (�"E
   (� A�
-  6�  6�  G9�  H9�  I9�  J9�  K9�  L9�  M9�  N9�  F9�  6� A AK"
+  6�  6�  G9�  H9�  I9�  J9�  K9�  L9�  M9�  N9�  F9�  6� A AK"
 Aj"
 l"	At!A !
  	A����K
@@ -12328,20 +14211,21 @@ A!@ E
  A�"E
  	!
  FD      �?�!O F
-��!P A 6�  6� 
+��!P A 6�  6� 
 6�D        !QA !
 
-  6� A6� Aj � A�j ( (�!
+  6� A6� Aj � A�j ( (
+�!
 
  � 
 @
 ! At!
  P Q� O�!R (�!
-!	D        !S@ P S� O� R A�j9�!2@ 
+!	D        !S@ P S� O� R A�j>�!2@ 
 G
   A�j� (�! (�!
  SD      �?�!S 
-j 28   Aj"6�
+j 28   Aj"6�
 Aj!
  	Aj"
  
@@ -12350,118 +14234,218 @@ Aj!
 G
  
   O9�  F9� 
-6�  )�7�  (�6�  P9� D      �? P�9� A AK"	A0l!A !
-@@ 	At"
-Aժ�*K
- A !
-A!
-@ E
- �A!
- A�"
+6�  )�7�  (�6�  P9� D      �? P�9� A AK"
+At!	A !
+@
+At"A����K
+  	A����K
+ A!A!
+A!A!A!
+A!
+A!@@@@@@ 	E
+ �A!
+ 	A�"E
+� 	A�"
 E
+� 	A�"E
+� 	A�"
+E
+� 	A�"
+E
+@ 
+ A!
 
-!
- A 6� 
-6� 
-6� B7� B 7� B����� 7� B7� B 7� B����� 7� B7� B 7� B����� 7� ID      $@�!T LD      $@�!U A�j!D        !SA !
-A !@ SD��Q�^3@�D     �v@�!P SD����3@�  AnA{lj�"VD)\���(�?��"O�!R An!
-@ PD      >@�"Q O��"P N� Q R�"O M�� Uc
-  P K� O J�� Tc
-  A�j P ODD      8@d
-  A�j P OD!W A�j P Aq�D�������?�D�������?�"X 
-A}lj�D333333�?�D�������?�"Y�Dffffff�?�"ZD�������?�D333333�?�"[� OD!\ A�j P [� OD!R A�j P O [�D!Q A�j P O [�D"] Q R \ W W Wb"W W \ \ \b"^ W ^d"_ _ _b"_ _ R R Rb"
-"` _ `d"_ _ _b"_ _ Q Q Qb""` _ `d"_ _ _b"_ _ ] ] ]b""` _ `d ] Q R W ^ W ^c"W W Wb"W W R
-"^ W ^c"W W Wb"W W Q "^ W ^c"W W Wb"W W ] "^ W ^c"W� VDffffff�?�D�������?�"VD�������?�D333333@�d
- D      �? [ [��"[ R \���!2 [ ] Q���!3@
+� A�"E
+
+ A 6�  6�  6� A 6� 
+6�  6� A 6� 
+6�  6� A 6�  6�  6� A 6� 
+6�  6� A 6�  6�  6� B7� B 7� B����� 7� B7� B 7� B����� 7� B7� B 7� B����� 7� ID      $@�!T LD      $@�!U A�jA<j! A�jA<j!D        !S A�jA
+j! A�j!
+ A�j!
+ A�j!A !@ SD��Q�^3@�D     �v@�!P SD����3@�  AnA{lj�"VD)\���(�?��"O�!R An!	@ PD      >@�"Q O��"P N� Q R�"O M�� Uc
+  P K� O J�� Tc
+  A�j P OJD      8@d
+  A�j P OJ!W A�j P  	A}lj�D�(\����?�Dffffff�?�"X Aq�D
+ףp=
+�?�Dffffff�?�"Y Y Yb"R R X X Xb"Q R Qd"ZD�������?�D333333�?�"[� OJ!\ A�j P [� OJ!R A�j P O [�J!Q A�j P O [�J"] Q R \ W W Wb"^ ^ \ \ \b"_ ^ _d"` ` `b"` ` R R Rb"	"a ` ad"` ` `b"` ` Q Q Qb"
+"a ` ad"` ` `b"` ` ] ] ]b""a ` ad ] Q R ^ _ ^ _c"^ ^ ^b"^ ^ R 	"_ ^ _c"^ ^ ^b"^ ^ Q
+"_ ^ _c"^ ^ ^b"^ ^ ] "_ ^ _c"^� VD���(\��?�D      �?�"VD�������?�D      �?�d
+  V W VD{�G�zԿ��"_ ^ ^ ^b"^ ^ _ _ _b"_ ^ _d VD�
+��Q�����"^�"_ W�Dffffff�?c
+  ] Q�� R \��"!hD      �? [ [���!i P�!3@ (�"	 (�G
+  A�j�
+ i h��!h ZD��Q�
+��?�!P (� 	Atj 38   	Aj6� O�!4@ (�"
  (�G
-  A�j� (�!
-Alj"
- Z9
- O9
- P9  
-Aj"6� Y�C�Q8?�"4C  �?C��'7C)\�>C)\�� 2Cff�>�"2 2C)\��]"2 2C)\�>^"5 5�C  �?�C)\�>C)\�� 3Cff�>�"2 2C)\��]"2 2C)\�>^"3 3���"2 2 2\"2C��'7 2C��'7^"6�"2 2 �Cfff?�"7�"8�"9C��'7 7�": 2��"7 7� 9 9� : 3� 6�"3� 8 5� 6�"5��"6 6����"9 9 9\"9C��'7 9C��'7^"9�"8� 5 6 9�"6���!: 4 5 7 9�"9� 3 8���!7 4 3 6� 2 9���!; X�C�Q8?�"4 9�!9 4 6�!< 4 8�!8 V�"4CR�
-?�"6 3�!= 6 2�!> 6 5�!5 4Cff�>� W� 4C)\���"4�!6 Z�"2C   @�!? 2Cff�?�!@ O�!2 P�!3@ A�jAA
-Ap"
-j"( "
- A�jA A
-j"
-( G
+  �
+ h�! !O (�
+Atj 48  
+Aj6� P�!2@ (�"
+ (�G
  
 �
- A�jAA
-j( 
-A� lj"
-A : X
-A����6T
- 28P
- 48L
- 38H
-A 6D
- :8@
- 78<
- ;88
-A 64
- =80
- >8,
- 58(
-A 6$
- 98
- <8
- 88
-A 6
- ?8
- @8
- 28
- 68
- 38  
-Aj6  !
- SD      �?�!S 	 Aj"G
+ h�!!P O�!5 (�
+Atj 28  
+Aj6� ^�!6@ (�"
+ (�G
  
- A�;� B��������� 7� B͙��ә��>7� A�6� B����� 7� A��� 6� B 7� B�̙��̙�?7� B�̙��̙�?7� B��̙����?7� B��������� 7� B��������@7� B͙��̙��� 7� B͙��̙��� 7� B��������� 7� B��������� 7� A�;� B��������� 7� B����ә��>7� A�6� B����� 7� A�� 6� B 7� B�̙��̙�?7� B��������?7� B��̙����?7� B��������� 7� B��������@7� B���̙���?7� B�̙������ 7� B��������� 7� B��������� 7� A;� B͙������� 7� B�����̙�?7� A� 6� B����07� A��� 6� B�������?7� B���̙���?7� B͙��̙��� 7� B��������?7� B��������� 7� B��������@7� B��̙����?7� B��̙���� 7� B�������� 7� B��������� 7� A;� B��������� 7� B���񃀀�� 7� A�6� B���� 7� A̘� 6� B��������?7� B��̙����?7� B�̙��̙�� 7� B��̙����?7� B��������� 7� B��������@7� B 7� B͙��̙ӝ� 7� B��������� 7� B��������� 7� B����� 7� ID      @�"S S�!Z LD      @�"S S�!T A�j!A !@@  "Aj"6�  A� lj"- q"AF
+�
+ P�!2 5�!h (�
+Atj 68  
+Aj6� _�!5@ (�"
+ (�G
+  �
+ h 2� !h (�
+Atj 58  
+Aj6�@ (�"
+ (�G
+  �
+ (�
+jA :   
+Aj6� �Cfff?�"7�!5 h�
+ff�>ff�>ff�>ff�>���
+  ��  ��  ��  �����
+  �>  �>  �>  �>��"h��C��'7 h h��"h�C  �?� h� ��"2 2 2\"2C��'7 2C��'7^"2���"hC    �  h 7�"8 h� "9� 5 h�"7��":C��'7 8C  �? 2�"2��"8 8� 5 2�"5 5� : :����": : :\":C��'7 :C��'7^":�";� 8 :�"8� �� 2 8�� 9 5 :�"5�� ���
+ �
+      �?         V�":�   X�"9�  h�
+ 
+
+��!h 2 5� 7 ;�� 9�!< 8 Y�"9�!8 ; 9�!; 5 9�!5 2 :�!2 7 :�!7 Z�C   @�!: Z V�D333333�?��!9 VD      �?� ^��!=@ A�jAA 	Ap"	j"( "
+ A�jA A
+ 	j"( G
+  � (�!
+ (�  	
+A� lj"	A : X 	A����6T 	 48P 	 68L 	 38H 	A 6D 	 <8@ 	 h�
+0 	 28, 	 78( 	A 6$ 	 88  	 ;8
+ 	 58 	A 6 	 :8 	 98
+ 	 48 	 =8 	 38  
+Aj6 
+ SD      �?�!S
+ Aj"G
+ 
+ �
+333333�?ffffff�?�
+� �
+      ,�      0@�
+� �
+������*@������ @�
+� �
+      $@     �t@�
+� �
+333333�?      �?�
+� �
+      ,�      2@�
+� �
+fffff�1@�������?�
+� �
+      0@     �t@�
+� �
+ףp=
+�?������@�
+� �
+      ,�      6@�
+� �
+33333�7@333333�?�
+� �
+      <@     �u@�
+� �
+333333�?ffffff@�
+� �
+      ,�      7@�
+� �
+�����L;@        �
+� �
+      A@     0v@�
+� A�;� �
+��L=���>  @@���
+� A�6� B����� 7� AĜ� 6� B 7� B�̙��̙�?7� A�;� �
+��u=���>  @@���
+� A�6� B����� 7� A��� 6� B 7� B�̙��̙�?7� A;� �
+�#=ff&?��
+@   A�
+� A� 6� B����07� A��� 6� B���ܞ���?7� B���̙���?7� A;� �
+�#>  �@  @A   @�
+� A�6� B���� 7� A��� 6� B�������?7� B��̙����?7� B����� 7� ID      @�"S S�!_ LD      @�"S S�![ A�j! A�j! A�j! A�j!A !@@  "Aj"6�  A� lj"- q"AF
 @ (\"
 E
-  *l!A *h!B *d!C *`!D (T!
- (P! +H!a +@!b +8!c +0!d +(!e + !f +!] +!\ +![ + !WC  �AC  `A - p"A�qAF!E A�j (X"A
+  *l!> *h!? *d!@ *`!A (T!
+ (P! +H!b +@!c +8!d +0!Z +(!e + !f +!] +!\ +!W + !^C  �AC  `A - p"A�qAF!B A�j (X"A
 lj!A !
 A!
-A~!A !	A !@@ \ �"S� [�!P ] SD����3@��  AnAylj�D�p=
-ף�?��"S�!O
-A� p! An! An!@ W P�"P S��"S N�"R R� P O�"P M�"O O�� Te
-  S K�"O O� P J�"O O�� Ze
+A~!A !	A !@@ \ �"S� W�!P ] SD����3@��  AnAylj�D�p=
+ף�?��"S�!O
+A� p! An! An!@ ^ P�"P S��"S N�"R R� P O�"P M�"O O�� [e
+  S K�"O O� P J�"O O�� _e
  @@
 E
-   	Atj* !2 A�j S PD!O A�j SD333333�? d 2�"X�"R R Rb"RD333333�? RD333333�?d"R� PD!^ A�j S R� PD!Q A�j S P R�D!V A�j S P R�D!U O fc
+   	Atj* !2 A�j S PJ!O A�j SD333333�? Z 2�"`�"R R Rb"RD333333�? RD333333�?d"U� PJ!T A�j S U� PJ!R A�j S P U�J!Q A�j S P U�J!V O fc
  O ed
- U V Q ^ O O Ob""_ _ ^ ^ ^b"` _ `d"Y Y Yb"Y Y Q Q Qb""g Y gd"Y Y Yb"Y Y V V Vb""g Y gd"Y Y Yb"Y Y U U Ub""g Y gd U V Q _ ` _ `c"_ _ _b"_ _ Q "` _ `c"_ _ _b"_ _ V "` _ `c"_ _ _b"_ _ U "` _ `c"_� c b X��d
- aD        dE
- 2 A`E
- a X�!`@ (�" (�G
+ V Q R T O O Ob""X X T T Tb"Y X Yd"a a ab"a a R R Rb"
+"g a gd"a a ab"a a Q Q Qb"
+"g a gd"a a ab"a a V V Vb"
+"g a gd V Q R X Y X Yc"X X Xb"X X R
+"Y X Yc"X X Xb"X X Q
+"Y X Yc"X X Xb"X X V
+"Y X Yc"X� d c `��d
+ bD        dE
+ 2 >`E
+ S�!3@ (�"
+ (�G
   A�j�
- (� Alj" `9  P9  S9   Aj6�
+ b `�!Y (�
+Atj 38  
+Aj6� P�!3@ (�"
+ (�G
+  A�jA
+j�
+ (�
+Atj 38  
+Aj6� Y�!3@ (�"
+ (�G
+  �
+ XD      9@�!Y (�
+Atj 38  
+Aj6� X�!3@ (�"
+ (�G
+  �
+ (�
+Atj 38  
+Aj6� Y�!3@ (�"
+ (�G
+  �
+ (�
+Atj 38  
+Aj6�@ (�"
+ (�G
+  �
+ (�
+jA:   
+Aj6�
 
 A��� � 
  �C=
-�?�!3@@ Aq
+�?�!3@@ Aq
    Alk�C
-�#<�"5�":
+�#<�"4�";
  Alk�C
-�#<�"6�"4�!7 : 6�"6� 2�!= 5�!; 3�!9 4 3�"<� 6 9 ;�"5��!3 4 5� < 6��!8 6 < ;�">� 9 4��!5 9 6� 4 >��!6 _� D 2��!4 9 :� 2�!9 < :� 2�!: ;�!;
+�#<�"5�"6�!: ; 5�"5� 2�!= 4�!9 3�!7 6 3�"<� 5 7 9�"4��!3 6 4� < 5��!8 5 < 9�"C� 7 6��!4 7 5� 6 C��!5 X� A 2��!6 7 ;� 2�!7 < ;� 2�!; 9�!9
 
- 3�!6C=
+ 3�!5C=
 �>C=
-׾ Q ^�D      �? R R��"R��"5 5C=
-׾]"5 5C=
-�>^"5�C��'7 5 5�C  �?�C=
+׾ R T�D      �? U U��"U��"4 4C=
+׾]"4 4C=
+�>^"4�C��'7 4 4�C  �?�C=
 �>C=
-׾ R U V���"5 5C=
-׾]"5 5C=
-�>^"9 9���"5 5 5\"5C��'7 5C��'7^"7�"5 3�"8C  �? 7�"4��"3C��'7 3 3� 6 4�": :� 8 9� 7�"3� 6 5��"9 9����"6 6 6\"6C��'7 6C��'7^"7�"8� 3 : 7�"6��!; 2 4 6� 5 9 7�"7���!9 2 3 7� 4 8���!: 2 4�!= O ^� Q� V� U�D�������?�"R O "O O R R Rb"R O Rc� D 2��!4
- AK
- 2 6�!6 2 7�!7 2 8�!8 2 5�!< 2 3�!> 2 ;�!; S�!3 P�!5 B 2�!? �C  �B�!@ C 2� 4�!2@ (" ( G
+׾ U V Q���"4 4C=
+׾]"4 4C=
+�>^"7 7���"4 4 4\"4C��'7 4C��'7^":�"4 3�"8C  �? :�"6��"3C��'7 3 3� 5 6�"; ;� 8 7� :�"3� 5 4��"7 7����"5 5 5\"5C��'7 5C��'7^":�"8� 3 ; :�"5��!9 2 6 5� 4 7 :�":���!7 2 3 :� 6 8���!; 2 6�!= O T� R� Q� V�D�������?�"R O "O O R R Rb"R O Rc� A 2��!6
+ AK
+ 2 5�!5 2 :�!: 2 8�!8 2 4�!< 2 3�!C 2 9�!9 S�!3 P�!4 ? 2�!D �C  �B�!E @ 2� 6�!2@ (" ( G
   �
- ( A� lj" : X A����6T  58P  48L  38H A 6D  98@  ;8<  :88 A 64  >80  =8,  <8( A 6$  88   78
-  68  @8  E8  ?8
-  58  28  38   Aj6
+ ( A� lj" : X A����6T  48P  68L  38H A 6D  78@  98<  ;88 A 64  C80  =8,  <8( A 6$  88   :8
+  58  E8  B8  D8
+  48  28  38   Aj6
 A  	Aj"
 F!	 Aj!
 Aj!
@@ -12469,45 +14453,56 @@ A%j!
  Aj"F
 
  
- AA��� � 
- AG
+ AA��� � 
+ AG
  
   A�j N M LA
-#  A�j K J IA #�@A�� A�"E
- D      >@D      �? H H Hb"SD      �? SD      �?d"S S�"V�!OA��!
+(  A�j K J IA (�@A�� A�"E
+ C  �AD      �? H H Hb"SD      �? SD      �?d"S�": :��!8A��!
 @@ 
 j"A�� jA 6  A�� jB���� 7  A�� jB7  A�� jB 7  A�� jB���� 7 
 E
  A�� jA 6  A�� jB7 
 A0j!
  
- A�� jA 6  A�� jB���� 7 @ (�"
- D        !R
-
- (�" Alj!D        !RA !@ +"P Rd!@ O S P +"Q�����"A  A J"
- O S Q P�����"A  A J"A
+ A�� jA 6  A�� jB���� 7 @@ (�"
+ C    !;
+
+C    !;A !@@@@@@  (�"O
+   (�"O
+  (�"O
+ (� At"
+j* "2 ;^! 8 (�
+j* "3 2� :���� "A  A J"	 8 3 2� :���� "A  A J"A
  A
 H"I
-  O S P + "Q�����"	A  	A J"	 O S Q P�����"
+ 8 (�
+j* "3 2� :���� "
+A 
+A J"
+ 8 3 2� :���� "
 A 
 A J"
 A
 A
 H"
 I
-  
-A
-A
-I"
- 
-K!
+  	A
+ 	A
+I"	  	K!
   A�l
 A
-ljj!A  	A
- 	A
+ljj!A 
+A
+A
 I"
 k"
-KAj!@ !
+KAj!
+
+  AԜ� � 
+  A�� � 
+  A��� � 
+@ !
  ! !	@@ Aj"
 ( "
  ( G
@@ -12521,621 +14516,180 @@ j! 	Aj"
 Aj!
 G
  
- P R !R Aj! Aj" F
-
+ 2 ; !; Aj" G
  
-AA�� � 
- � 
-�@A�A�"E
- A�q!
+�@A�8A�"E
+ A�G!
 @ 
-j"A�jB7  A�jB 7  A�jB����� 7  A�jB7  A�jB 7  A�jB����� 7  A�jB7  A�jB 7  A�jB����� 7 
+j"A�8jB7  A�8jB 7  A�8jB����� 7  A�8jB7  A�8jB 7  A�8jB����� 7  A�8jB7  A�8jB 7  A�8jB����� 7 
 A� j"
  
-�@A�
-A�"
-E
+�@A�� A�"E
+ A !
+@ 
+j"�
+���������"h�
+  A�j�
+�����������"i�
+  A� j�
+����������"j�
+  A� j h�
+  A� j i�
+  A� j j�
+  A0j h�
+  A j i�
+  Aj j�
+ 
+A�j"
+A�� G
  
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7�
-B��������7�
-B��������7�
-B��������� 7x
-B��������7p
-B��������7h
-B��������� 7`
-B��������7X
-B��������7P
-B��������� 7H
-B��������7@
-B��������78
-B��������� 70
-B��������7(
-B��������7
-B��������� 7
-B��������7
-B��������7
-B��������� 7 D      @ V�!PA !A !@@ A�j j"("
-E
- 
- Alj!  A
-lj! ("
-A� lj!
-@@  P S Aj* "5�����"
-A 
-A J"
-A
-AHAl P S * "4�����"
-A 
-A J"
-A
-AHj"
-A� lj"
-( 
-("	kAK
- 
- 	AAA�
-(!
- 	Aj6
-( 	Atj"
- A� j) 78
- A� j) 70
- A� j) 7(
- A8j) 7
- A0j) 7
- A(j) 7
- A j) 7
- Aj) 7  
-A�lj"
- 4C  �? A
-j* "2 2 2\"2C  �? 2C  �?^"2�"3
-* "6 6 6\"6 6 3 3 3\"3 6 3]8  Aj* !6
- 5 2�"3
-*"9 9 9\"9 9 3 3 3\"3 9 3]8
- 4 2�"3
-*
-"4 4 4\"4 4 3 3 3\"3 4 3^8
- 5 2�"3
-*"5 5 5\"5 5 3 3 3\"3 5 3^8
- 6 2�"3
-*"5 5 5\"5 5 3 3 3\"3 5 3]8
- 2 6�"2
-*"3 3 3\"3 3 2 2 2\"2 3 2^8 A� j"
+ 
+j" h�
+  A�j i�
+  A� j j�
+  A� j h�
+  A� j i�
+  A� j j�
+  A0j h�
+  A j i�
+  Aj j�
+ D      $@ S S��!PA !
+A !@@ A�j j"("	E
+  
+Alj! 
+A
+lj! ("
+ 	A� lj!
+@@  P S
+Aj* "4�����"A  A J"A	 A	HA
+l P S
+* "6�����"A  A J"A	 A	Hj"
+A� lj"(  ("	kAK
+   	AAA� (!
+  	Aj6 ( 	Atj"
+A� j�  �
+0 
+A8j�  �
+  
+A(j�  �
+ 
+Aj�  �
+  
+A�lj" 6C  �?
+A
+j* "2 2 2\"2C  �? 2C  �?^"2�"3 * "5 5 5\"5 5 3 3 3\"3 5 3]8 
+Aj* !5  4 2�"3 *"7 7 7\"7 7 3 3 3\"3 7 3]8  5 2�"3 *"7 7 7\"7 7 3 3 3\"3 7 3]8  6 2�"3 *
+"6 6 6\"6 6 3 3 3\"3 6 3^8
+  2 5�"3 *"6 6 6\"6 6 3 3 3\"3 6 3^8  4 2�"2 *"3 3 3\"3 3 2 2 2\"2 3 2^8
+A� j"
 G
  
- Aj! A
-j"A� G
+Aj!
+ A
+j"A� G
  
-  (�6�  )�7�A! (�"At! )�!) )�!+ (�! )�!, (�!
- )�!. (�!	 )�!1 (�!
- )�!* (�!A !A !A!@@@ E
- � At"
-A�"E
- !
- At!
-@ E
- � At"
-A�"E
-
-!
-A!
-At!
-A !A !A!@
-E
- �
-At"
-A�"E
-
-!
- 	At!
-@ 	E
- � 	At"
-A�"E
-
-!
-A!
-At!A !A !A!@
-E
- �
-At"
-A�"E
- !
- At! @ E
- � At"
-A�"E
-  !
-A!!A !"A !#A!$@ E
- � At"
-A�"$E
- !#
-@ E
- � At"
-A�"!E
-
-!"
+ A�j A�jA� �
+  A! (�"At! (�! )�!) (�!
+ )�!+ (�!	 )�!, (�!
+ )�!. (�! )�!1 )�!*A !
+A !
 A!
-A !%A !&A!@
-E
- �
-At"
-A�"E
-
-!&
-@ 	E
- � 	At"
+@@@ E
+ � At"
 A�"
 E
-
-!%
-A!
-A !'A !(A!
+ !
+ At! @ E
+ � At"
+A�"E
+  !
+A!
+At!!A !A !A!
 @
 E
  �
 At"
 A�"
 E
- !(
+ !!
+ 	At!"@ 	E
+ � 	At"
+A�"E
+ "!
+A!
+At!#A !A !A!@
+E
+ �
+At"
+A�"E
+ #!
+ At!$@ E
+ � At"
+A�"E
+ $!
+A!A !A !A!@ E
+ � At"
+A�"E
+ !
+@ E
+ � At"
+A�"E
+  !
+A! A !%A !&A!@
+E
+ �
+At"
+A�"E
+ !!&
+@ 	E
+ � 	At"
+A�" E
+ "!%
+A!"A !'A !(A!!@
+E
+ �
+At"
+A�"!E
+ #!(
 @ E
  � At"
-A�"
-E
-  !'
-   )�7�   )�7�   )�7�   )�7�   )�7�   )�7�   )�7`   (�6h  A6�   6�   6�   6�   F9�   G9�   H9�   I9�   J9�   K9�   L9�   M9�   N9�  A6�  A 6�  
-6�   '6�  A 6�  
-6�   (6�  A 6�  
-6�   %6�  A 6�   6�   &6�  A 6�   !6�   "6�  A 6�   $6�   #6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A6�  
-6�  B�����7�   6|  B�����7t   6p  A�6l   R9X   O9P   S9H   6D   *7<  
-68   170   	6,   .7$  
-6    ,7   6   +7
-   6   )7 
-
+A�""E
+ $!'
+   � ��
+�   � ��
+�   � ��
+�   A�jA� �
+    A6�   6�   6�   6�   F9�   G9�   H9�   I9�   J9�   K9�   L9�   M9�   N9�  A6�  A 6�   "6�   '6�  A 6�   !6�   (6�  A 6�    6�   %6�  A 6�   6�   &6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�   6�   6�  A 6�  
+6�   6�  A 6�   6�  
+6�  A 6�  
+6�  
+6�   ;8�   88�   :8�  A� 6�   6�  B䀀��
+7�   6�  B�����
+7�   6�  A�6�   6�   )7�  
+6�   +7x   	6t   ,7l  
+6h   .7`   6\   17T   6P   *7H
 A
 � 
 A
 � 
-AA�
-� 
-AA�� 
+AA�� � 
+AA�8� 
+AA�� � 
+A � 
+A 	� 
+A 	� 
+A 	� 
+A 	� 
+ 	� 
  A�j�!
 @ (�"
 E
   (�
 A�
-  6� A�B � A�j��7� A�jA��  A�jV (�! (�"	 (��!
+  6� A�B � A�j��7� A�jA��  A�j\ (�! (�"	 (��!
 @ E
   	 A�
-@@@ (�"(  
+@@@ (�"(  
  ("	E
  ( 	A�
 
@@ -13156,13 +14710,13 @@ k"$ @@@@@@@@@@@@@@@@@@@@@@@@@@@@@@ ) "$B Q
    &7� AA &B����T6� A�jAjA A��
   A�jA A��
   A6� A6� � 'B|y}B��~B��͠�|B ��"�!@@ A H
-  Aj = A�j = A�j =
+  Aj B A�j B A�j B
 
- A�jA  k�=
+ A�jA  k�B
 @@ AJ
-  AjA  kA��q" A�j  A�j 
+  AjA  kA��q" A�j  A�j 
 
- A�j A��q
+ A�j A��q
  A�	j AjA��
    (�
 " (�"  K"	A(K
@@ -13219,7 +14773,7 @@ O
 B !$ Aj!
 
 A 
-A(A��� h 
+A(A��� n 
  A����q!B !$ Aj!@  5 B
 ~ $|"$>  Aj" 5 B
 ~ $B �|"$>  Aj" 5 B
@@ -13248,7 +14802,7 @@ O
 B !$ A�j!
 
 A 
-A(A��� h 
+A(A��� n 
  A����q!B !$ A�j!@  5 B
 ~ $|"$>  Aj" 5 B
 ~ $B �|"$>  Aj" 5 B
@@ -13296,10 +14850,10 @@ At!@  5 B
  Aj! (�!
  !
  A�j A�jA��
-   A�jA=! A�j A�jA��
-   A�jA=! A�j A�jA��
+   A�jAB! A�j A�jA��
+   A�jAB! A�j A�jA��
   @@@@
- A�jA="(�"
+ A�jAB"(�"
  K"A(K
   A�	jA|j! A�jA|j! A�jA|j! A�jA|j! A�jA|j!
  A�jA|j!
@@ -13592,9 +15146,9 @@ j $�6  Aj!
  
  K"A)I
  
-A  A(A��� h 
+A  A(A��� n 
  N
- AjA= (�"   K"A)O
+ AjAB (�"   K"A)O
  E
   At! A�jA|j! AjA|j!@@  j( "
   j( "
@@ -13619,39 +15173,39 @@ A ! !@@@  j"-  A9G
   O
 A0:   Aj! Aj!
   M
-A   A�� h 
-AȄ� A
-A��� � 
+A   A��� n 
 A��� A
-A��� � 
+AԌ� � 
+AȈ� A
+A�� � 
 A��� A
-A��� � 
-A��� A6A��� � 
-A�� A7A��� � 
-A��� A-AĊ� � 
-A  	A(A��� h 
+A�� � 
+A�� A6Aԍ� � 
+A��� A7Ač� � 
+A��� A-A��� � 
+A  	A(A��� n 
 A(A(A��� � 
-A  A(A��� h 
+A  A(A��� n 
 A(A(A��� � 
 A(A(A��� � 
 A(A(A��� � 
 A��� AA��� � 
-A  A(A��� h 
+A  A(A��� n 
 A��� AA��� � 
-A  !A(A��� h 
+A  !A(A��� n 
 A��� AA��� � 
-A  A(A��� h 
+A  A(A��� n 
 A��� AA��� � 
-A  A(A��� h 
-A  !A(A��� h 
+A  A(A��� n 
+A  !A(A��� n 
 A(A(A��� � 
-A  A(A��� h 
-  AԊ� � 
+A  A(A��� n 
+  A��� � 
 A(A(A��� � 
 A(A(A��� � 
 A(A(A��� � 
-A  A(A��� h 
-  A�� � 
+A  A(A��� n 
+  A��� � 
    ;   6   6  A�
 j$ 
 �-~# A�k"$ @@@@ A!I
@@ -13724,7 +15278,7 @@ G
  A!I
  
  
-    s
+    }
 
  AI
    Av" AI"!  k!   Atj!
@@ -13934,8 +15488,8 @@ Atj!
  A�j$ 
  
 � 
-�-!~
-}|# A�k"
+�,!~
+}|{# A�k"
 $  An!
 @@@ AI
   AK
@@ -13953,7 +15507,7 @@ Al! An!@@ 	E
 
         
   O 
-O0
+O6
 
 @
 E
@@ -13982,12 +15536,12 @@ O
 I
 
 
- A�� � 
-Aj A��� � 
-Aj A��� � 
+ A��� � 
+Aj AĦ� � 
+Aj AԦ� � 
  
-  U 
-  U
+  [ 
+  [
  A
 j! 
 Aj"
@@ -14016,7 +15570,7 @@ j!
 Aj!
  Aj!  Aj"G
  
- Aȣ� � 
+ A��� � 
 @  Atj"( "
 A H
  @
@@ -14044,7 +15598,7 @@ A � 
  
 A��� � 
  
-Aأ� � 
+A��� � 
 A � 
 @@ AI
   At!A !
@@ -14084,8 +15638,8 @@ O
 AG
 
 
- A��� � 
-  A��� � 
+ Aĥ� � 
+  Aԥ� � 
  O
 
 At"j" +  3��9 
@@ -14096,7 +15650,7 @@ Atj"
 
  
 A��� � 
-  A��� � 
+  A�� � 
  
 A��� � 
  A��� � 
@@ -14137,15 +15691,15 @@ Aj!
  Aj"6� !  G
  
 (�" 
-A�jRA
+A�jXA
  	�C  �? � �"4�"3 3 3\"3C  �? 3C  �?^���"
  
  I
 A
-I"� 4�C��u>�!3�@ A�"%E
+I"� 4�C��u>�!3�@ A�"%E
  C
 ��?C  �?C  �? 3�"3 3C  �?]"3 3C
-��?^!3 Aj!A !
+��?^!5 Aj!A !
  !@
  n!@ 
 j"
@@ -14153,7 +15707,7 @@ j"
  @ ( " O
   % jA:  
 
-  A��� � 
+  AԤ� � 
  Aj! Axj"
  
 �@ A�"&E
@@ -14188,7 +15742,7 @@ A�"E
  
 A 6h
  6d
- 6`
+ 6` 5�!8
 A�j!$A !
 A !A !A !*@@@@  *Atj( " O
 @@ % j-  E
@@ -14202,25 +15756,26 @@ O
    +Atj( "+
 O
   " A
-lj"*!4 *!5 * !- $ 6 
+lj"�]!9 * !3 $ 6 
  +6�
  #6�
 B����07�A !@@@@@ $ j( "
 O
   & Atj"#( "AG
- # An"6  Al"#Aj"
- O
- - 3  #At")j"#*  -���!0 4 3 
-At"+j*  4���!1 5 3 #* 5���!.@
+ # An"6  Al"
+Aj"# O
+ 3 5 
+At")j"
+*  3���!4 9 8
+�] 9������!:@
 (� kAK
  
 A�j AAA�
 (�!'
 (�!
  ' Atj"
- 18
- .8
- 08 
+ :�[ 
+ 48 
  Aj"6�@  O
  @
 (� kAK
@@ -14229,24 +15784,21 @@ A�j AAA�
 (�!(
 (�!
  ( Atj"
-A (��@6
-A )��@7 
+A (Р@6
+A )Ƞ@7 
 
-  )j"
-*!0
-* !1  +j* !.@
+  #Atj* !4  )j�] !:@
 (� kAO
  
 A�j AAA�
 (�!
 (�"( Atj"
- 08
- 18 
- .8
+ 48
+ :�[  
 
  
-Aآ� � 
- A�� � 
+A��� � 
+ # A��� � 
  Aj"6�@@ 
 O
  @
@@ -14261,8 +15813,8 @@ AAA�
 AtjB 7 
 
   Atj"
-*!0
-* !1@
+*!4
+* !-@
 (�
 (�"
 kAK
@@ -14271,7 +15823,7 @@ A�j
 AAA�
 (�!
 (�")
-Atj" 08  18 
+Atj" 48  -8 
 Aj6�
 (h!
 @
@@ -14287,10 +15839,10 @@ G
  *Aj"* F
 
 
- + AȢ� � 
+ + A��� � 
  # A��� � 
   A��� � 
-  A��� � 
+  A�� � 
 A
 � 
 A
@@ -14445,12 +15997,12 @@ E
  
 (�
 AtA�
-)�7�
-)�7�
-)�7x
-)�7p
-)�7h
-)�7`
+� ��
+�
+� ��
+p
+� ��
+`
 (�!
 
 @
@@ -14477,20 +16029,20 @@ E
 (�
 AtA�
 
- Aء� � 
-Aj A�� � 
-Aj A��� � 
+ A��� � 
+Aj A��� � 
+Aj AĤ� � 
 @ E
  
-)�7(
-)�7
-)x7
-)p7
-)h7
-)`7 
+� ��
+
+� p�
+
+� `�
+ 
 
         
-  0@
+  6@
 (`"
 E
  
@@ -14514,21 +16066,20 @@ E
 (�
 AtA�
 (,!
-  A�j�  
-)(7�  
-) 7�  
-)7�  
-)7�  
-)7�  
-) 7�
+  A�j�  
+�  �
+�  
+� �
+�  
+�  �
+�
 A�j$ 
 An
-�)~
-}|# A�k"$  	*!+
+�)~	}|{# A�k"$  	*!+
 *!, 	*!-
 *!. 	* !/
 * !0 A
-n!	 An! An!@A - ��BAF
+n!	 An! An!@A - ȚBAF
  A �
 A A )��B"%B|7��BA )��B!&�@@AA  	AtA�jAnAjgk"	t"
 Aj"A 	t"	j"A�"
@@ -14541,7 +16092,7 @@ Aj!
 AvAl!
   &70  %7(A ! A 6$ 
 6   6
-  	6A!A !A!@@@@@@@@@@@@@@@@ AI"
+  	6A!A !A!@@@@@@@@@@@@@@@@ AI"
  � At"
 A�"E
  !
@@ -14550,20 +16101,22 @@ A�"E
 Aj"
 A H
 
-�"1C��'7 , +�", , ,\",C��'7 ,C��'7^�!2 1C��'7 . -�", , ,\",C��'7 ,C��'7^�!3 1C��'7 0 /�", , ,\",C��'7 ,C��'7^�!4 A(j!A!A !A!A !A!A !A !
-@@@@@@@@
-Al" O
-  Aj" O
- Aj!
- F
+�"1C��'7 , +�", , ,\",C��'7 ,C��'7^�!2 1C��'7 . -�", , ,\",C��'7 ,C��'7^�!3 1C��'7 0 /�", , ,\",C��'7 ,C��'7^�!1 A(j!A!A !A!A !A!A !A !@@@@@@@@ Al"
+ O
+ 
+Aj" O
+
+Aj!
+  F
  A  3  At"
 j* ", -��� "
-I 	A H�B�A  4  At"
+I 	A H�B�A  1 
+At"
 j* ". /��� "
 I 	A H�B ��A  2 
 At"j* "0 +��� "
 I 	A H��"%7� )0!& )(!'@ ($E
-  ' & A�jO!( (
+  ' & A�jT!( (
 "  (�q!	 (B�B� �B��������~!)A !! (!"@@ " 	j)  "* )�"(B� (B�����߿�~|�B����������"(P
  @ % " (z�Av 	j  qAtk"#Apj) Q
 	 (B| (�"(B R
@@ -14571,8 +16124,8 @@ I 	A H��"%7� )0!& )(!'@ ($E
  * *B��B����������B R
  	 !Aj"!j  q!
  
-  %7� ' & A�jO!&@ (
-  Aj AjA A%
+  %7� ' & A�jT!&@ (
+  Aj AjA A'
  (
 "  &�q! &B�")B� �B��������~!'A !# (!	A !$@@@@@ 	 j)  "( '�"&B� &B�����߿�~|�B����������"&P
  @@ % 	 &z�Av j  q"!AtkApj) R
@@ -14591,65 +16144,80 @@ I 	A H��"%7� )0!& )(!'@ ($E
  	 "j )�A� q"#:   	 "Axj  qjAj #:   	 "AtkApj %7   ($Aj6$  (  Aqk6 A  "k!
  	 AtjAxj 6 @  (<G
   A<j� (@!
-  Alj"	B 7  	B 7 	B 7  Aj6D@  (HG
-  A� j� (L!
-  A
-lj"	A 6 	B 7   Aj6PC    !1C    !5@
-E
- 
-At"	 O
- 	Ar" O
-  	Atj"	*!5 	* !1
+  Alj"	�
+                "5�
+  	B 7  Aj6D@  (HG
+  A� j� (L!
+  A
+lj"	A 6 	B 7   Aj6P@@
+ �
+                !6
+
+ At"	 O
+ 	Ar" O
+  	Atj�] !6
 @ (\"	 (TG
   A� j�
- (X 	Atj" 58  18   	Aj6\@ (h"	 (`G
+ (X 	Atj 6�[    	Aj6\@ (h"	 (`G
   A� j�
- (d 	Atj"B 7  B 7  	Aj6h@ (t"	 (lG
+ (d 	Atj 5�
+   	Aj6h@ (t"	 (lG
   A� j�
  (p 	AtjA 6   	Aj6t@  (xG
   A� j�
- (|" AtjA 6  
-Atj 6   Aj"6� !	 !
+ (|" AtjA 6   Atj 6   Aj"6� !	 !
 A !#
  $Aj"$ j  q!
  
-  A��� � 
-  Aȟ� � 
- A؟� � 
- 	 A��� � 
-  A��� � 
- 
-Atj #Axj( "	6  	 O
+ A��� � 
+  A��� � 
+ A��� � 
+ 	 AĢ� � 
+  AԢ� � 
+  Atj #Axj( "	6  	 O
 
-  	At""j" ( Aj6  	 (D"O
- (@" 	Alj" +  .��9   + ,��9  + 0��9@@
+  	At""j" ( Aj6  	 (D"O
+ (@" 	Alj" �   .�� ,��"���
+   + 0��9@@
   	 (P"O
- (L" 	A
-lj" *C  �?�8
+ (L" 	A
+lj"
+*C  �?�8
 
-  O
- 	 (P"O
- (L" 	A
-lj" 
-j*  * �8   O
-  
-j*  *�8
  O
-	   j*  *�8
+ 	 (P"O
+ (L" 	A
+lj"
+ 
+j* 
+* �8   O
+ 
+j* 
+*�8
+ O
+  j* 
+*�8
 @
 E
- 
-At" O
- Ar" O
+  At"
+ O
+
+Ar" O
  	 (\"
 O
-  Atj* ", (X 	Atj"* ��C33�>]E
-   Atj* ". *��C33�>]E
-  	 (h"O
- (d 	Atj" +  ,��9   + .��9 	 (t"O
+ 
+Atj* ", (X 	Atj"
+* ��C33�>]E
+   Atj* ".
+*��C33�>]E
+  	 (h"
+O
+ (d 	Atj"
+�   ,�� .��"���
+  	 (t"
+O
  (p "j"	 	( Aj6 
-Aj"
- G
+ Aj" G
  
  A
 l!	A !
@@ -14657,126 +16225,123 @@ l!	A !
   	A����K
   	E
 �A!
- 	A�"
+ 	A�"
 
  	� 
- A 6� 
-6�  Al"
-6�� 	A�"
+ A 6�  6�  Al"
+6�� 	A�"
 A 	� 
 A !
- A 6� B����� 7�A!
-A !	 A 6� 
-6� 
+ A 6� B����� 7�A!
+A !	 A 6�  6� 
 6�@ A���� K
  @ 
   A 6� B����� 7�
 
 �A!	 At"
-A�"
-E
-  A 6� 
-6�  At6� (X! (\! (d! (h!
- (p! (t!A !
-A !	A !@@@@@  	F
+A�"E
+  A 6�  6�  At6� (X! (\! (d! (h!
+ (p! (t!A !A !	A !
+@@@@@  	F
  D      �? ( "
 A
-AK��"6 + ��!,@ (�"
+AK��"4 + ��!,@ (�"
  (�"G
   A�j� (�!
  (�"
 Atj ,8  
-Aj""6� 6 Aj+ ��!,@ " G
+Aj""6� 4 Aj+ ��!,@ " G
   A�j� (�! (�!
  "Atj ,8  
-Aj""6� 6 Aj+ ��!,@ " G
+Aj""6� 4 Aj+ ��!,@ " G
   A�j� (�!
  "Atj ,8  
 Aj6�  	F
-@ * ", ,� Aj* ". .�� Aj* "0 0���"1C�7�5^
+@ * ", ,� Aj* ". .�� Aj* "0 0���"+C�7�5^
  @ (� (�"
 kAK
   A�j
 AAA� (�!
  (�
-Atj"A )��@7  A (��@6
+Atj"A )Ƞ@7  A (Р@6
 
- , 1�!,@ (�"
+ , +�!,@ (�"
  (�"G
   A�j� (�!
  (�"
 Atj ,8  
-Aj""6� . 1�!,@ " G
+Aj""6� . +�!,@ " G
   A�j� (�! (�!
  "Atj ,8  
-Aj""6� 0 1�!,@ " G
+Aj""6� 0 +�!,@ " G
   A�j� (�!
  "Atj ,8 
 
-  A�� � 
-  A��� � 
+  A��� � 
+  Aġ� � 
  
 Aj6�@@@@  	F
   ( "
  	 O
- 
-j"
-* !,@  (�"
+  j"
+* !,@
+ (�"
 G
   A�j� (�!
- (�"
-j ,8   Aj""6�
+ (�" j ,8  
+Aj""6�
 Aj* !,@ "
 G
   A�j� (�!
- 
-jAj ,8 
+  jAj ,8 
 
-  A��� � 
+  Aԡ� � 
 O
 D      �?
-��"6 + ��!,@  (�"
+��"4 + ��!,@
+ (�"
 G
   A�j� (�!
- (�"
-j ,8   Aj"
-6� 6 Aj+ ��!,@
+ (�" j ,8  
+Aj"
+6� 4 Aj+ ��!,@
 G
   A�j� (�!
- 
-jAj ,8 
-  Aj"6� Aj! Aj! A
-j! Aj!
-Aj!
- Aj!  	Aj"	F
+  jAj ,8 
+ 
+Aj"
+6� Aj! Aj! A
+j! Aj! Aj! Aj!  	Aj"	F
 
 
- 	 A��� � 
+ 	 A�� � 
 A��� � 
 � 
 A
 � 
- 	 Aȡ� � 
- 	 A��� � 
 A��� � 
-  A��� � 
-  A��� � 
+A��� � 
+A��� � 
+  A�� � 
+ Aԣ� � 
+ Aģ� � 
+  A��� � 
+ 	 A��� � 
  A��� � 
-  A�� � 
- 	 Aؠ� � 
-  AȠ� � 
  	 A��� � 
  	 A��� � 
- 	 A��� � 
+ 	 A�� � 
  A 6� 
-6� A�B �"% A�j��7�  % A�j��7�A���  A�jA�� � 
- An!	@A - ��BAF
+6� A�B �"% A�j��7�  % A�j��7�A���  A�jA��� � 
+ An!	@A - ȚBAF
  A �
 A A )��B"%B|7��BA )��B!&�@@AA  	AtA�jAnAjgk"	t"
-Aj"A 	t"	j"A�"
-  AA �A !	 ( ! (!
+Aj"A 	t"	j"
+A�"
+  AA
+�A !	 ( ! (!
 
- 	j!	@ E
+  	j!	@ E
   	A� �
  
 Aj!
@@ -14793,34 +16358,35 @@ A !	@@@@@ 	 O
 
  	F
  ( " O
- Aj( " O
- Aj( "
+ Aj( "
  O
- 
+ Aj( " O
+  Atj( "  Atj( "F
+  
 Atj( "
-  Atj( "F
-   Atj( "F
- 
 F
-  6�  6� ! !@  O
-   6�  6� ! !
-@@
- I
-  !
-!
+
+ F
+  6� 
+6� !
+!@
+ O
+  
+6�  6�
+! !
+@@  I
+  ! !
 
- A�j!@
- O
+ A�j!@  O
    6� A�j!
- 
-6  (�! (�!
- A�j � �B �� �I
- 
-6�  6�  6� A�j A�jA�
+  6  (�! (�!
+ A�j � �B �� �O
+  6� 
+6�  6� A�j A�jA�
 
  	 A��� � 
- 	Aj AȞ� � 
- 	Aj A؞� � 
+ 	Aj A��� � 
+ 	Aj A��� � 
  A
 j!
  	Aj"	G
@@ -14864,13 +16430,13 @@ kApj 	A�
  .!  "7 AA "B����T6� AjA A��
   A�jA A��
   A6� A6� � "B|y}B��~B��͠�|B ��"�!@@ A H
-  Aj =
+  Aj B
 
- A�jA  k�=
+ A�jA  k�B
 @@ AJ
-  AjA  kA��q
+  AjA  kA��q
 
- A�j A��q
+ A�j A��q
  A�j A�jA��
    !@ A
 I
@@ -14879,7 +16445,7 @@ I
  At"A|j"
  A�j j!B !"
 
-A  A(A��� h 
+A  A(A��� n 
  	 j!
 AvAjA����q!B !"@ Aj"
  "B �
@@ -14890,7 +16456,7 @@ Aq
  A|j" "B � 5 �B�����> 
  Awj"A	K
  
- At(��BAt"E
+ At(�BAt"E
 @@@@@ (�"A(K
  @ 
  A !
@@ -14898,7 +16464,7 @@ Aq
  �!" At"A|j"
  A�j j!B !#
 
-A  A(A��� h 
+A  A(A��� n 
  AvAjA����q!  A�jjAxj!B !#@ Aj"
  #B �
 5 �"# "�"$>   # $ "~}B � 5 �"# "�"$>  # $ "~}!# Axj! A~j"
@@ -14995,10 +16561,10 @@ A !A!	@@ �" �"H"
 A !
 
  A�j A�jA��
-   A�jA=! A�j A�jA��
-   A�jA=! A�j A�jA��
+   A�jAB! A�j A�jA��
+   A�jAB! A�j A�jA��
    A�jA|j! A�jA|j! AjA|j!
- A�jA|j! A�jA|j! A�jA=! (�! (�! (�!
+ A�jA|j! A�jA|j! A�jAB! (�! (�! (�!
 A !
 @@@
 !
@@ -15187,7 +16753,7 @@ Aj!
  
 A !
 
-  Aԉ� � 
+  A��� � 
   K
 @ 
 F
@@ -15198,33 +16764,33 @@ jA0 �
  
    ;   6
 
-AȄ� A
-A�� � 
 A��� A
 A��� � 
+AȈ� A
+Aċ� � 
 A��� A
-A��� � 
-A��� A6A��� � 
-A�� A7A�� � 
+Aԋ� � 
+A�� A6AČ� � 
+A��� A7A��� � 
 A��� AA��� � 
 A 
-A(A��� h 
+A(A��� n 
 A(A(A��� � 
-A  A(A��� h 
+A  A(A��� n 
 A(A(A��� � 
 A 
-A(A��� h 
-A  A(A��� h 
+A(A��� n 
+A  A(A��� n 
 A��� AA��� � 
-A  !A(A��� h 
+A  !A(A��� n 
 A��� AA��� � 
-A  A(A��� h 
+A  A(A��� n 
 A��� AA��� � 
 A 
-A(A��� h 
+A(A��� n 
 A��� AA��� � 
 A(A(A��� � 
-  A�� h 
+  A��� n 
 @@@@@@@@ E
   At"
 A|j"AvAj"Aq!@@@ A
@@ -15288,21 +16854,21 @@ E
   :   Aj!
 
 A(A(A��� � 
-A  A(A��� h 
-  A��� � 
-A   A��� h 
+A  A(A��� n 
+  A�� � 
+A   A�� n 
   K
  !
    ;   6
 
-A   Aĉ� h 
+A   A��� n 
    6  A�j$ 
 �"|# A�k"$  B 7� B 7� B 7� B 7� B 7x B 7p B 7h B 7` B 7X B 7P B 7H B 7@ B 78 B 70 B 7( B 7  B 7 B 7 B 7 B 7  B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� B 7� A�jA A� �
-  At(��B" Aj"j!	 A}jAm"
+  At(ԒB" Aj"j!	 A}jAm"
 A 
 A J"
  k!
-At AtkA��� j!
+At AtkA�� j!
  !
 A !@@@
  jA N
@@ -15470,7 +17036,7 @@ O
  Aj!
   jAtj!@   j"Atj
 "
-jAt(��B�9 @@@ 
+jAt(�B�9 @@@ 
  A !
 D        !%
 
@@ -15556,7 +17122,7 @@ AG
   AjA~q!
 D        !%A !
 A !@ %
-A��� j+ 
+A�� j+ 
 j"
 + ��
 A��� j+ 
@@ -15566,7 +17132,7 @@ Aj!
  
   Aq
 
- % At+��B A�j  jAtj+ ��!%
+ % At+�B A�j  jAtj+ ��!%
  A�j Atj %9  	Axj!	 Aj!
  
  
@@ -15679,20 +17245,20 @@ Aj!
 �$	~# Ak"$ @@@@  A�I
  A !  APA (��BkAwqA}j"A@ A@IO
   A
-j"Axq!A (��B"E
+j"Axq!A (ԙB"E
 A!  A���O
  A& Avg" kvAq  AtkA>j!
 
-@@@@@@A (��B"A  A
+@@@@@@A (ЙB"A  A
 jA�q  A
 I"Av"v" AqE
-   AsAq j"At" A��� j"  A��� j( "("F
+   AsAq j"At" Aȗ� j"  AЗ� j( "("F
   6
   6
 
- A (��BM
+ A (ؙBM
 @  
- A (��B" E
+ A (ԙB" E
   hAtA��� j( "(Axq k! !@@@ (" 
   (" E
 
@@ -15726,40 +17292,40 @@ AtA��� j"( F
  ("E
    6   6
 
-@@   tA t" A   krqh"	At"A��� j" A��� j( " ("F
+@@   tA t" A   krqh"	At"Aȗ� j" AЗ� j( " ("F
    6
   6
 
-A  A~ 	wq6��B
-   Ar6   j  k"6    j" Ar6A (��B"E
-A (��B!@@A (��B"A Avt"	q
- A   	r6��B AxqA��� j"!
+A  A~ 	wq6ЙB
+   Ar6   j  k"6    j" Ar6A (ؙB"E
+A (��B!@@A (ЙB"A Avt"	q
+ A   	r6ЙB AxqAȗ� j"!
 
- Axq"A��� j! A��� j( !
+ Axq"Aȗ� j! AЗ� j( !
   6  6
   6
   6
 
-A  A~ wq6��B
+A  A~ wq6ЙB
  Aj!   Ar6   j"   (Ar6
 
-  Aj!A  6��BA  6��B
+  Aj!A  6��BA  6ؙB
 
-A A (��BA~ (
-wq6��B
+A A (ԙBA~ (
+wq6ԙB
 @@@ AI
-   Ar6  j" Ar6  j 6 A (��B"E
-A (��B! @@A (��B"	A Avt"q
- A  	 r6��B AxqA��� j"!
+   Ar6  j" Ar6  j 6 A (ؙB"E
+A (��B! @@A (ЙB"	A Avt"q
+ A  	 r6ЙB AxqAȗ� j"!
 
- Axq"A��� j!	 A��� j( !
+ Axq"Aȗ� j!	 AЗ� j( !
  	  6   6
    	6
    6
 
    j" Ar6   j"   (Ar6
 
-A  6��BA  6��B
+A  6��BA  6ؙB
  Aj"E
 
 
@@ -15784,7 +17350,7 @@ vAqj("G   	!  At! 
   	 !   ! !  
  
  E
- @A (��B"  I
+ @A (ؙB"  I
      kO
 
  (!@@@ (
@@ -15815,16 +17381,16 @@ AtA��� j"( F
  ("E
    6   6
 
-A A (��BA~ (
-wq6��B
+A A (ԙBA~ (
+wq6ԙB
 @@ AI
    Ar6  j"  Ar6   j 6 @ A�I
-    c
+    i
 
-@@A (��B"A Avt"q
- A   r6��B A�qA��� j"!
+@@A (ЙB"A Avt"q
+ A   r6ЙB A�qAȗ� j"!
 
- A�q"A��� j! A��� j( !
+ A�q"Aȗ� j! AЗ� j( !
    6   6
    6
    6
@@ -15832,11 +17398,11 @@ wq6��B
    j" Ar6   j"   (Ar6
  Aj"
 
-@@@@@@@@A (��B"  O
- @A (��B"  K
- A ! AjAė�  A (��B" jA/jA   kq� ("E
+@@@@@@@@A (ؙB"  O
+ @A (ܙB"  K
+ A ! AjA���  A (��B" jA/jA   kq� ("E
 	 (
-!A A (��B ("	j" 6��BA A (��B"     K6��B@@@A (��B"E
+!A A (�B ("	j" 6�BA A (�B"     K6�B@@@A (�B"E
  A��� ! @   ( "  ("jF
   (" 
  
@@ -15863,61 +17429,61 @@ A��� ! @@  ( " K
 
   (! 
  
-   6     ( 	j6 AjAxqAxj" Ar6 AjAxqAxj"  j" k! A (��BF
+   6     ( 	j6 AjAxqAxj" Ar6 AjAxqAxj"  j" k! A (�BF
  A (��BF
 @ ("AqAG
-   Axq"Z  j!  j"(!
+   Axq"`  j!  j"(!
   A~q6   Ar6   j 6 @ A�I
-    c
+    i
 
-@@A (��B"A Avt"q
- A   r6��B A�qA��� j"!
+@@A (ЙB"A Avt"q
+ A   r6ЙB A�qAȗ� j"!
 
- A�q"A��� j! A��� j( !
+ A�q"Aȗ� j! AЗ� j( !
    6   6
    6
    6
 
-A  AjAxq" Axj"6��BA    k 	AXj" jAj"6��B  Ar6   jA(6A A���6��B  A`jAxqAxj"    AjI"A6A )��B!
+A  AjAxq" Axj"6�BA    k 	AXj" jAj"6ܙB  Ar6   jA(6A A���6�B  A`jAxqAxj"    AjI"A6A )��B!
  AjA )��B7  Aj" 
-7 A  6��BA  	6��BA  6��BA   6��B A
+7 A  6ėBA  	6��BA  6��BA   6��B A
 j! @  A6   Aj"  I
  
   F
   (A~q6   k" Ar6   6 @  A�I
-    c
-@@A (��B"A  Avt"q
- A   r6��B  A�qA��� j" !
+    i
+@@A (ЙB"A  Avt"q
+ A   r6ЙB  A�qAȗ� j" !
 
-  A�q" A��� j!  A��� j( ! 
+  A�q" Aȗ� j!  AЗ� j( ! 
   6   6
   6
    6
 
-A    k"6��BA A (��B"  j"6��B  Ar6   Ar6  Aj!
+A    k"6ܙBA A (�B"  j"6�B  Ar6   Ar6  Aj!
 
 A (��B!@@   k"AK
- A A 6��BA A 6��B   Ar6   j"   (Ar6
+ A A 6��BA A 6ؙB   Ar6   j"   (Ar6
 
-A  6��BA   j"6��B  Ar6   j 6   Ar6
+A  6ؙBA   j"6��B  Ar6   j 6   Ar6
  Aj!
 
-    	j6A A (��B" AjAxq"Axj"6��BA    kA (��B 	j"jAj"6��B  Ar6   jA(6A A���6��B
+    	j6A A (�B" AjAxq"Axj"6�BA    kA (ܙB 	j"jAj"6ܙB  Ar6   jA(6A A���6�B
 
-A   6��BA A (��B j"6��B   Ar6
+A   6�BA A (ܙB j"6ܙB   Ar6
 
-A   6��BA A (��B j"6��B   Ar6   j 6 
+A   6��BA A (ؙB j"6ؙB   Ar6   j 6 
 
 A  6��B
 
  Aj!
 
-A  6��BA  	6��BA  6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6ĕBA A��� 6��BA A��� 6̕BA A��� 6��BA A (��B" A  6��BA Aȕ� 6ԕBA A��� 6ȕBA Aȕ� 6ЕBA AЕ� 6ܕBA AЕ� 6ؕBA Aؕ� 6�BA Aؕ� 6��BA A��� 6�BA A��� 6�BA A�� 6��BA A�� 6�BA A�� 6��BA A�� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6ĖBA A��� 6��BA A��� 6̖BA A��� 6ȖBA AȖ� 6ԖBA AȖ� 6ЖBA AЖ� 6ܖBA Aؖ� 6�BA AЖ� 6ؖBA A��� 6�BA Aؖ� 6��BA A�� 6��BA A��� 6�BA A�� 6��BA A�� 6�BA A��� 6��BA A�� 6��BA A��� 6��BA A��� 6��BA  AjAxq" Axj"6��BA A��� 6��BA    k 	AXj" jAj"6��B  Ar6   jA(6A A���6��B
-A !A (��B"  M
- A    k"6��BA A (��B"  j"6��B  Ar6   Ar6  Aj!
+A  6ėBA  	6��BA  6��BA Aȗ� 6ԗBA AЗ� 6ܗBA Aȗ� 6ЗBA Aؗ� 6�BA AЗ� 6ؗBA A��� 6�BA Aؗ� 6��BA A�� 6��BA A��� 6�BA A�� 6��BA A�� 6�BA A��� 6��BA A�� 6��BA A��� 6��BA A��� 6��BA A (��B" A  6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6ĘBA A��� 6̘BA A��� 6��BA A��� 6ȘBA AȘ� 6ԘBA AИ� 6ܘBA AȘ� 6ИBA AИ� 6ؘBA Aؘ� 6�BA Aؘ� 6��BA A��� 6�BA A��� 6�BA A�� 6��BA A�� 6�BA A�� 6��BA A�� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6��BA A��� 6ęBA A��� 6��BA A��� 6̙BA A��� 6��BA  AjAxq" Axj"6�BA A��� 6șBA    k 	AXj" jAj"6ܙB  Ar6   jA(6A A���6�B
+A !A (ܙB"  M
+ A    k"6ܙBA A (�B"  j"6�B  Ar6   Ar6  Aj!
  Aj$  
-�
-}|# A� k"$ A !A  ( " A AK"  K"	  Aj"
+�
+}|{# A� k"$ A !A  ( " A AK"  K"	  Aj"
  
 I"Ajl n"
  	 l n"
@@ -15991,114 +17557,117 @@ j� (
   A
 j� ( !
  
-Atj 8   	Aj6$C  �?C�7�5   ! *� +D  * !� +D��"
-��  ! 0D  ! /D��"
+Atj 8   	Aj6$C  �?C�7�5   ! *� +J  * !� +J��"
+��  ! 0J  ! /J��"
 ���"  \"C�7�5 C�7�5^�"
-�!
-@ ("	 ("
+�! @ ("	 ("
 G
   Aj� (!
-  �!  (" 	Atj
-8   	Aj"6@ 
+  �!
+ (" 	Atj  8   	Aj"6@ 
 G
   Aj� (!
  (!
 �!2
 �!
-  Atj  8   	Aj"6@ 
+  Atj
+8   	Aj"6@ 
 G
   Aj� (!
   Atj
 8   	Aj6@ 2D�������cE
- C�Q�>!
-C�G�>!
-C{�>!
+ �
+�G�>{�>        !4C�Q�>!
 
  2D   ����?c
  2D   ���!@c
 @@ 2D   ���1@c
   2D   ���<@c
-C��L?!
-C=
-W?!
-C�Ga?!
+�
+=
+W?�Ga?        !4C��L?!
 
 C  �?C    
 C  ��C  A�"
 C    ]"
 C  �?^"
-C|.>�C\��>�!
-C�#��C��?�!
+C�#��C��?��
+C|.>�C\��>�� !4
 C�G�=�C��>�!
 
 C  �?C    
 C  ���C  0A�"
 C    ]"
 C  �?^"
-C
-�k>�C��
-?�!
-C@
-W>�C�?�!
 C��L>�C   ?�!
+��
+@
+W>
+�k>        ���
+�?��
+?        ��!4
 
- 	 A��� � 
-C  �?C    
+ 	 AȘ� � 
+�
+    H��>        C  �?C    
 C��
 ?�C���?�"
 C    ]"
 C  �?^"
-C��L��CH��>�!
-C �#<�C{.?�!
+C �#<��  �
+{.�            
+C��L=�� ��!4
 C�Ga��C\�B?�!
 
 C  �?C    
 Cff&��C��A�"
 C    ]"
 C  �?^"
-C��L��C�(�>�!
-C�GὔC{.?�!
 C�
 ��C�
 ?�!
- ! (� .�!3@ ! %� -� #�"2 3 &�"3 3 3b"3 3 2 2 2b"2 3 2c"2D      �dE
+��
+�G���L�        ���
+{.?�(�>        ��!4
+ ! (� .�!3@ ! %� -� #�"2 3 &�"3 3 3b"3 3 2 2 2b"2 3 2c"2D      �dE
   2D      $@cE
  
-C�
-?
-�D      �?D         2D      ����D      !��D      �?�"2 2D        c"2 2D      �?d�C�Q8?�"��!
-C�Q8?
-� ��!
 C��L?
-� ��!
-@C  �?C    C�k?  �C��u>�" C    ]" C  �?^"C
+�D      �?D         2D      ����D      !��D      �?�"2 2D        c"2 2D      �?d�C�Q8?�"
+��!
+ 4�
+�Q8?�
+?         4��
+�����!4
+@C  �?C    C�k?
+�C��u>�"
+C    ]"
+C  �?^"
+C
 �#<^E
  
- C��Y?�"C\�?
+C��Y?�"
+C��>
 ���!
- C���>
-���!
- C��>
-���!
-C��u=
- 1 !D
+ 4
+��
+���>\�?         4������!4
+C��u= 4� 1 !D
 ףp=
-�?��� , !D��~j�t�?���D      �?��D
+�?��� , !D��~j�t�?���D      �?��D
 ףp=
-�?��"�"
+�?��"
+�"
 C��u=]!
-C��u=
- �"
-C��u=]"
-C  �?^!C  �?C��u=
- �"
+C��u= 4� 
+�" C��u=]"C  �?^!C  �?C��u=
+�"
 C��u=]"
 C  �?^!
 @ (0"	 (("
 G
   A(j� ((!
-C  �?^!C  �?
- !
+C  �?^!C  �?  !
  (," 	Atj
 8   	Aj"60@ 
 G
@@ -16140,7 +17709,7 @@ G
   � 
 A � 
   � 
-�~# A� k"$  Aj  ("  ("A��� A	@@@@@@@@@@@@ (  
+�~# A� k"$  Aj  ("  ("A��� A	@@@@@@@@@@@@ (  
  - 
  - 
 !@ ("E
@@ -16219,7 +17788,7 @@ j j!
     K! !
 
  
-A��� � 
+Aԧ� � 
 @@  F
 @  j-   	 j-  G
    Aj"F
@@ -16229,7 +17798,7 @@ A��� � 
  !
 
  
-A��� � 
+Aħ� � 
 k"
 I
  
@@ -16294,10 +17863,10 @@ O
  j! 
 k!  1  ��AqE
  
-A��� � 
+Aԧ� � 
   (D"K
  Aj - 
- (@ \ (AqE
+ (@ b (AqE
  (
 !
  A	j"!@@ E
@@ -16323,7 +17892,7 @@ I
    	 A��� � 
  Aj!
  
-A   A��� h 
+A   A��� n 
 A !@@@  	kAI
    	j")  B�ƽ�֮�� R
   	Aj"
@@ -16429,7 +17998,7 @@ A!  K
     	A��� � 
   
  A��� � 
-A��� A0A��� � 
+A�� A0A��� � 
 
 A !
 
@@ -16481,10 +18050,10 @@ Bv~ 	|"	B R! 	�!
 B��������!
 �"A�wj"A��l!@@
 B R
-  A� jA� A��xjAu"AtkAt")��@"
+  A� jA� A��xjAu"AtkAt")��A"
 B 
  AsA�
-lAv j"Aj��"	B � A� j )��@B  	B � A� j )h"	 )p|"
+lAv j"Aj��"	B � A� j )��AB  	B � A� j )h"	 )p|"
  	T� )x|"
 B:�
 B��"	B B
@@ -16500,9 +18069,9 @@ B� �|!
 
  A�j
  - ��@"��"
-B A� Au"AtkAt")��@"
+B A� Au"AtkAt")��A"
 B � A�j
-B  )��@B � A�j )�"
+B  )��AB � A�j )�"
  )�|"
 T� )�|"
 B:�
@@ -16597,18 +18166,18 @@ AA A���I"!A��=A��� !
 A
 A A	K"!
  A� A��� � 
-AȄ� A
-A��� � 
 A��� A
 A��� � 
+AȈ� A
+A�� � 
 A��� A
-AԆ� � 
-A��� A6A�� � 
-A�� A7A��� � 
+A��� � 
+A�� A6A��� � 
+A��� A7A܊� � 
+A��� A-A��� � 
 A��� A-A�� � 
-A�� A-A��� � 
-A  A� j A8jA  A��� � 
-A  A� j A8jA  A��� � 
+A  A� j A8jA  A��� � 
+A  A� j A8jA  A��� � 
 AA A��I"!A�� A�� !
   �!
   |!
@@ -16627,7 +18196,7 @@ I
 n"p!	 !  Aj"F
 
 
-A��� � 
+A�� � 
 @@  j"
 B
 ~"
@@ -16689,8 +18258,8 @@ B|"Z
 !  T
 
  
-  Ać� � 
-  Aԇ� � 
+  A��� � 
+  A��� � 
  !
 @
 X
@@ -16733,109 +18302,6 @@ BT
 ;   Aj6
    6 
  A� j$ 
-�
-# A k"$ @@@@  ("  ("I
- @@  kAK
-    6 A6 A
-j   Aj� !
-
-   Aj"6@  (  j"- At/��@ -  At/��@r�At - At.��@r - At.��@r"A H
-  A ;
-  ;
-
- A
-6 A
-j   Aj�
-@ /
-AG
-  (! 
-
- /!@@@@@@@@@@@ E
-  A�xqA��qA��F
-
- A�� jA��qA��O
- !
-
- A6   Aj�! 
-  ( !@@@  O
-   j-  !
-
- A6 A
-j   Aj�@ - 
-AG
-  (! 
-
- - 
-!
- A�qA� G
-   Aj"6@@  O
-   j-  !
-
- A6 A
-j   Aj� - 
- - 
-!
- A�qA� G
-   Aj"6  I
-@@  kAK
-    6 A6 A
-j   Aj� !
-
-   Aj"6@  j"- At/��@ -  At/��@r�At - At.��@r - At.��@r"A H
-  A ;
-  ;
-
- A
-6 A
-j   Aj�
-@ /
-E
-  (! 
- /"A�� jA��qA��K
- 
-@ (  ("	kAK
-   	AAA� (!
-  	Aj6 ( 	j"	A�:   	Aj A?qA�r:   	 AvA/qA�r:  ! A�� jA��qA��O
- 
- A��qA�I
-@ (  ("kAK
-   AAA� (!
- ( j!  A��qA�O
- AvA@r!A!
-
- A�� jA��qA
-t A�� jA��qr"A��j!@ (  (" kAK
-    AAA� (! 
-   Aj6 (  j"  AvA�r:    Aj A?qA�r:     AvA?qA�r:    A
-vA?qA�r: A ! 
- A6   Aj�! 
-
-@ 
- @ (  ("kAK
-   AAA� (!
-  Aj6 ( j"A�:   Aj A?qA�r:    AvA/qA�r:   A  B! 
-
-   Aj6 A6   Aj�! 
-
-@ 
- @ (  (" kAK
-    AAA� (! 
-   Aj6 (  j" A�:    Aj A?qA�r:     AvA/qA�r: A ! 
-
-   Aj6 A6   Aj�! 
-
-   AvA?qA�r:  A��qA
-vA`r!A!
-   :     j6   jAj A?qA�r:  A ! 
-
-@ ("  ( G
-  �
- (  j :     Aj6A ! 
-
-   A��� h 
-   A��� h 
- (! 
- A j$   
 �
 
 ~@@@  
@@ -16898,7 +18364,7 @@ j" I
  Aq! AjAO
 B !A !
 
-   A��� h 
+   A��� n 
  A|q!
 B !A !@B  j"Aj1  �B Aj1  �B Aj1  �B 1  � ����!
  Aj"G
@@ -16988,11 +18454,115 @@ A ! !
 6  
 6   7  A6 
 A 
- A��� h 
+ A��� n 
  A��� � 
   A��� � 
   A��� � 
  A��� � 
+�
+# A k"$ @@@@  ("  ("I
+ @@  kAK
+    6 A6 A
+j   Aj� !
+
+   Aj"6@  (  j"- At/�@ -  At/�@r�At - At.�@r - At.�@r"A H
+  A ;
+  ;
+
+ A
+6 A
+j   Aj�
+@ /
+AG
+  (! 
+
+ /!@@@@@@@@@@@ E
+  A�xqA��qA��F
+
+ A�� jA��qA��O
+ !
+
+ A6   Aj�! 
+  ( !@@@  O
+   j-  !
+
+ A6 A
+j   Aj�@ - 
+AG
+  (! 
+
+ - 
+!
+ A�qA� G
+   Aj"6@@  O
+   j-  !
+
+ A6 A
+j   Aj� - 
+ - 
+!
+ A�qA� G
+   Aj"6  I
+@@  kAK
+    6 A6 A
+j   Aj� !
+
+   Aj"6@  j"- At/�@ -  At/�@r�At - At.�@r - At.�@r"A H
+  A ;
+  ;
+
+ A
+6 A
+j   Aj�
+@ /
+E
+  (! 
+ /"A�� jA��qA��K
+ 
+@ (  ("	kAK
+   	AAA� (!
+  	Aj6 ( 	j"	A�:   	Aj A?qA�r:   	 AvA/qA�r:  ! A�� jA��qA��O
+ 
+ A��qA�I
+@ (  ("kAK
+   AAA� (!
+ ( j!  A��qA�O
+ AvA@r!A!
+
+ A�� jA��qA
+t A�� jA��qr"A��j!@ (  (" kAK
+    AAA� (! 
+   Aj6 (  j Av� A
+vA?q� AvA?q� A?q��
+����            �P�Z   A ! 
+ A6   Aj�! 
+
+@ 
+ @ (  ("kAK
+   AAA� (!
+  Aj6 ( j"A�:   Aj A?qA�r:    AvA/qA�r:   A  H! 
+
+   Aj6 A6   Aj�! 
+
+@ 
+ @ (  (" kAK
+    AAA� (! 
+   Aj6 (  j" A�:    Aj A?qA�r:     AvA/qA�r: A ! 
+
+   Aj6 A6   Aj�! 
+
+   AvA?qA�r:  A��qA
+vA`r!A!
+   :     j6   jAj A?qA�r:  A ! 
+
+@ ("  ( G
+  �
+ (  j :     Aj6A ! 
+
+   A��� n 
+   A��� n 
+ (! 
+ A j$   
 �
 }C  �?!	@@@  �"A����F
   �"A����q"E
@@ -17040,7 +18610,7 @@ C  �K��  A���I""A���q"A����r! AuA�~A�
  A!
 
  A����r! Aj!
- At"*��BC  �? *��B"  �"
+ At"*ĒBC  �? *��B"  �"
 ��"
   �"
  AvA����q AtjA����j�"
@@ -17054,7 +18624,7 @@ C  @@�  
 ��A�`q�" �
   C  @��
 ����"
- 	  �"	��A�`q�"  	��CO8v?�  C�#�����"	 *��B"
+ 	  �"	��A�`q�"  	��CO8v?�  C�#�����"	 *̒B"
  	  C @v?�"
 �� �"	��A�`q�"  	�
 �
@@ -17181,6 +18751,153 @@ C`B�
  	 D   .��;�"�" D�I %��{9� 	 � ��"�!
    9    �6    � �9
  A0j$ 
+�
+{@@@@@@  K
+  E
+  j!@@@@ AK
+  Aj!
+
+@ Apj"�   �
+"
+�#�d"E
+   gAsj!
+
+  Aq"k! A� I
+ A� I
+  kA� j!@@  j"A�j�  
+�#"
+ A�j�  
+�#"�P A�j�  
+�#"�P A�j�  
+�#"�P�d
+ A@j"A�I
+
+ 
+ �d"
+ �d"
+@
+�d"
+   �dgk jA�j!
+
+  gAsj jA�j!
+
+@ -  A
+F
+  M! Aj! 
+
+ 
+  gAsj jA�j!
+
+  gAsj jA�j!
+
+A   A��� n 
+ A@j!
+@@@@ AN
+  !
+
+ Apj!@  j�   
+�#�d"
+ AJ! Apj"! 
+ 
+A ! A J
+A !
+
+  gAsj jApj!
+
+A ! �   
+�#�d"E
+  gkAj!
+  k"	Aj!@ 	 O
+ @   j"I
+ A !
+
+@ 	AK
+ A !@ 	AI
+  �\  �
+"�#�����
+            "�N!
+@ A
+q"AF
+ 
+ Aj�\   �#���� �N��!
+ AF
+ 
+ Aj�\   �#���� �N��!
+�
+
+  ��"
+�
+   ��� !  F
+  j!
+@  -  A
+Fj! Aj" G
+ 
+
+A !@@@ ApqAj" Aj"  K k"
+AO
+  !
+
+ 
+A|q"
+j!�
+                !
+!@
+ �\  �
+�#�����
+            �N��!
+ Aj! A|j"
+ 
+�
+
+  ��"
+�
+   ��� !
+F
+
+@  -  A
+Fj! Aj" I
+ 
+@ 	A?I
+   A@j"K
+ @ �  �
+"
+�#�di j Aj�  
+�#�dij A j�  
+�#�dij A0j�  
+�#�dij! A� j" M
+ 
+@  Apj"K
+ @ �   �
+�#�di j! Aj" M
+ 
+A !@  O
+ A !@@  kAj"	AO
+  !
+
+  	A|q"
+j!�
+                !
+!@
+ �\  �
+�#�����
+            �N��!
+ Aj! A|j"
+ 
+�
+
+  ��"
+�
+   ��� !
+F
+
+@  -  A
+Fj! Aj" G
+ 
+  j!
+
+A   A��� n 
+A !A !
+    k6   Aj6 
 �	~# A0k"$   6  6   6@@@@@@@@  K"
    K"
   K
@@ -17199,11 +18916,11 @@ C`B�
  !
 
  A
-�B �"	 Aj��7   	 ��7A��  Aj � 
+�B �"	 Aj��7   	 ��7A��  Aj � 
  A
-�B �"	 Aj��7   	 Aj��7A���  Aj � 
+�B �"	 Aj��7   	 Aj��7A���  Aj � 
  A
-�B �"	 Aj��7   	 ��7A���  Aj � 
+�B �"	 Aj��7   	 ��7A���  Aj � 
   6
   6@  K
    K
@@ -17228,7 +18945,7 @@ tr!
  At - A?qr  AtA��� qr!
   6 A� �B � A
 j��7( A� �B � Aj��7  A
-�B � ��7Aɖ�  Aj � 
+�B � ��7A���  Aj � 
       � 
  E
   O
@@ -17267,11 +18984,11 @@ tr!
  At - A?qr  AtA��� qr!
   6 A� �B � A
 j��7( A� �B � Aj��7  A
-�B � Aj��7A���  Aj � 
+�B � Aj��7A��  Aj � 
  � 
       � 
  A
-�B �"	 Aj��7   	 Aj��7A���  Aj � 
+�B �"	 Aj��7   	 Aj��7A���  Aj � 
 �
 	~|# A0k"$  �!  �!@@@  �B�B�������oV
   �B�B�������oX
@@ -17358,7 +19075,7 @@ D      �
 @ 
    A 6�
 
- At"A|j"AvAj"Aq! At(��B v�!B !	  !@@ A
+ At"A|j"AvAj"Aq! At(�B v�!B !	  !@@ A
 I
   A����q!B !	  !@  5  ~ 	|"	>  Aj" 5  ~ 	B �|"	>  Aj" 5  ~ 	B �|"	>  A
 j" 5  ~ 	B �|"	>  	B �!	 Aj! A|j"
@@ -17375,7 +19092,7 @@ j" 5  ~ 	B �|"	>  	B �!	 Aj! A|j"
   (�"A(K
 @ 
    A 6�  
- At5��B! At"A|j"AvAj"Aq!B !	  !@@ A
+ At5�B! At"A|j"AvAj"Aq!B !	  !@@ A
 I
   A����q!B !	  !@  5  ~ 	|"	>  Aj" 5  ~ 	B �|"	>  Aj" 5  ~ 	B �|"	>  A
 j" 5  ~ 	B �|"	>  	B �!	 Aj! A|j"
@@ -17388,9 +19105,9 @@ j" 5  ~ 	B �|"	>  	B �!	 Aj! A|j"
   A(F
    j 	�6  Aj!
    6�  
-A  A(A��� h 
+A  A(A��� n 
 A(A(A��� � 
-A  A(A��� h 
+A  A(A��� n 
 A(A(A��� � 
 @@@ AqE
    (�"A(K
@@ -17411,72 +19128,19 @@ j" 5 B��~ B �|">  B �! Aj! A|j"
    j �6  Aj!
    6�
 @ AqE
-   A̋� A,
+   A��� A0
 @ A qE
-   Aԋ� A,
+   A��� A0
 @ A� qE
-   A��� A,
+   A��� A0
 @ A�qE
-   A�� A
-,
+   A��� A
+0
 @ A�qE
-   A��� A,
-   =  
-A  A(A��� h 
+   A܎� A0
+   B  
+A  A(A��� n 
 A(A(A��� � 
-�
-
-}  A�j!
-  A�j!
-  �!  �! AK!
-A !@
- A
-l"j"A 6
- j"A 6@   j"("E
-  A� l! (!A !@ !@@  j"A� j-  "E
-  Aj* 
-_E
- 	  AF!
- C    _
-  * " �" � Aj* " �" ��"  Aj* �" �^
- @
-E
-  *
-  * � * Aj* "��  *��� A
-j* �"]
- *
-  *� * ��  *��� ]
- *,  * � *$ ��  *(��� ]
- *<  *0� *4 ��  *8��� ]
- *L  *@� *D ��  *H��� ]
- *\  *P� *T ��  *X��� ]
-
-@@@@  
- Aj!@ (  ("kAK
-   AAA� (!
-  Aj6 ( Atj" ) 7   )7  )7  )7  ) 7   )(7(  )070  )878
-
- Aj!  _E
-@ (  ("kAK
-   AAA� (!
-  Aj6 ( Atj" ) 7   )7  )7  )7  ) 7   )(7(  )070  )878
-
- Aj!@  _E
- @ (  ("kAK
-   AAA� (!
-  Aj6 ( Atj" ) 7   )7  )7  )7  ) 7   )(7(  )070  )878
-
-@ (  ("kAK
-   AAA� (!
-  Aj6 ( Atj" ) 7   )7  )7  )7  ) 7   )(7(  )070  )878
-
-@ (  ("kAK
-   AAA� (!
-  Aj6 ( Atj" ) 7   )7  )7  )7  ) 7   )(7(  )070  )878
-  A� j"G
- 
- Aj"AG
- 
 �		~# Ak"$   �"!	@ B4��A�q"
    D      �C��"	B4��A�q"AAjA� !
  �"
@@ -17589,6 +19253,85 @@ B  B� B��B��������� �"}  �"   � �! 
   D      `�! A�!
    A�j�B4���! 
  Aj$   
+�	~
+}# A�k"$  *�!# *�!$ *�!% AjA A��
+  �!&C  ��!'@ # $ % �"(�"% �")����� "	A  	A J"
+ # $ ) %����� "	A  	A J"	A
+ 	A
+H"
+I
+  # $ % &����� "	A  	A J"	 # $ & %����� "
+A 
+A J"
+A
+A
+H"
+I
+ 
+A
+A
+H! 	A
+ 	A
+H! �!* �!+ (C33�>�!, ((! (,! (@! (D! (4! (8! (
+! ( ! (! (! (! (! (�!
+ (�!
+C  ��!'@
+"
+A
+l!
+Aj!
+!@@@ "  j"
+O
+ 
+ A
+lj"("	E
+ ("
+ 	Atj!
+@@@@@@
+/ "A�O
+  Aj AvA�?qj"	) "!B ��""�B R
+ 	 ! "�7 
+@@@@@@  M
+   M
+  M
+  M
+  M
+ &  At"	j* �"% %� )  	j* �"- -��!#  	j* !$@  j-  
+  D      �6dE
+ C      	j* ". *�"/ / /\"/C     /C    ^ +_
+
+ # $ (�"$ $�]E
+ #C�7�5]
+ ) - #�"#� $ #�"$��!) & % #� $��!&
+
+  A��� � 
+  AК� � 
+  A��� � 
+  A�� � 
+  A��� � 
+ # , $�"$ $�"$]E
+   M
+  	j* "%C  �?C    C  �? # $��"# #C    ]"# #C  �?^�C     . %�"# # #\"#C     #C    ^��"# '^E
+  #!'
+Aj"
+F
+
+
+ & $�!&
+Aj"
+F
+
+ 
+  A��� � 
+ 
+A��� � 
+  Aj!   I
+ 
+ I
+ 
+ �"#�!$@ D      ��fE
+    '�D      �� '�AtA���xI9   # $ ) ) $]"% % #^�9   # $ & & $]"$ $ #^�9  A�j$ 
+  $8�  #8� A�B �"! A�j��7�  ! A�j��7�A���  A�jA��� � 
 �	# A�k"$   A
 j!@@@@@@@  ("  ("O
  @@@@@@@@@@@@ (  j-  "A�j!
@@ -17610,7 +19353,7 @@ j!@@@@@@@  ("  ("O
 j-  A� F
 
  A	6p Aj � A� j ( (
-�!
+�!
 
    Aj"6  O
   (
@@ -17623,7 +19366,7 @@ j-  A� F
    Aj6 
 j-  A� F
 
- A	6p A(j � A� j (( (,�!
+ A	6p A(j � A� j (( (,�!
 
    Aj"6  O
   (
@@ -17638,7 +19381,7 @@ j-  A� G
    F
    Aj6  j-  A� F
 
- A	6p A8j � A� j (8 (<�!
+ A	6p A8j � A� j (8 (<�!
 
  A
 : p A� j  �  �!
@@ -17647,10 +19390,10 @@ j-  A� G
  A: p A� j  �  �!
  A�;p A� j  �  �!
  A ;p A� j  �  �!
-   Aj6 A� j  A J )@BQ
+   Aj6 A� j  A P )@BQ
  A� j  �  �!
 
-  A 6   Aj6 A� j   C (h! (dAF
+  A 6   Aj6 A� j   I (h! (dAF
   (l6x  6t A: p A� j  �  �!
 
  APjA�qA
@@ -17658,18 +19401,18 @@ I
 
  A
 6p Aj � A� j ( (
-�  �!
+�  �!
 
- A� j  AJ@ )PBR
+ A� j  AP@ )PBR
   (X!
 
  A� j  �  �!
 
- A6p Aj � A� j ( (�!
+ A6p Aj � A� j ( (�!
 
- A6p A j � A� j (  ($�!
+ A6p A j � A� j (  ($�!
 
- A6p A0j � A� j (0 (4�!
+ A6p A0j � A� j (0 (4�!
 
  (H!
  A�j$  
@@ -17761,6 +19504,78 @@ P�|!
   } �}!  }!B!
    7  
 7    7   	7 A�j$ 
+�
+}  A� j!
+  A�j!
+  A�j!
+  �!  �! AK!A !@
+ A
+l" j"A 6
+  j"A 6@
+  j" ("E
+  A� l!  (!A ! @ !@@   j"A� j-  "E
+  Aj* 
+_E
+ 	  AF!
+ C    _
+  * " �" � Aj* " �" ��"  Aj* �" �^
+ @ E
+  *
+  * � * Aj* "��  *��� A
+j* �"]
+ *
+  *� * ��  *��� ]
+ *,  * � *$ ��  *(��� ]
+ *<  *0� *4 ��  *8��� ]
+ *L  *@� *D ��  *H��� ]
+ *\  *P� *T ��  *X��� ]
+
+@@@@  
+ Aj!@ (  ("kAK
+   AAA� (!
+  Aj6 ( Atj" �  �
+   � �
+  �  �
+   � 0�
+0
+
+ Aj!  _E
+@ (  ("kAK
+   AAA� (!
+  Aj6 ( Atj" �  �
+   � �
+  �  �
+   � 0�
+0
+
+ Aj!@  _E
+ @ (  ("kAK
+   AAA� (!
+  Aj6 ( Atj" �  �
+   � �
+  �  �
+   � 0�
+0
+
+@ (  ("kAK
+   AAA� (!
+  Aj6 ( Atj" �  �
+   � �
+  �  �
+   � 0�
+0
+
+@ (  ("kAK
+   AAA� (!
+  Aj6 ( Atj" �  �
+   � �
+  �  �
+   � 0�
+0
+   A� j" G
+ 
+ Aj"AG
+ 
 �
 |# Ak"$   �!@@  �"A����q"A۟��I
  @ Aҧ�I
@@ -17872,98 +19687,98 @@ D-DT�!	�D-DT�!	@ AJ �" �"D�^
 ���߿�D      �?�  �"DB:�SU�?��  � DiP��B��>�D'
 ��V������! 
  Aj$   
-�~|# A�k"$   +�!  +P!  +H!
-  +X!
- A A��
- @ 
-  
-�"
-�����"A  A J" 
- 
-�����"A  A J"A
- A
-H"	I
-  
- 
-�����"A  A J" 
- 
-�����"
-A 
-A J"
-A
-A
-H"
-I
-   (d!
-  (h!
-  (p!  (t! 	 A
- A
-H" 	 K!
- A
- A
-H"
- K!@ 	"A
-l! Aj!
-!@@@  j" O
-  Aj!  A
-lj"("
- (Atj!
+�	}|   J!%@@  + �"& &�  +�"& &�� +D      @�"& &�e
+   +�"& &�  + �"& &�� +(D      @�"& &�eE
 
-  A��� � 
-@@
-" F
-@ / "A�O
-  Aj!
-  AvA�?qj") "B ��"�B R
-   �7 
-@
- M
-  Aj!
- 
- Alj"+ �"
-�  +�"
+ +8D333333뿠"& % % %b"% % & & &b"& % &d!%
+@ D        e
+  %�!
+@@  *�"
+  *�"
+  *�C   ?�" �" ����� "A  A J"
+   ����� "A  A J"A
+ A
+H"I
+ 
+  �"!����� "A  A J"
+ ! ����� "A  A J"A
+ A
+H"I
+  A
+ A
+H!	 A
+ A
+H!
+ �!  ((!
+  (,!
+  (!
+  (
+!  ( !  (!  (!  (!  (4!  (8!  (@!  (D!  (�!  (�!
+!"@ "A
+l! Aj! !@@@ " j" O
+   A
+lj"(" E
+ ("  Atj!@@@@@@@@  / " M
+ @@   j-  
+    M
+C       At"j* "
+�"
+\"
+C    
+C    ^ ^E
+
+ Aj" G
+
+   M
+   M
+   M
+ !  j* �"
+�
+ j* �"
+��"#  j* "
+�"
+]E
+
+  M
+
+ j* "$C  �?C    C  �? #
 ��"
-  +�" �cE
-@
-D�����ư>cE
-   �!
-
- 
-�"
-� 
-�"��! 
-� ��!
-
- 
+C    ]"
+C  �?^�C    
+ $�"
+\"
+C    
+C    ^��"
+ "^E
+
+!"
+
+   A��� � 
+   A��� � 
+   AЛ� � 
+   A��� � 
+   A�� � 
+  
 A��� � 
-  F! ! E
+ Aj" F
+
  
-  G
+  A��� � 
+ Aj! 
+I
  
- �!@ D        f
-   9�  9� A�B �" A�j��7�   A�j��7�A���  A�jA��� � 
-  A�j     c"
- d"
-     c"  d"
-D!@@
-  +��" �
-  +��" ��  +�D      @�" �e
+  	O
+
  
-  +��" �
-  +��" ��  +�D      @�" �eE
-
-  +�D333333뿠"   b"    b"  d!
-@ AM
-  
-9  9 
-9 
- A�j$ 
+!"
+ "�!%
+ %
 �@@@@@@@@@  A|j"( "Axq"AA Aq" jI
   A'j!@ E
    K
 
 @ A	I
- @  Q"
+ @  W"
  A 
 @    I"E
      �
@@ -17978,12 +19793,12 @@ A ! APA (��B"	kAwqA}j"A@ A@IO
 jAxq A
 I!  Axj!@@@@@ E
    j!  O
- A (��BF
+ A (�BF
  A (��BF
  ("Aq
  Axq"	 j" I
-  	Z  k"AI
-   ( AqrAr6   j" Ar6  j" (Ar6  L
+  	`  k"AI
+   ( AqrAr6   j" Ar6  j" (Ar6  R
  A�I
   M
  E
@@ -17991,24 +19806,24 @@ I!  Axj!@@@@@ E
   
    ( AqrAr6   j" (Ar6
 
-A (��B j" I
+A (ؙB j" I
 @@  k"AK
    Aq rAr6   j" (Ar6A !A !
 
    AqrAr6   j" Ar6  j" 6   (A~q6
-A  6��BA  6��B
+A  6��BA  6ؙB
 
   k"AM
-   AqrAr6   j" Ar6  (Ar6  L
+   AqrAr6   j" Ar6  (Ar6  R
 
-A (��B j" K
+A (ܙB j" K
 
 
 A��� A.A��� � 
 A��� A.A��� � 
 A��� A.A��� � 
 A��� A.A��� � 
-   AqrAr6   j"  k"Ar6A  6��BA  6��B
+   AqrAr6   j"  k"Ar6A  6ܙBA  6�B
  E
    
  
@@ -18018,7 +19833,7 @@ A��� A.A��� � 
 
     �
    !
-  -
+  1
  
 �@@   AjA|q"  k"I
    k"Av"E
@@ -18057,21 +19872,25 @@ q A���qjA��lAv j!
    	j!@  ,  A�Jj! Aj! Aj"
  
  
-�
-~|# A k"$ �@ A�  A� K"A� A�I"At" l"A�"E
+�
+~|{# A k"$ �@ A�  A� K"A� A�I"At" l"A�"E
     6   6 @ E
   A� �
  
    6 +�"�!@ D        fE
-  A�j!  �D      �?�"�! +�D      @�" �! +�D      @�" �! +�! +�! +�! +�!A !A !	@    	�D      �?� ��"  c"  d" �" �!  �" �!
- 	Aj!	D        !
-A !@@@@@@@   
-D      �?� ��"  c"  d"
-  9"D      пcE
- 
- �" �� e 
- �"
-�� erE
+  A�j!  �D      �?�"�! � �" �
+   � �"�
+
+
+�
+      @      @��" ��!  � �"�
+ 
+!  �
+
+!A !A !	@    	�D      �?� ��"  c"  d"� ��" ��! 	Aj!	D        !A !@@@@@@@    D      �?� ��"  c"  d"  >"D      пcE
+   � ��" ���� �K"�
+ �
+ ��AqE
  A�!
 A�!
 A!
@@ -18115,204 +19934,19 @@ Aj
 
 Aj
 :  @  Aj O
- 
-D      �?�!
+  D      �?�!
 AjA�:    Aj"F
 
 
   Aj A��� � 
-   A��� � 
-  Aj A��� � 
-  Aj A��� � 
+   Aȟ� � 
+  Aj A؟� � 
+  Aj A�� � 
   j!  j! 	 G
  
  A j$ 
-  9   9 A�B �" Aj��7   ��7A���  AjA��� � 
+  9   9 A�B �" Aj��7   ��7A���  AjA��� � 
 A � 
-�}
-| Dffffff@�! �!D        !A !A !@  �D-DT�!@� Ap"�D�������?��"
-�!
-    Aq�D�������?��"
-���" 
-��"
-D! A� p!	   �Cff�>�C���?�"
-�D      �?�D333333�?�"
-�
-D!   
-�
-D!!  
-�D!"  
-�D!#@ Dffffff�dE
-  D������@cE
- 
-C  �?C��'7C33�>C33��D      �?
-��"
- !  ���"
-C33��]"
-C33�>^"
-�C  �?�C33�>C33��
- # "���"
-C33��]"
-C33�>^"
-���"
-\"
-C��'7
-C��'7^"�"
-�"�"�"C��'7 �"
-��" �  � 
-� �"
-� 
-� �"
-��" ����"  \"C��'7 C��'7^"�"�
-  �"���!
-  �"�
- ���!
- �
- ���!
- �!
- �!
- �!
-�!
-�!
-�!
-C   ?�   � !� "� #�D�������?�"
-   b"
-b"
-c�
-C
-�#���"�!
-C  @@�! 	�C  �B�!
-�!
- �!
-@  ("	  ( G
-   �
-  ( 	A� lj"A: X A����6T 
-8P  8L 
-8H A 6D  8@  8<  88 A 64 
-80  8, 
-8( A 6$  8   8
-  8  8 A����6  8
- 
-8  8 
-8    	Aj6
- D      �?�! A%j!  Aj"G
- 
-�
-~# A0k"$   6( (
-!  A(j6,@@@@@@@  j" I
- @  (" AjAvAl AI"AvM
-   Aj"  K"AI
-@ A����K
-  AtAn! A���8K
-AA  Ajgkt!
-
- A j � ($! ( !
-
-  A,jA(A!
-
- Aj � (
-! (!
-
-A AqAj AI!
- Aj" At"j"	 I
-  	A����K
- � 	A�"
- Aj A 	� (
-! (!
-
- Aj � (! (!
-
- j!@ E
-  A� �
- 
- Aj" AvAl A	I!
-@@ 
-  ( !
-
- ( "
-) B�B����������! ((!
-A ! !
-!@@ B R
- @ Aj! Aj") B����������"B���������Q
- 
- B����������!
-@  
-) 
-Aj) 
- z�Av jAtkApj"
-N�"q"	j)  B����������"B R
- A!@ 	 j!	 Aj!  	 q"	j)  B����������"P
- 
- B|!@  z�Av 	j q"	j,  A H
-  ) B����������z�Av!
-  �!  	j Av":    	Axj qjAj :    	AtkApj"
-) 7
-)  7  Aj"
- 
-  6  6  
- k6A! E
-   AtAjApq"jA	j"E
- 
- k A�
-   6   6  A0j$ 
-�
-~# A0k"$   6( (
-!  A(j6,@@@@@@@  j" I
- @  (" AjAvAl AI"AvM
-   Aj"  K"AI
-@ A����K
-  AtAn! A���8K
-AA  Ajgkt!
-
- A j � ($! ( !
-
-  A,jA(A!
-
- Aj � (
-! (!
-
-A AqAj AI!
- Aj" At"j"	 I
-  	A����K
- � 	A�"
- Aj A 	� (
-! (!
-
- Aj � (! (!
-
- j!@ E
-  A� �
- 
- Aj" AvAl A	I!
-@@ 
-  ( !
-
- ( "
-) B�B����������! ((!
-A ! !
-!@@ B R
- @ Aj! Aj") B����������"B���������Q
- 
- B����������!
-@  
-) 
-Aj) 
- z�Av jAtkApj"
-O�"q"	j)  B����������"B R
- A!@ 	 j!	 Aj!  	 q"	j)  B����������"P
- 
- B|!@  z�Av 	j q"	j,  A H
-  ) B����������z�Av!
-  �!  	j Av":    	Axj qjAj :    	AtkApj"
-) 7
-)  7  Aj"
- 
-  6  6  
- k6A! E
-   AtAjApq"jA	j"E
- 
- k A�
-   6   6  A0j$ 
 �~# A�k"$  �"
 B��������"
 B��������
@@ -18353,20 +19987,256 @@ B?�� ! A�qAG
 A��� A
 B S"!A��� A���  !
 B?��!	 A�j A�j Aj AvAj"
-A  kA��~ �AJ"' �!@@ (�E
+A  kA��~ �AJ"* �!@@ (�E
    (�6�  )�7�
 
  A�j A�j Aj
  
    !A 	 !@ .�" L
-  Aj (� (�   A�jA[ (
+  Aj (� (�   A�jAa (
 ! (!
 
 A! A;�@ A��q
  A! A6� A��� 6� A�j!
 
   6� A ;� A6� A��� 6� A�j!
-  6�  6�  6�  6�   A�j:! A�j$  
+  6�  6�  6�  6�   A�j?! A�j$  
+�
+~# A0k"$   6( (
+!  A(j6,@@@@@@@  j" I
+ @  (" AjAvAl AI"AvM
+   Aj"  K"AI
+@ A����K
+  AtAn! A���8K
+AA  Ajgkt!
+
+ A j � ($! ( !
+
+  A,jA+A!
+
+ Aj � (
+! (!
+
+A AqAj AI!
+ Aj" At"j"	 I
+  	A����K
+ � 	A�"
+ Aj A 	� (
+! (!
+
+ Aj � (! (!
+
+ j!@ E
+  A� �
+ 
+ Aj" AvAl A	I!
+@@ 
+  ( !
+
+ ( "
+) B�B����������! ((!
+A ! !
+!@@ B R
+ @ Aj! Aj") B����������"B���������Q
+ 
+ B����������!
+@  
+) 
+Aj) 
+ z�Av jAtkApj"U�"q"	j)  B����������"B R
+ A!@ 	 j!	 Aj!  	 q"	j)  B����������"P
+ 
+ B|!@  z�Av 	j q"	j,  A H
+  ) B����������z�Av!
+  �!  	j Av":    	Axj qjAj :    	AtkApj �   �
+ 
+Aj"
+ 
+  6  6  
+ k6A! E
+   AtAjApq"jA	j"E
+ 
+ k A�
+   6   6  A0j$ 
+�
+~# A0k"$   6( (
+!  A(j6,@@@@@@@  j" I
+ @  (" AjAvAl AI"AvM
+   Aj"  K"AI
+@ A����K
+  AtAn! A���8K
+AA  Ajgkt!
+
+ A j � ($! ( !
+
+  A,jA+A!
+
+ Aj � (
+! (!
+
+A AqAj AI!
+ Aj" At"j"	 I
+  	A����K
+ � 	A�"
+ Aj A 	� (
+! (!
+
+ Aj � (! (!
+
+ j!@ E
+  A� �
+ 
+ Aj" AvAl A	I!
+@@ 
+  ( !
+
+ ( "
+) B�B����������! ((!
+A ! !
+!@@ B R
+ @ Aj! Aj") B����������"B���������Q
+ 
+ B����������!
+@  
+) 
+Aj) 
+ z�Av jAtkApj"T�"q"	j)  B����������"B R
+ A!@ 	 j!	 Aj!  	 q"	j)  B����������"P
+ 
+ B|!@  z�Av 	j q"	j,  A H
+  ) B����������z�Av!
+  �!  	j Av":    	Axj qjAj :    	AtkApj �   �
+ 
+Aj"
+ 
+  6  6  
+ k6A! E
+   AtAjApq"jA	j"E
+ 
+ k A�
+   6   6  A0j$ 
+�
+}
+|{ Dffffff@�! �!D        !A !A !@  �D-DT�!@� Ap"�D�������?��"�!    Aq�D�������?��" ���"   ��"J!
+ A� p!	   �Cff�>�C���?�"
+�D      �?�D333333�?�"� J!
+   � J!
+    �J!    �J! @
+Dffffff�dE
+ 
+D������@cE
+  �"
+�!
+�
+                
+�   !�
+   D      �?  ���   ��
+��"��"!�! �� !�!�� �
+33��33��33��33�����
+33�>33�>33�>33�>��"!��C��'7 ! !��"!�C  �?� !� ��"
+\"
+C��'7
+C��'7^"
+���"!C  �?�  !
+�" !� "�
+ !�"
+��"C��'7 C  �?
+�"
+��" �
+�"
+�  ����"  \"C��'7 C��'7^"�"�  �"� ��
+ �� 
+ �"
+�� ���
+ ��!!
+�
+ ���!
+ �!
+ �!
+�!
+�!
+�!
+C   ?�
+�
+� �  �D�������?�"
+b"
+   b"
+ c�
+C
+�#���"�!
+C  @@�! 	�C  �B�! �!
+ �!
+@  ("	  ( G
+   �
+  ( 	A� lj"A: X A����6T 
+8P  8L 
+8H A 6D  8@  !�
+0  8, 
+8( A 6$  8   8
+ 
+8  8 A����6  8
+ 
+8  8 
+8    	Aj6
+ D      �?�! A%j!  Aj"G
+ 
+�~# A�k"$  �"A���q"A���r AtA���q AvA�q""�"
+B�!
+A!	@@@@@ EAAA  A����q" A����F 
+A!
+
+A!
+
+ A�~j!
+�As!	B!
+
+B���
+B� A���F"
+!
+BB
+!
+�As!	A�~A�~
+ j!
+ A��q! 
+;� 
+7� B7� 
+7�  	: �@@@ 	A�qAK
+ AtA
+�"	A H 	l"	A�� I
+A��� A%A��� � 
+@@@ 	A~jA�q"E
+ A!	A��� A���  A H"
+A��� A
+ !
+A Av ! AG
+ A;� A��q
+A!	 A6� A��� 6� A�j!
+
+ A6� A��� 6� A;�A!
+ A�j!A !A!
+
+ A6� A��� 6� A;� A�j!
+
+  6� A ;�A!	 A6� A��� 6� A�j!
+
+A��� A A H"
+!A��� A��� 
+!
+ Av! A�j A�j Aj 	AvAj"A  kA��~ �AJ"	* 	�!	@@ (�E
+   (�6�  )�7�
+
+ A�j A�j Aj  	
+  !
+A  !@ .�" 	L
+  Aj (� (�   A�jAa (
+!	 (!
+
+A!	 A;�@ A��q
+ A!	 A6� A��� 6� A�j!
+
+  6� A ;� A6� A��� 6� A�j!
+  	6�  6�  6� 
+6�   A�j?! A�j$  
 �
 ~# Ak"$ @@@@@@@@ ) "B Q
   B�������� Z
@@ -18394,10 +20264,10 @@ A
 A A	K"
 !
 
-AȄ� A
-A�� � 
-A�� A$A��� � 
-A��� A!A��� � 
+A��� A
+A��� � 
+A��� A$A؇� � 
+A��� A!A�� � 
  A� A��� � 
 AA A��I"!
 A�� A�� !
@@ -18411,7 +20281,7 @@ Aj!  p!	A !
 
     A 
   B
-� � � W
+� � � ]
 
 @@@@@ 	!  j  nA0j:    F
 
@@ -18422,7 +20292,7 @@ I
 n"p!	 !  Aj"F
 
 
-Aȅ� � 
+A��� � 
  Aj!
 AjA?q�!B!@@  �P
    A 6 
@@ -18434,33 +20304,41 @@ AjA?q�!B!@@  �P
  Aj"G
  
     
-    W
+    ]
 
-  A؅� � 
+  A��� � 
     
-  � � | � � W
+  � � | � � ]
 
-  A�� � 
+  A��� � 
   A 6 
  Aj$ 
-�	~  ( !@@  ("Aj"
+�	~{  ( !@@  ("Aj"
  @ E
   Aj  �
   
 A!A !
 
-A !@@ Av AqA Gj"AF
-  Aq! A����q!	A !@  j" ) "
-B�B�B���������
-B������߿� �|7  Aj" ) "
-B�B�B���������
-B������߿� �|7  Aj! 	A~j"
- 
- E
+A !@@@ Av AqA Gj"	AO
+  	!
 
-  j" ) "
+ 	Aq! 	A����q"
+At! !
+!
+@  �  "
+�MA���
+�N
+�
+�P���
+  Aj!
+A~j"
+ 
+F
+
+  j!@  ) "
 B�B�B���������
-B������߿� �|7 
+B������߿� �|7  Aj! Aj"
+ 
 @@ AI
    j )  7  
 
@@ -18468,43 +20346,51 @@ B������߿� �|7 
   Aj  �
   
 A !@@  ( " j-  A�G
-   AsAtj!
-@@     
+   AsAtj!@@     
  !
   ("
-�"q"	!@  ( " 	j)  B����������"
+�"	q"
+!@  ( "
+j)  B����������"
 B R
  A!
- 	!@ 
-j!
+!@ 
+j!
 Aj!
-   q"j)  B����������"
+   q"j)  B����������"
 P
  
+@ 
+z�Av j q"j,  A H
+  ) B����������z�Av!
 @ 
-z�Av j q"j,  A H
-  ) B����������z�Av!
-@  	k  	ks qAI
-   j"	-  !
- 	 Av":    (  Axj qjAj :    AtkApj!
+k 
+ks qAI
+   j"
+-  !
+ 	Av"	:    (  Axj qjAj 	:    AtkApj!
 A�F
-
-(  !
- (  6    	6   ( !	 
-( 6 
- 	6 
-( !
- ( 6   	6  ( 
-!	 
-( 
+ (  !
+  (  6   
+6   ( !
+  ( 6  
+6  ( !
+  ( 6  
+6  ( 
+!
+  ( 
 6 
- 	6 
+ 
+6 
 
-  j Av"	:    (   AxjqjAj 	:  
+  j 	Av"
+:    (   AxjqjAj
+:  
 
-  (!	  (  jA�:    (  	 AxjqjAjA�:   
-) 7  
-)  7  
+  (!
+  (  jA�:    ( 
+ AxjqjAjA�:    �   �
+  
   F! Aj! E
  
   ("AjAvAl!
@@ -18548,7 +20434,7 @@ tr!
 
 At
 -  A?qr AtA��� qr! Aj!
-  A AA@ - 
+  A AG@ - 
 " - 
 "k"A�qAF
  @@ 
@@ -18616,7 +20502,7 @@ k"
  
  A"  !
 
-     Aȍ� � 
+     A��� � 
 A!
  Aj$  
 �~# A�k"$  �"
@@ -18669,7 +20555,60 @@ A��� AA��� � 
   	 !A
  ! A;
  A;  AA AH"	6 A��� A���  A��� A���   	6  Aj" Au"s k;
-  6l  6d  6`  Aj6h   A� j:! A�j$  
+  6l  6d  6`  Aj6h   A� j?! A�j$  
+�~# A�k"$  �"A���q"A���r AtA���q AvA�q""�"
+B�!
+A!	@@@@@ EAAA  A����q" A����F 
+A!
+
+A!
+
+ A�~j!
+�As!	B!
+
+B���
+B� A���F"!
+BB !
+�As!	A�~A�~  j!
+ 
+;�  7� B7x 
+7p  	: �@@@@@@@@@ 	A�qAK
+  A� j A� j AjA (`E
+  (h6�  )`7�
+
+ 	A~jA�q"E
+A!	A��� A���  A H"A��� A  !A Av !
+ AF
+ A6  A��� 6
+ A;
+
+ A�j A� j AjA
+ (�"E
+ (�"	-  A0M
+A��� A A H"
+!A��� A��� 
+!
+ Av!
+ .�! A6   	6
+ A;@ Aj"
+  A$j!A!
+
+ A<j!  68 A;0 A��� 6( A;$ A6,  	Aj64A!
+
+ A6  A��� 6
+ A;A!A !
+A!
+
+ A6  A; A��� A���  6
+
+A��� A!A��� � 
+A��� AA��� � 
+  !A
+ !
+ A;
+ A;  AA AH"6 A��� A���  A��� A���   6  Aj" Au"s k;
+  	6l 
+6d  6`  Aj6h   A� j?! A�j$  
 �
 ~|# A� k"$ @@@@@@@@@ (" ("O
   A
@@ -18691,11 +20630,11 @@ I
  @ 
   A
 64 Aj �  A4j ( (
-�6$ A6
+�6$ A6
 
 A  k!
 A rA� G
- A j    M
+ A j    S
 
 @ B���̙���X
   B���̙���R
@@ -18708,11 +20647,11 @@ A rA� G
  
  
 
- A64  �  A4j (  (�6$ A6
+ A64  �  A4j (  (�6$ A6
 
- A j   A  k_
+ A j   A  ke
 
- A j   A M ( E
+ A j   A S ( E
    ($6  B7 
 
 B !@B  }"B Y
@@ -18725,14 +20664,14 @@ B !@B  }"B Y
  AJ
  D�������! A�j" Au"s k"A�O
  
- At+��@! AJ
+ At+Ȩ@! AJ
   �!
 
- A64 Aj �  A4j ( (�6$ A6
+ A64 Aj �  A4j ( (�6$ A6
 
   �"�D      �b
   A64 Aj �  A4j ( (
-�6$ A6
+�6$ A6
 
    � 9( A 6
  ( E
@@ -18823,42 +20762,42 @@ K! !
 
 A(A��� � 
  	A(A��� � 
-A  A(A��� h 
-A  A(A��� h 
+A  A(A��� n 
+A  A(A��� n 
    A��
      6� A�j$   
 �  Axj"  A|j( "Axq" j!@@ Aq
   AqE
  ( "  j! @  k"A (��BG
   (AqAG
-A   6��B  (A~q6   Ar6   6 
-  Z
+A   6ؙB  (A~q6   Ar6   6 
+  `
 @@@@@@@@ ("Aq
-  A (��BF
+  A (�BF
  A (��BF
-  Axq"Z    j" Ar6   j  6  A (��BG
-A   6��B
+  Axq"`    j" Ar6   j  6  A (��BG
+A   6ؙB
   A~q6   Ar6   j  6 
   A�I
-   cA !A A (��BAj" 6��B  E
+   iA !A A (��BAj" 6��B  E
 
 
-A  6��BA A (��B  j" 6��B   Ar6@ A (��BG
- A A 6��BA A 6��B
-  A (��B"M
+A  6�BA A (ܙB  j" 6ܙB   Ar6@ A (��BG
+ A A 6ؙBA A 6��B
+  A (�B"M
 APA (��B"kAwqAF
-A (��B" E
-A !A (��B"A)I
+A (�B" E
+A !A (ܙB"A)I
  E
 A��� !@@ ( "  K
      (jI
 
  (!
  
-@@A (��B"A  Avt"q
- A   r6��B  A�qA��� j" !
+@@A (ЙB"A  Avt"q
+ A   r6ЙB  A�qAȗ� j" !
 
-  A�q" A��� j!  A��� j( ! 
+  A�q" Aȗ� j!  AЗ� j( ! 
   6   6
   6
    6
@@ -18866,13 +20805,13 @@ A  6��BA A (��B  j" 6��B   Ar6@ A (��BG
  A !@ Aj!  (" 
  
 A  A (��B"    KA  6��B
-A  6��BA A (��B  j" 6��B   Ar6   j  6 
+A  6��BA A (ؙB  j" 6ؙB   Ar6   j  6 
 A��� � 
 @A (��B"E
  A !@ Aj! ("
  
 A  A (��B"  KA 6��B  M
- A A6��B
+ A A6�B
 �~@@ 
   Aj!  (!A-!
 
@@ -18881,7 +20820,7 @@ A+A  ("A���q"! Av j!
  A !
 
 @@ AI
-   !!
+   #!
 
 @ 
  A !
@@ -18919,7 +20858,7 @@ O
 A ! A
 vAq
   ( "  ("
-   �E
+   �E
 A
 !
 
@@ -18936,7 +20875,7 @@ O
 
  
     )"�A����yqA����r6A!  ( "	  ("
-   �
+   �
 
  A��qF
 
@@ -18945,7 +20884,7 @@ A !
  kA��q!
 
 A!
-   �
+   �
 
   
 (
@@ -18978,6 +20917,104 @@ A
 
  !
  
+�~{@@@@@@  ("  ("F
+   O
+  ( " j-  "A"F
+  A� F
+ @ 
+    Aj"6  k!  M
+  j!@ AK
+  ! !@ -  "A"F
+ A� F
+ Aj! Aj"
+ 
+
+@ �   "	�
+\\\\\\\\\\\\\\\\"
+�#"
+ 	�
+"""""""""""""""""
+�#"	�P�dE
+  
+�d 	�drhj!
+
+  j! A Aqk"j! A I
+  j A`jJ
+ A`j!@@ �  "
+�#"
+�#"
+�P Aj�  "
+�#"�P
+�#"	�P�d
+ A j" K
+
+ 
+@
+�d
+�dr"
+   �d 	�drhjAj!
+
+  hj!
+
+ A I
+ @  Aj"k"A����q"E
+ A  k! !@  j)  "B� B�Ĉ��Ĉ�"�B�����߿�~| B�������_|� Bܸ��ŋ��� �B�����߿�~|��B����������"PE
+ Aj! Aj"
+ 
+   Axq j6  �
+
+   z�Av j6
+  A��� � 
+@  Apj"K
+ @@ �   "
+�#"
+�#"	�P�d
+ Aj" K
+
+ 
+  	�d
+�drhj!
+
+  O
+ Apj"�   "
+�#"
+�#"
+�P�dE
+ 
+�d
+�drhj!
+  k!
+    j6
+�}|# A k"
+$   A�j"
+  J!@@   +�"�" �   +�"�" ��  +�D      @�" �"e
+    +��" �   +��" ��  +�D      @�" �eE
+
+  +�D333333뿠"   b"    b"  d!
+  A�j!
+Aj         +�
++!
++"
++"J!@@  �" �  �" �� e
+    +��" �   +��" ��  +�D      @�" �eE
+
+  +�D333333뿠"   b"    b"  d!
+   �"D      �?   b"D      �? D      �?d"�" � �" �" � 
+!!    �  � 
+!!   Dffffff�?   b"Dffffff�? Dffffff�?d"�" �   �"� 
+!!    �  � 
+!!  �  ��!  �  ��!@ 	AM
+   9  9      b"    b"  d9 C)\�>C)\�� �"
+C)\��]"
+C)\�>^�9  C=
+�>C=
+׾ �"
+�
+C=
+�>^"
+C=
+�>^�9
+A j$ 
 �~# A�k"$  �"	B��������"
 B�������� 	B�B�������� 	B4��A�q""
 B�!
@@ -19009,14 +21046,14 @@ BB !
 A! A6( A��� 6$ A j!
 
  A� j A� j AjA
-   !A  !  (P (T /X  A jA[ (! ( !
+   !A  !  (P (T /X  A jAa (! ( !
 
  A6( A��� 6$ A; A! A j!A !A!
 
  A6( A��� 6$ A;  A j!
 
  A60 A ;,A! A6( A��� 6$ A j!
-  6\  6X  6T  6P   A� j:! A�j$  
+  6\  6X  6T  6P   A� j?! A�j$  
 �~# Ak"
 $ @@@@
  @
@@ -19031,7 +21068,7 @@ E
 A !
 A 6
 6
- 	Al"6A (��@!A )��@! 	!@@ 
+ 	Al"6A (Р@!A )Ƞ@! 	!@@ 
 kAK
  
 Aj
@@ -19065,7 +21102,7 @@ A !A !
 A !A!
 
 A 
- A��� h 
+ A��� n 
 A � 
  	At!@@
   	E
@@ -19078,7 +21115,7 @@ A � 
    �
   
 
-A   A��� h 
+A   A�� n 
 A � 
 A!A !
 @@@ 	Al" K
@@ -19087,7 +21124,7 @@ A! 	E
 � 	A
 l"A�"
 A � 
-A   A��� h 
+A   AԠ� n 
  E
     �
   
@@ -19107,70 +21144,54 @@ A   A��� h 
 Aj$ 
 A
 � 
-�@@  K
- A !@ E
-   j!@@@ AK
-  Aj!
-
-@@A��� A|j(  "A���� sk rA����xqA����xF
-  Aj!
-
- Aq!@@ AK
-   As jj!
-
-   k"j!@ AI
- @A��� Axj" j"( "	A���� sk 	rA����xqA����xG
-A���  j"A|j( "	A���� sk 	rA����xqA����xG
- AH!	 ! ! 	E
- 
-  j!
-  M
- Aj!@ -  A
-F
-  M! Aj! 
-
- 
-@ -  A
-F
-  M! Aj! 
-
- 
-@ -  A
-F
-  M! Aj! 
+�~# A�k"$  �"A���q"A���r AtA���q AvA�q""�"
+B�!
+A!	@@@@@ EAAA  A����q" A����F 
+A!
 
- 
-@ -  A
-F
-  M! Aj! 
+A!
 
- 
-  k"Aj!  O
-
-A!@   jO
-  Aq!A !@@ AjAI
-  A|q!A !@  -  A
-Fj Aj-  A
-Fj Aj-  A
-Fj Aj-  A
-Fj! Aj! A|j"
- 
- E
+ A�~j!
+�As!	B!
 
-@  -  A
-Fj! Aj! Aj"
- 
- Aj!
-   6     k6
-A   A�� h 
-A   Aܥ� h 
+B���
+B� A���F"!
+BB !
+�As!	A�~A�~  j!
+ 
+;x 
+7p B7h 
+7`  	: z@@@@@@@ 	A�qAK
+  A��q!	 A j A� j AjAA��� A A H"!
+A��� A���  ! Av! ( E
+  ((6X  ) 7P
+
+ 	A~jA�q"
+E
+A!	A��� A���  A H"A��� A  !A Av !
+AG
+ A;  A��q
+A!	 A6( A��� 6$ A j!
+
+ A� j A� j AjA
+ 
+ !A  !  (P (T /X 	 A jAa (!	 ( !
+
+ A6( A��� 6$ A; A! A j!
+A !A!
+
+ A6( A��� 6$ A;  A j!
+
+ A60 A ;,A!	 A6( A��� 6$ A j!
+  	6\ 
+6X  6T  6P   A� j?! A�j$  
 �~# A�k"$ @ B��������� Z
     B�Z
  @@  B|"�P
    y�"A~j"�"�"B�������� X
  B��������� Z
    B�"	Z
- A�jB B��������� 	}" 	B � A�j )�" )�"
+ A�jB B��������� 	}" 	B � A�j )�" )�"
  	B � A�j 
 B�  B�B �  )�} )�" B R�}!B   }!  )�! )�!
 @  j"A?I
@@ -19254,7 +21275,7 @@ A!@@ AO
 A !
 
 @ AI
-   !!
+   #!
 
 @ 
  A !
@@ -19308,48 +21329,6 @@ vAq 
 
  ! 
   
-�~@@@@@@  ("  ("F
-   O
-  ( " j-  "A"F
-  A� F
- @ 
-    Aj"6  k!  M
-  j!@ AK
-  ! !@ -  "A"F
- A� F
- Aj! Aj"
- 
-
- ! !@A��� (  "A�Ĉ�sk rA����xqA����xG
-  ! !A��� Aܸ��sk rA����xqA����xG
-   j! A Aqk"j!  j A|jJ
- A|j!@A��� ( "A�Ĉ�sk rA����xqA����xG
-A��� Aܸ��sk rA����xqA����xG
- Aj" M
- 
-
-@ -  "A"F
- A� F
- Aj! Aj"
- 
-
- A I
- @  Aj"k"A����q"E
- A  k! !@  j)  "	B� 	B�Ĉ��Ĉ�"�B�����߿�~| 	B�������_|� 	Bܸ��ŋ��� �B�����߿�~|��B����������"	PE
- Aj! Aj"
- 
-   Axq j6  �
-
-   	z�Av j6
-  Ḁ� � 
-  O
-@ -  "A"F
- A� F
- Aj" G
- 
-
-  k!
-    j6
 �|# Ak"$ A!  ("Aj"6@  ("	O
  A!@@ (
  j-  AUj 
@@ -19395,7 +21374,7 @@ D        a
 D�������!
  A�j" Au"s k"A�O
  
- At+��@!
+ At+Ȩ@!
  AJ
 
 �!
@@ -19455,30 +21434,30 @@ D      �?  D      �?�"�"D      �? � �        D����>
 
    D      p8�9 +
  A j$   
-�|  D�~j�t��?� D�� �rh�?���!  D�I
-+��?��! D�I
+�|  D�~j�t��?� D�� �rh�?���!  D�I
++��?��! D�I
 +��?��!  D�I
-+�v?� D9��v��z����D      "@�  �D      &@� D      @���!   �!@  D     @j�� D     @e���"D      ^@cE
++�v?� D9��v��z����D      "@�  �D      &@� D      @���!   �!@  D     @j�� D     @e���"D      ^@cE
    D      ^��D      �?�" �D      A@��!
-@  D     �k@� D      d@��"D     @`@cE
+@  D     �k@� D      d@��"D     @`@cE
    D     @`��D      �?�" �D      C@��!
-@  D     �a@� D      4���"D     �[@cE
+@  D     �a@� D      4���"D     �[@cE
    D     �[��D      �?�" �D       ���!
-D      �?D         D      @��D     �K@�" D        c" D      �?d �D�������?�!@   + �  +��" +"D      2@�cE
+D      �?D         D      @��D     �K@�" D        c" D      �?d �D�������?�!@   + �  +��" +"D      2@�cE
   D      �?D          �D      2@�" D        c" D      �?d" �D      @  ���"�D      �? �D���������!
-@   +�  + ��" +("D      6@�cE
+@   +�  + ��" +("D      6@�cE
   D      �?D          �D      6@�" D        c" D      �?d" �D      @  ���"�D      �? �D���������!
 @ D      w@dE
-   D      w��D     �a@�" �D      O@�   �"D      *@��D�Q�
+   D      w��D     �a@�" �D      O@�   �"D      *@��D�Q�
 ���?� D      
-@��D�Q�
+@��D�Q�
 ���?�D
 ףp=
 �?����!
  
 �~# Ak"$ @@  /
 "
-   (   ( >!
+   (   ( D!
 
   (
 "6
@@ -19502,7 +21481,7 @@ A  j"  I! A
 j! Aj"
  
 @@  A��qI
-   (   ( >!
+   (   ( D!
 
   k!A !	@@@ A
 vAq  
@@ -19513,7 +21492,7 @@ vAq  
   (!A !@    
  Aj"A��q I
  
-   >
+   D
 A ! A��q 	A��qF
   (!A !  	kA��q!@    "
  Aj"A��q I
@@ -19558,12 +21537,12 @@ A  k!@ 	B   	 T}B�!	 Aj"
  Aj 	B  �  )"
 X
   )
- B � ) !
+ B � ) !
 
    �"   �! 
 
  
- 	  2!
+ 	  8!
  B����������!	@ P
    A4 y�A?sk"  I"k�B4� 	|  ��|�! 
 
@@ -19575,9 +21554,9 @@ X
   Aj"6  G
  
  A6  A
-j� Aj (  (�!A!
+j� Aj (  (�!A!
 
-A!  Aj6 Aj A J )"BQ
+A!  Aj6 Aj A P )"BQ
  )!@@@@ �  
  A:   7  Aj A/jA��� �!
 
@@ -19591,9 +21570,10 @@ A!  Aj6 Aj A J )"BQ
 
 @ APjA�qA
 I
- A!  A/jA���  �!
+ A!  A/jA��� 
+ �!
 
-A! Aj AJ@ )"BR
+A! Aj AP@ )"BR
   (!
 
  )!@@@ �  
@@ -19645,6 +21625,51 @@ A��� � 
  tr6  Axj! 	 A~j"I
  
    Atj" (  t6    6�  
+�@  (�"E
+   (� AtA�
+@  ( "E
+   ( AtA�
+@  (
+"E
+   ( AtA�
+@  ("E
+   (
+ AtA�
+@  ($"E
+   (( AtA�
+@  (0"E
+   (4 AtA�
+@  (<"E
+   (@ A�
+@  (H"E
+   (L A� lA�
+@  (T"E
+   (X A� lA�
+@  (`"E
+   (d A� lA�
+@  (l"E
+   (p A� lA�
+@  (x"E
+   (| A� lA�
+@  (�"E
+   (� A� lA�
+  (�!@  (�"E
+  !@@ ( "E
+  Aj(  AtA�
+ A
+j! Aj"
+ 
+@  (�"E
+   A
+lA�
+  (�!@  (�"E
+  !@ � A� j! Aj"
+ 
+@  (�"E
+   A� lA�
+@  (�"E
+   (� A�lA�
+  A�j�  A�j�  A�j�  A�j�
 �# Ak"$ @@ ("E
     (   (
 
@@ -19720,7 +21745,7 @@ I
  
 j!
 A rA� G
-      6
+      ;
 
 @@ B���̙���X
   B���̙���R
@@ -19733,7 +21758,7 @@ F
 
 
       
-j_
+je
 
   F
   	 j!
@@ -19751,7 +21776,7 @@ s
 k"
 A�O
  
-At+��@! AJ
+At+Ȩ@! AJ
   �!
 
  A6    Aj�6  A6 
@@ -19836,7 +21861,7 @@ A !
  A�I
 	 �
  A�I
- ^E
+ dE
 
   B 7  Aܸ; 
   B 7  A��; 
@@ -19852,8 +21877,8 @@ A !
 
  A�I
 
- n
- o
+ x
+ y
 
  �
 
@@ -19883,8 +21908,8 @@ AG
 @@@@@@@@@@@ - 
 A^jT                                                                           	 
  A
-6   Aj�!
-    !
+6   Aj�!
+    !
 @ ("  ( G
   �
  (  jA":     Aj6
@@ -19921,7 +21946,7 @@ A^jT                                                                      
  (  jA	:     Aj6
 A !
  A j$  
-�# Ak"$ @@@@@@@ (! A5 (" ("F
+�# Ak"$ @@@@@@@ (! A3 (" ("F
   O
 @ ( " j-  "A� F
  @ A"F
@@ -19951,17 +21976,17 @@ A !
  E
   ( j  j �
   
-  Aj6   j6 A B"E
+  Aj6   j6 A H"E
  
   A6    6
 
  A6    Aj�
 
   A��� � 
-   AȤ� h 
-   A�� h 
+   A��� n 
+   A��� n 
  Aj$ 
-   Aؤ� h 
+   A��� n 
 �
 ~|# A k"$ @@@@@@  ( "�D-C
 ��6��"D        fE
@@ -19977,20 +22002,20 @@ Atj* �!   Atj* �!@  ��"  ��"�D      �?e
 D      �? �    Atj* �"��D      �? �  �� ��!
 
  j" I
-  A�� � 
+  A��� � 
  B 7   9 A�B �"
  Aj��7 
- ��7A���  AjA��� � 
- A��� � 
-  AЙ� � 
+ ��7A���  AjA��� � 
+ Aؘ� � 
+  A�� � 
   A��� � 
      Atj* �"��   �� ��!
  A j$  
-�# A k"$   A5@@@@@  ("  ("F
+�# A k"$   A3@@@@@  ("  ("F
  @  O
 @  ( " j-  "A� F
  @ A"F
-  A6   Aj�! 
+  A6   Aj�! 
 
    Aj6A ! 
 
@@ -20003,14 +22028,14 @@ j   Aj� - 
 ! !
 @@@ A�qA^jT                                                                            
  A
-6   Aj�! 
+6   Aj�! 
 
   I
 @@  kAK
     6 A6 A
 j   Aj�
 
-   Aj6@  j"- At/��@ -  At/��@r - At/��@r - At/��@r�A H
+   Aj6@  j"- At/�@ -  At/�@r - At/�@r - At/�@r�A H
   A ;
 
  A
@@ -20020,27 +22045,27 @@ j   Aj�
 AG
   (! 
 
-  A5  ("  ("G
+  A3  ("  ("G
  
- A6   Aj�! 
+ A6   Aj�! 
 
   A��� � 
  (! 
 
-   A��� h 
+   A��� n 
  A j$   
 �# Ak"$ @@@@@@@@@@@@@@@@@@@  -   
  
-   - :   A� �B � ��7 (  (A���  Aj@! 
+   - :   A� �B � ��7 (  (Aݖ�  AjF! 
 
-   )7  A� �B � ��7 (  (A���  Aj@! 
+   )7  A� �B � ��7 (  (Aϖ�  AjF! 
 
-   )7  A� �B � ��7 (  (A���  Aj@! 
+   )7  A� �B � ��7 (  (Aϖ�  AjF! 
 
-   +9  A� �B � ��7 (  (Aޕ�  Aj@! 
+   +9  A� �B � ��7 (  (A���  AjF! 
 
-   (6  A� �B � ��7 (  (A��  Aj@! 
-   )7  A� �B � ��7 (  (Aڅ�  Aj@! 
+   (6  A� �B � ��7 (  (A���  AjF! 
+   )7  A� �B � ��7 (  (Aڅ�  AjF! 
  A��� A
 �! 
  A��� A
@@ -20069,34 +22094,34 @@ AG
  Aj$   
 �# Ak"$ @@@@ ("A���q
   A��� q
-   mE
+   wE
 A!
 
   ( !A !@ Aj jAj Aq- ��A:   Aj! Av"
  
-A! AA��� A Aj jAjA  k.E
+A! AAڏ� A Aj jAjA  k2E
 
 
-  ( !A !@ Aj jAj Aq- ��B:   Aj! Av"
+  ( !A !@ Aj jAj Aq- ܏B:   Aj! Av"
  
-A! AA��� A Aj jAjA  k.
+A! AAڏ� A Aj jAjA  k2
 
-@ ( A��� A ((
+@ ( A؏� A ((
 
  E
  A!
 
   Aj!@@ ("A���q
   A��� q
-  m!
+  w!
 
  ( !A !@ Aj jAj Aq- ��A:   Aj! Av"
  
- AA��� A Aj jAjA  k.!
+ AAڏ� A Aj jAjA  k2!
 
- ( !A !@ Aj jAj Aq- ��B:   Aj! Av"
+ ( !A !@ Aj jAj Aq- ܏B:   Aj! Av"
  
- AA��� A Aj jAjA  k.!
+ AAڏ� A Aj jAjA  k2!
  Aj$  
 �# A0k"$   A
 j!@@@@@@  ("  ("O
@@ -20113,7 +22138,7 @@ A !
    j-  APjA�qA	K
   A
 6$ Aj � A$j ( (
-�!
+�!
 
 A !  O
   j-  "A� F
@@ -20126,7 +22151,7 @@ A !  O
 
  A
 6$ Aj � A$j ( (
-�!
+�!
 
 @@  j-  "APjA�qA
 O
@@ -20135,16 +22160,16 @@ O
  
    6 A rA� G
 
-  !
+  �!
 
    6
 
  A
-6$ Aj � A$j ( (�!
+6$ Aj � A$j ( (�!
  A0j$  
-�	~# A k"$   7  7  )  ) AjN!
+�	~# A k"$   7  7  )  ) AjU!
 @  (
-  Aj  A  AjA$
+  Aj  A  AjA&
   ("
 �q!
 B�"
@@ -20194,15 +22219,15 @@ j!@@@ (" ("O
    j-  APjA�qA
 I
 
-    B +
+    B /
 
  A
 6  Aj � A j ( (
-�!  B7    6
+�!  B7    6
 
 @ AOjA�qA	I
   A
-6  Aj � A j ( (�!  B7    6
+6  Aj � A j ( (�!  B7    6
 
  APj�B��!	@  O
  @  j-  APj"A�q"A
@@ -20214,12 +22239,12 @@ O
   Aj"6 	B
 ~ �B��|!	  G
  
-     	+
+     	/
 
  A6  Aj � A j ( (
-�!  B7    6
+�!  B7    6
 
- A j   	T@ ( AG
+ A j   	Z@ ( AG
     ($6  B7 
 
    +(9  B 7 
@@ -20235,14 +22260,16 @@ O
    Aj6  6
   6  6 AjAj!
 @@@ AI
- A !	@ AK
-  AK
+ A !	@ A	K
+  A	K
   AK
-  Al j"  (�"O
+  A
+l j"  (�"O
   (� A� lj A
 lj(E
     (�"	O
-   (� A�lj Alj"	) 7   	)7  	)7A!
+   (� A�lj Alj"	) 7   	� �
+A!
   At"
 �
 
@@ -20264,27 +22291,27 @@ lj(E
   AqE
   ( " j!@   k" A (��BG
   (AqAG
-A  6��B  (A~q6   Ar6  6 
-   Z
+A  6ؙB  (A~q6   Ar6  6 
+   `
 @@@ ("Aq
-  A (��BF
+  A (�BF
  A (��BF
-  Axq"Z    j"Ar6   j 6   A (��BG
-A  6��B
+  Axq"`    j"Ar6   j 6   A (��BG
+A  6ؙB
   A~q6   Ar6   j 6 
 @ A�I
-    c
-@@A (��B"A Avt"q
- A   r6��B A�qA��� j"!
+    i
+@@A (ЙB"A Avt"q
+ A   r6ЙB A�qAȗ� j"!
 
- A�q"A��� j! A��� j( !
+ A�q"Aȗ� j! AЗ� j( !
    6   6
    6
    6
-A   6��BA A (��B j"6��B   Ar6  A (��BG
- A A 6��BA A 6��B
+A   6�BA A (ܙB j"6ܙB   Ar6  A (��BG
+ A A 6ؙBA A 6��B
 
-A   6��BA A (��B j"6��B   Ar6   j 6 
+A   6��BA A (ؙB j"6ؙB   Ar6   j 6 
 �# A k"$ A!  ("Aj"6 A
 j!	@  ("
 O
@@ -20298,7 +22325,7 @@ O
  j-  APjA�q"A
 I
   A
-6  	� Aj (  (�!  A6    6
+6  	� Aj (  (�!  A6    6
 
  
 O
@@ -20317,59 +22344,58 @@ l 	j!
      P �
 
  A6 Aj 	� Aj ( (
-�!  A6    6
+�!  A6    6
 
 @@ 
    k"AuA����xs   H A Hs!
 
   j"AuA����xs  A H  Hs!
-      t
+      ~
  A j$ 
-�~# A� k"$  B 70 B 78  7(  B���˧�ٲ� �7  B�ޑ��ܷ� �7   7    B�����ټ� �7   B��̓׬۷� �7  ) !  )7H  7@  A� jA3 ) !  )! 58! )0! )! )! A� j$    B8��"�"B�  |"�"B�    |" B �|"�"B�   B
+�~# A� k"$  �
+                �
+8  70  B���˧�ٲ� �7   B�ޑ��ܷ� �7   7(   B�����ټ� �7   B��̓׬۷� �7  ) 7H Aj A� jA9 )!  )! 5@! )8! ) ! )! A� j$    B8��"�"B�  |"�"B�    |" B �|"�"B�   B
 �  �"|" B �B��|"�"B�   �   B��"|" B �|"�"B�    B
 ��" |" B �|"�"B�    B��" |" B �|"�"B�  B
 �  �" |" B �|"�B� B�  �"B
 �  |�"B��  |"B �� �
-�~# A� k"$  B 78 B 7@  70  B���˧�ٲ� �7   B�ޑ��ܷ� �7   7(   B�����ټ� �7   B��̓׬۷� �7  ) 7H Aj A� jA3 )!  )! 5@! )8! ) ! )! A� j$    B8��"�"B�  |"�"B�    |" B �|"�"B�   B
+�~# A� k"$  �
+                �
+0  7(  B���˧�ٲ� �7  B�ޑ��ܷ� �7   7    B�����ټ� �7   B��̓׬۷� �7   �  �
+@  A� jA9 ) !  )! 58! )0! )! )! A� j$    B8��"�"B�  |"�"B�    |" B �|"�"B�   B
 �  �"|" B �B��|"�"B�   �   B��"|" B �|"�"B�    B
 ��" |" B �|"�"B�    B��" |" B �|"�"B�  B
 �  �" |" B �|"�B� B�  �"B
 �  |�"B��  |"B �� �
-�@  (�"E
-   (� AtA�
-@  (`"E
-   (d AlA�
-@  ( "E
-   ( A� lA�
-@  (
-"E
-   ( A� lA�
-@  ("E
-   (
- A� lA�
-@  ($"E
-   (( A� lA�
-@  (0"E
-   (4 A� lA�
-@  (<"E
-   (@ A� lA�
-  (p!@  (t"E
-  !@@ ( "E
-  Aj(  AtA�
- A
-j! Aj"
- 
-@  (l"E
-   A
-lA�
-  (|!@  (�"E
-  !@ � A� j! Aj"
- 
-@  (x"E
-   A� lA�
-@  (�"E
-   (� A�lA�
-  A�j�  A�j�  A�j�  A�j�
+�|# A k"$   A�j"  J!	@@   +�"
+�"
+�   +�"
+�"
+��  +�D      @�"
+�"
+e
+    +��"
+�   +��"
+��  +�D      @�"
+�eE
+
+  +�D333333뿠"
+ 	 	 	b"
+b"
+d!
+ Aj       	  +� +!  +" +"
+J!	@@ 
+�" �
+�" ��
+e
+    +��" �
+  +��" ��  +�D      @�" �eE
+
+  +�D333333뿠" 	 	 	b"	 	   b" 	 d!
+@ AM
+  
+9  9    	 	 	b"	 	   b" 	 d9
+ A j$ 
 �A !@ APA (��BkAwqA}j"A@ A@I  A  AK" kO
    A A
 jAxq A
@@ -20380,12 +22406,12 @@ j
   ! 
 
  A|j"( "Axq  jA   kqAxj"A     kAKj"  k"k!@ AqE
-      (AqrAr6   j" (Ar6   ( AqrAr6   j" (Ar6  L
+      (AqrAr6   j" (Ar6   ( AqrAr6   j" (Ar6  R
 
  ( !   6    j6 
 @  ("AqE
   Axq" AjM
-     AqrAr6   j"  k"Ar6   j" (Ar6  L
+     AqrAr6   j"  k"Ar6   j" (Ar6  R
   Aj!
  
 �~@@ AI
@@ -20434,7 +22460,7 @@ A! A����O
 v$K{�?��DQ=Рf
 �?��Dn L��E�?��D�� �$I�?��D
 UUUUU�?��!@ A����I
-  At"+�B    �� +��B�  ��" �   B S
+  At"+��B    �� +ЕB�  ��" �   B S
       ���! 
   
 �|# Ak"$ A !@@@@ (" ("M
@@ -20445,7 +22471,7 @@ I
 @ A� F
   A� G
 
-      6
+      ;
 
    j6 	 Aj"G
  
@@ -20459,7 +22485,7 @@ D        a
 D�������!
  A�j" Au"s k"A�O
  
- At+��@!
+ At+Ȩ@!
  AJ
 
 �!
@@ -20470,7 +22496,7 @@ D�������!
 �D      �b
  A6    Aj�6  A6 
 
-      ?
+      E
 
   
 � 9  A 6 
@@ -20479,7 +22505,7 @@ D�������!
     Atj"( "A N
  !
 
-  A��� � 
+  A�� � 
 @ " O
    Atj"( "AL
   6  ! ( "AJ
@@ -20498,12 +22524,12 @@ D�������!
    Atj" (    Atj"( j6   6 
 
   A��� � 
-  A��� � 
+  A�� � 
   A��� � 
   A��� � 
-  A̝� � 
-  Aܝ� � 
-  A�� � 
+  A��� � 
+  A��� � 
+  A��� � 
 �# Ak"$ @@@@@@@ AqE
   Av!
 
@@ -20527,7 +22553,7 @@ A!A !
 
 �A! A�"E
 
- A 6  6  6  A���   @E
+ A 6  6  6  A���   FE
 A��� A�  AjA��� A��� � 
   � 
    (6   ) 7  Aj$ 
@@ -20571,11 +22597,11 @@ E
  
 :   Aj!
   M
-A   A�� h 
+A   A��� n 
   M
-A   A��� h 
+A   Aȏ� n 
   A 6 
-A   A��� h 
+A   A��� n 
    ;   6   6 
   A 6 
 �~|# A k"$ @@@@@@ (" ("O
@@ -20584,9 +22610,9 @@ A   A��� h 
   Aj"6  G
  
  A6  A
-j� Aj (  (�!  A6    6
+j� Aj (  (�!  A6    6
 
-  Aj6 Aj A J )"BQ
+  Aj6 Aj A P )"BQ
  )!@@@ �  
  �!
 
@@ -20596,9 +22622,10 @@ j� Aj (  (�!  A6    6
 
 @ APjA�qA
 I
-   AjA���  �!  A6    6
+   AjA��� 
+ �!  A6    6
 
- Aj AJ@ )"BR
+ Aj AP@ )"BR
     (6  A6 
 
  )!@@@ �  
@@ -20686,14 +22713,14 @@ AtA��� j"( F
 @   ("F
    6
   6
-A A (��BA~ Avwq6��B
+A A (ЙBA~ Avwq6ЙB
   6@  ("E
    6  6
   ("E
    6  6
 
-A A (��BA~  (
-wq6��B
+A A (ԙBA~  (
+wq6ԙB
 � @@@ E
   -  A0M
  AM
@@ -20731,7 +22758,7 @@ A��� A"A��� � 
   Aj"jAF
 
  
-   A��� h 
+   A��� n 
  Axj!	 A�qA���l!@@ " M
  Axj!A��� 	 j"(  s"
 k
@@ -20747,7 +22774,7 @@ rA��� Aj(  s"k rqA����xqA����xF
 
 A!
    6   6 
-A   A��� h 
+A   A��� n 
 �A !A A
   A��I" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI"At(��AA
 t"  A
@@ -20789,7 +22816,7 @@ D        a
 D�������!
  A�j" Au"s k"A�O
  
- At+��@!
+ At+Ȩ@!
  AJ
 
 �!
@@ -20800,7 +22827,7 @@ D�������!
 �D      �b
  A6    Aj�6  A6 
 
-      6
+      ;
 
   
 � 9  A 6 
@@ -20811,7 +22838,7 @@ D�������!
  A��� A� � 
    Aj6   Axj" ( Aj"6 @ E
    6
-   6   Aj6  A�j  D!@@   +��" �   +��" ��  +�D      @�" �e
+   6   Aj6  A�j  J!@@   +��" �   +��" ��  +�D      @�" �e
     +��" �   +��" ��  +�D      @�" �eE
 
   +�D333333뿠"   b"    b"  d!
@@ -20825,11 +22852,11 @@ D�������!
  A��� A� � 
  A6  Axj" ( Aj"6 @@ E
    6
-  6  Aj6 A�j!@@ (�AG
+  6  Aj6 A�j!@@ (�AG
  A!A !A !
 
- (�! A 6� (�! (�! B����� 7�
- � A6�  ( Aj6   ( Aj"6 @ 
+ (�! A 6� (�! (�! B����� 7�
+ � A6�  ( Aj6   ( Aj"6 @ 
   AjAj�
 @@  K
   !
@@ -20848,11 +22875,11 @@ A � 
  A��� A� � 
  A6  Axj" ( Aj"6 @@ E
    6
-  6  Aj6 A�j!@@ (�AG
+  6  Aj6 A�j!@@ (�AG
  A!A !A !
 
  (�! A 6� (�! (�! B����� 7�
- � A6�  ( Aj6   ( Aj"6 @ 
+ � A6�  ( Aj6   ( Aj"6 @ 
   AjAj�
 @@  K
   !
@@ -20869,9 +22896,9 @@ A � 
  A! A���O
   A& g"kvAq AtrA>s!
   B 7   6
- AtA��� j!@A (��BA t"q
+ AtA��� j!@A (ԙBA t"q
     6    6    6
-    6A A (��B r6��B
+    6A A (ԙB r6ԙB
 @@@ ( "(Axq G
   !
 
@@ -20886,7 +22913,7 @@ vAqj"("E
     6
 �~|@@@@  b    br
  @ �"B ��"A����|j �"r
-   S
+   Y
  A
 vAq"  �"B?��r!@@ B ��A����q" �r
  D-DT�!	�!@    
@@ -20894,18 +22921,18 @@ vAq"  �"B?��r!@@ B ��A����q" �r
  A����q" rE
 @@ A����G
   A����G
- At+��B
+ At+�B
  A����F
  A��� j I
 @@ E
  D        ! A��� j I
 
-   ��S!
+   ��Y!
 @@@  
  D\3&����D-DT�!	��
  �
 D-DT�!	@ D\3&�����
- At+ГB!
+ At+��B!
  
    �
 D-DT�!	@
@@ -20954,7 +22981,7 @@ j A~j"j �"   A��qA� n" A� lkA��qAt/ ��A;    �!
  A
 j Aj"j �At- ��A:  
   BUAA  A
-j jA k.! A j$  
+j jA k2! A j$  
 �# Ak"$ A
 !@  ( " Au" s  k"A�I
  A
@@ -20969,28 +22996,129 @@ j jA k.! A j$  
 
  Aj Aj"j  At- ��A:  
   AsAvAA  Aj jA
- k.! Aj$  
+ k2! Aj$  
 �~# A k"$ @@@   K
    K
 A
 �B �!   M
    6  6
    A
-j��7   Aj��7AՂ�  Aj � 
+j��7   Aj��7AՂ�  Aj � 
    6  6
  A
 �B �" A
-j��7   Aj��7A��  Aj � 
+j��7   Aj��7A��  Aj � 
   6  6
  A
 �B �" A
-j��7   Aj��7A���  Aj � 
+j��7   Aj��7A���  Aj � 
   6  6
    A
-j��7   Aj��7A���  Aj � 
-�# Ak" $ @A (ԗB
- A A6ԗB@@@@@A (��B"A (ܗB"G
-  A (ؗB"G
+j��7   Aj��7A���  Aj � 
+�}|    �"
+D      �?   b"D      �? D      �?d"�"
+�  �" �"�   A�j"	  A�j"
+!!   
+�  � 
+!!
+    Dffffff�?   b"Dffffff�? Dffffff�?d"�"� 
+ �"
+� 
+!!    � 
+� 
+!! 
+�  ��!  �  ��!@ AM
+  C)\�>C)\�� �"
+C)\��]"
+C)\�>^8 C=
+�>C=
+׾ �"
+�
+C=
+�>^"
+C=
+�>^8 
+�# A k"
+$ @@  
+ A߀� ! A!
+
+@  ( "
+A����M
+ A��� ! A� !
+
+  
+Aj6   Axj"
+( Aj"
+6 @
+E
+ 
+6
+  6
+  Aj"
+6
+6
+ 	6
+ 6
+         	4  	At"
+AjAj�@ 	E
+  
+A�
+@
+A�I
+ 
+�
+    ( Aj6 
+( Aj" 6 @  
+ 
+AjAj�
+A j$ 
+ 
+6
+ 	6
+ 6
+Aj�  
+� 
+�# A k"
+$ @@  
+ A߀� ! A!
+
+@  ( "
+A����M
+ A��� ! A� !
+
+  
+Aj6   Axj"
+( Aj"
+6 @
+E
+ 
+6
+  6
+  Aj"
+6
+ 	6
+ 6
+ 6
+        o  At"
+AjAj�@ E
+  
+A�
+@ 	A�I
+  	�
+    ( Aj6 
+( Aj" 6 @  
+ 
+AjAj�
+A j$ 
+ 
+ 	6
+ 6
+ 6
+Aj�  
+� 
+�# Ak" $ @A (��B
+ A A6��B@@@@@A (��B"A (��B"G
+  A (��B"G
  A� A�K"!�o �"AG
 
 
@@ -21000,15 +23128,15 @@ j��7   Aj��7A���  Aj � 
   O
 A (��B!
 
-@@A (�B"
- A  6�B
+@@A (��B"
+ A  6��B
 
   j G
 
   Aj A (��B  j"A�  (AF
-A   ("6��BA  6ؗB
-  Atj Aj"6 A  6ܗBA (ԗBAj!
-A  6��BA  6ԗBA (�B!  Aj$   j
+A   ("6��BA  6��B
+  Atj Aj"6 A  6��BA (��BAj!
+A  6��BA  6��BA (��B!  Aj$   j
  
 �~# A k"$ A!  ) "!@ B�T
  A! !@ A
@@ -21023,7 +23151,51 @@ j A~j"j �"   A��qA� n" A� lkA��qAt/ ��A;    �!
  A
 j Aj"j �At- ��A:  
  AAA  A
-j jA k.! A j$  
+j jA k2! A j$  
+�# A k"$ @@  
+ A߀� ! A!
+
+@  ( "	A����M
+ A��� ! A� !
+
+   	Aj6   Axj"	 	( Aj"
+6 @
+E
+   	6   6
+   Aj"
+6  6
+  6  6
+      V  At"
+ AjAj�@ E
+  
+A�
+@ A�I
+  �
+    ( Aj6  	 	( Aj" 6 @  
+  AjAj�
+ A j$ 
+ 
+  6
+  6  6 Aj�   	� 
+�# A k"$ @@  
+ A߀� ! A!
+
+@  ( "A����M
+ A��� ! A� !
+
+   Aj6   Axj" ( Aj"	6 @ 	E
+   6   6
+   Aj"	6  6
+  6  6 	   D          V  At"	 AjAj�@ E
+   	A�
+@ A�I
+  �
+    ( Aj6   ( Aj" 6 @  
+  AjAj�
+ A j$ 
+ 
+  6
+  6  6 Aj�   � 
 �@@@@ AjA|q" G
   Axj!A !
 
@@ -21044,25 +23216,6 @@ j jA k.! A j$  
  
 A !
    6   6 
-�# A k"$ @@  
- A߀� ! A!
-
-@  ( "A����M
- A��� ! A� !
-
-   Aj6   Axj" ( Aj"	6 @ 	E
-   6   6
-   Aj"	6  6
-  6  6 	       At"	 AjAj�@ E
-   	A�
-@ A�I
-  �
-    ( Aj6   ( Aj" 6 @  
-  AjAj�
- A j$ 
- 
-  6
-  6  6 Aj�   � 
 �# Ak"$ A
 !  ( "!@ A�I
  A
@@ -21077,7 +23230,7 @@ A !
 
  Aj Aj"j  At- ��A:  
  AAA  Aj jA
- k.! Aj$  
+ k2! Aj$  
 �A !A A  A��I" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI" Aj"   At(��AA��� qI"At(��AA
 t"  A
 t"F  Ij j"At"A��� j! (��AAv!A#!@@ A
@@ -21109,8 +23262,8 @@ t"F  Ij j"At"A��� j! (��AAv!A+!@@ A	K
    6   6   Aj6
   6@@ AK
     A
-lj"(�"Av"E
-   A�j( �"6
+lj"(�"Av"E
+   A�j( �"6
  Aj A
 jA �@ A�I
   �
@@ -21130,7 +23283,7 @@ jAj�
   6@@ AK
     A
 lj"(�"Av"E
-   A�j( �"6
+   A�j( �"6
  Aj A
 jA �@ A�I
   �
@@ -21150,7 +23303,7 @@ jAj�
   6@@ AK
     A
 lj"(�"Av"E
-   A�j( �"6
+   A�j( �"6
  Aj A
 jA �@ A�I
   �
@@ -21183,16 +23336,16 @@ jAj�
  AJ
  D�������! A�j" Au"s k"A�O
  
- At+��@! AJ
+ At+Ȩ@! AJ
   �!
 
  A6 Aj A
 j�   Aj ( (
-�6
+�6
 
   �"�D      �b
  A6  A
-j�   Aj (  (�6
+j�   Aj (  (�6
 A!
 
     � 9A !
@@ -21203,7 +23356,7 @@ A!
  A��� A� � 
   Aj6  Axj" ( Aj"6 @@ E
    6
-  6  Aj"6 Aj  "  ( Aj6   ( Aj"6 @ 
+  6  Aj"6 Aj  $  ( Aj6   ( Aj"6 @ 
   AjAj�
 @@ (" ("K
   (
@@ -21284,35 +23437,13 @@ A! 
    : 
 A! 
   A
-j  4! 
+j  :! 
  Aj$   
-�# A� k"$ @  
- A߀� A� 
-@  ( E
- A��� A� � 
-  A6   Axj" ( Aj"6 @ E
-   6   6
-   Aj6 Aj  A�j  A�j     A�j�   (L6�   )D7�   )<7�   )47�   ),7�   )$7�   )
-7�   )7�    ( Aj6   ( Aj" 6 @  
-  AjAj�
- A� j$ 
- 
-�# A� k"$ @  
- A߀� A� 
-@  ( E
- A��� A� � 
-  A6   Axj" ( Aj"6 @ E
-   6   6
-   Aj6 Aj  A�j  A�jA A A  A�j�   (L6�   )D7�   )<7�   )47�   ),7�   )$7�   )
-7�   )7�    ( Aj6   ( Aj" 6 @  
-  AjAj�
- A� j$ 
- 
 �~# A� k"$   6  6   6
-  6   A�q"- ��B6  At(��B6@ E
+  6   A�q"- ܐB6  At(АB6@ E
    6
-  6 A� �B �"	 Aj��78  	 ��70 A� �B � Aj��7( A� �B � Aj��7 A���  A j � 
- A� �B �"	 Aj��70  	 ��7( A� �B � Aj��7 A���  A j � 
+  6 A� �B �"	 Aj��78  	 ��70 A� �B � Aj��7( A� �B � Aj��7 A���  A j � 
+ A� �B �"	 Aj��70  	 ��7( A� �B � Aj��7 A���  A j � 
 �# Ak"
 $ @@  
  A߀� ! A!
@@ -21330,7 +23461,8 @@ E
   Aj"
 6
         
-@ E
+
+@ E
    AtA�
     ( Aj6 
 ( Aj" 6 @  
@@ -21342,30 +23474,17 @@ Aj$ 
    AtA�
   
 � 
-�~|# A0k"$ @@@@  -  A}j    
-   )7   ) 7 Aj F! 
-
-@@  +"�"B�B�������oV
-   Aj Ajk!  Aj!
-
-A��� A���  B SA���  B��������P!AA B����������B���������Q! 
-   6
-  6 A
-�B � Aj��7( (  (Aޕ�  A(j@! 
-
- A��� A�! 
- A0j$   
 �~# Ak"$   ( ! @@@ ("A���q
   A��� q
-   j! 
+   s! 
 
   ) !A ! @   jAj �Aq- ��A:    Aj!  B�"B R
  
- AA��� A   jAjA   k.! 
+ AAڏ� A   jAjA   k2! 
 
-  ) !A ! @   jAj �Aq- ��B:    Aj!  B�"B R
+  ) !A ! @   jAj �Aq- ܏B:    Aj!  B�"B R
  
- AA��� A   jAjA   k.! 
+ AAڏ� A   jAjA   k2! 
  Aj$   
 �# A k"$     ("Aj"6  A
 j!@   ("O
@@ -21381,8 +23500,47 @@ j!@   ("O
 
  A
 6 Aj � Aj ( (
-�!
+�!
  A j$  
+�# A� k"$ @  
+ A߀� A� 
+@  ( E
+ A��� A� � 
+  A6   Axj" ( Aj"6 @ E
+   6   6
+   Aj6 Aj  A�j  A�j     A�j�   (L6�   )D7�   � 4�
+�   � $�
+�   � �
+�    ( Aj6   ( Aj" 6 @  
+  AjAj�
+ A� j$ 
+ 
+�# A� k"$ @  
+ A߀� A� 
+@  ( E
+ A��� A� � 
+  A6   Axj" ( Aj"6 @ E
+   6   6
+   Aj6 Aj  A�j  A�jA A A  A�j�   (L6�   )D7�   � 4�
+�   � $�
+�   � �
+�    ( Aj6   ( Aj" 6 @  
+  AjAj�
+ A� j$ 
+ 
+�~|# A0k"$ @@@@  -  A}j    
+   �  �
+ Aj L! 
+
+@@  +"�"B�B�������oV
+   Aj Ajk!  Aj!
+
+A��� A���  B SA���  B��������P!AA B����������B���������Q! 
+   6
+  6 A�B � Aj��7( (  (A���  A(jF! 
+
+ A�� A�! 
+ A0j$   
 �# Ak"$ @@@ AK
  A ! E
  -  A.F
@@ -21400,85 +23558,28 @@ j!@   ("O
  - A.F
 
 
- AjA.  kA ! (AG
+ AjA.  vA ! (AG
 
 A!
     -  r:   (   �! Aj$  
 �# A k"$ @@@@@@@@A�A�q 
-A (��B"AL
+A (ԚB"AL
  Aj" H
-A  6��BA (��B
-A  Aj6��B
+A  6ԚBA (ؚB
+A  Aj6ԚB
 
     (  
  Aj   (   : 
   : 
-  6  )7A (��B AjA (��B( A A (��B"Aj6��B A L
+  6  )7A (ؚB AjA (ܚB( A A (ԚB"Aj6ԚB A L
 
-A A : �B 
+A A : ��B 
 
  
 A��� A
-A��� � 
-A��� A� A��� � 
+A��� � 
+A��� A� A��� � 
    � 
-�@ 
- A߀� A� 
-@ ( E
- A��� A� � 
-@@ Axj( AF
- @@ (�AG
- A!A !
-
- (�! A 6� (�! (�! B����� 7�@  K
-  !
-
- At!@ 
- A!  A�A !
-
-  A At"�"E
-
-   6   6 
- 
-A � 
-�@ 
- A߀� A� 
-@ ( E
- A��� A� � 
-@@ Axj( AF
- @@ (�AG
- A!A !
-
- (�! A 6� (�! (�! B����� 7�@  K
-  !
-
- At!@ 
- A!  A�A !
-
-  A At"�"E
-
-   6   6 
- 
-A � 
-�@ 
- A߀� A� 
-@ ( E
- A��� A� � 
-@@ Axj( AF
- @@ (�AG
- A!A !
-
- (�! A 6� (�! (�! B����� 7�@  K
-  !
-
- At!@ 
- A!  A�A !
-
-  A At"�"E
-
-   6   6 
- 
-A � 
 �@ 
  A߀� A� 
 @ ( E
@@ -21506,7 +23607,7 @@ A � 
  @@ (�AG
  A!A !
 
- (�! A 6� (�! (�! B����� 7�@  K
+ (�! A 6� (�! (�! B����� 7�@  K
   !
 
  At!@ 
@@ -21522,18 +23623,56 @@ A � 
 @ ( E
  A��� A� � 
 @@ Axj( AF
- @@ (�"AG
- A!A !
+ @@ (�AG
+ A!A !
 
- (�! A 6� (�! B����� 7�@  K
-  !
+ (�! A 6� (�! (�! B����� 7�@  K
+  !
 
- At!@ 
- A!  A�A !
+ At!@ 
+ A!  A�A !
 
-  A At"�"E
+  A At"�"E
 
-   6   6 
+   6   6 
+ 
+A � 
+�@ 
+ A߀� A� 
+@ ( E
+ A��� A� � 
+@@ Axj( AF
+ @@ (�AG
+ A!A !
+
+ (�! A 6� (�! (�! B����� 7�@  K
+  !
+
+ At!@ 
+ A!  A�A !
+
+  A At"�"E
+
+   6   6 
+ 
+A � 
+�@ 
+ A߀� A� 
+@ ( E
+ A��� A� � 
+@@ Axj( AF
+ @@ (�AG
+ A!A !
+
+ (�! A 6� (�! (�! B����� 7�@  K
+  !
+
+ At!@ 
+ A!  A�A !
+
+  A At"�"E
+
+   6   6 
  
 A � 
 �@ 
@@ -21555,22 +23694,41 @@ A � 
    6   6 
  
 A � 
+�@ 
+ A߀� A� 
+@ ( E
+ A��� A� � 
+@@ Axj( AF
+ @@ (�"AG
+ A!A !
+
+ (�! A 6� (�! B����� 7�@  K
+  !
+
+ At!@ 
+ A!  A�A !
+
+  A At"�"E
+
+   6   6 
+ 
+A � 
 �# A k"$ @@@@@  -    
    (6  Aj6
  A� �B � Aj��7 A� �B � A
-j��7 (  (A��  Aj@! 
+j��7 (  (A���  AjF! 
 
- (   - " At(̎B  - ��B ((
+ (   - " At(��B  - ��B ((
 
  ! 
 
-   (" (   (4! 
+   (" (   (:! 
 
   (" (    (( ! 
  A j$   
 �~# A k"$ @ ( AG
   (
-! A 6 B����7 AjA���  ( "(  (@  ("6  )"7   6  7 
+! A 6 B����7 AjA���  ( "(  (F  ("6  )"7   6  7 
  (! A 6 ) ! B����7   6  7�@A
 A�"
  AA
@@ -21582,9 +23740,10 @@ A�"
  A��� A� � 
    Aj6   Axj" ( "Aj"6 @@ E
  A !@ AK
-  AK
-  AK
-  Al j"  (�"O
+  A	K
+  A	K
+  A
+l j"  (�"O
   (� A� lj A
 lj(Av!
    6   6  
@@ -21609,11 +23768,11 @@ j!  (
  
  A6 Aj  A
 j� Aj ( (
-�!
+�!
 
    Aj6A !
 
- A6  � Aj (  (�!
+ A6  � Aj (  (�!
  A j$  
 �# Ak"$ @  
  A߀� A� 
@@ -21621,7 +23780,8 @@ j� Aj ( (
  A��� A� � 
   A6   Axj" ( Aj"	6 @ 	E
    6
-   6   Aj"	6 	  AA           ( Aj6   ( Aj" 6 @  
+   6   Aj"	6 	  AA       
+    ( Aj6   ( Aj" 6 @  
   AjAj�
  Aj$ 
  
@@ -21631,7 +23791,7 @@ j� Aj ( (
  A��� A� � 
    Aj6   Axj" ( Aj"6 @ E
    6
-   6   Aj6  A�j  D!    ( Aj6   ( Aj" 6 @  
+   6   Aj6  A�j  J!    ( Aj6   ( Aj" 6 @  
   AjAj�
  Aj$  
  
@@ -21641,7 +23801,7 @@ j� Aj ( (
  A��� A� � 
    Aj6   Axj" ( Aj"6 @ E
    6
-   6   Aj6    A�j9!    ( Aj6   ( Aj" 6 @  
+   6   Aj6    A�j>!    ( Aj6   ( Aj" 6 @  
   AjAj�
  Aj$  
  
@@ -21658,13 +23818,14 @@ j� Aj ( (
    6   6  Aj$ 
 A  �A  �A��� A2� 
 A � 
-�# Ak"$ A !@@ AK
-  AK
+�# Ak"$ A !@@ A	K
+  A	K
   AK
-  Al j"  (�"O
-  (| A� lj A
+  A
+l j"  (�"O
+  (� A� lj A
 lj"("Av"E
-   ( �"6
+   ( �"6
   A
 jA �@ A�I
   �
@@ -21685,7 +23846,7 @@ jA �@ A�I
    6   6  Aj$ 
 A  �A��� A2� 
 A � 
-�# A�k"$  Aj@@@ (AG
+�# A�	k"$  Aj@@@ (AG
  A! (
 !
 
@@ -21694,7 +23855,7 @@ A � 
 A ! A 6 B����7  A
 j A�jA��
    Aj!
-   6   A  6  A   6  A�j$ 
+   6   A  6  A   6  A�	j$ 
 AA�� 
 �~A!A!@@ � �~"B ��E
  A !
@@ -21772,10 +23933,10 @@ A!
  
  
 �@@ E
- A - ��B!A A: ��BA��� !A��� A��� M
-  A��� A��� kK
+ A - �B!A A: �BA�� !A��� A�� M
+  A��� A�� kK
   A�q
- A��� A��� k!
+ A��� A�� k!
 
 A !@ Av A��qA Gj"@ "AG
  A !
@@ -21816,9 +23977,9 @@ A !@ Av A��qA Gj"@ "AG
 A!
    j 6    6 
 �# Ak"$ @@  ) B�B�������pT
-  A� �B �  ��7 (  (A���  Aj@! 
+  A� �B �  ��7 (  (A���  AjF! 
 
- A :   6  A� �B �  ��7@ A��� A���  Aj@
+ A :   6  A� �B �  ��7@ A��� A���  AjF
  @ - 
   A��� A�
 
@@ -21914,7 +24075,7 @@ j�
   6
   6  6
 
- Aj   V
+ Aj   \
  Aj! Aj$  
 A � 
 �# Ak"$ A!@@@ AqE
@@ -21926,7 +24087,7 @@ A � 
   6
   6  6
 
- Aj   V
+ Aj   \
  Aj! Aj$  
 A � 
 �# Ak"$ @  j" O
@@ -21936,7 +24097,7 @@ A � 
 � 
  (!   6    6 Aj$ 
 �# Ak"$ A!@ ( "A' ("(" 
- A!   ( AA A@@ - 
+ A!   ( AA G@@ - 
 " A�I
    (   E
 
@@ -21949,12 +24110,12 @@ A � 
  A'  !
  Aj$  
 }~# A k"$ @@  ( " (
-    e! 
+    k! 
 
  A
 �B �"  Aj��7    A
 j��7 A
-�B �  ��7 (  (Aۃ�  Aj@! 
+�B �  ��7 (  (Aۃ�  AjF! 
  A j$   
 � @@ A N
  A!A!A !
@@ -21983,7 +24144,7 @@ A  �A  �A��� A2� 
 �~# A k"$ @ ( AG
   (
 ! A 6
- B����7 AjA���  ( "(  (@  (
+ B����7 AjA���  ( "(  (F  (
 "6  )"7  6  7 
   A��� 6   6  A j$ 
 �~# Ak"$ @@  E
@@ -21991,8 +24152,8 @@ A  �A  �A��� A2� 
    )!  )!
 
  � )! ) !
-@A - ��BAF
- A A: ��BA  7��BA  7��B Aj$ 
+@A - ȚBAF
+ A A: ȚBA  7��BA  7��B Aj$ 
  
 {# Ak"$ @ E
   Aj     (  (
@@ -22023,25 +24184,25 @@ r# Ak"$ @ E
   (
 !   ("6   A  Aq"6  A   6  Aj$ 
 A  �A��� A2� 
+y} ("A���q!  * !@ A����q
+ @ �"C�Z`
+  C    \ C��8]q
+    A GA7
+   A GA .
+   A G /)
 �| ("A���q!  + !@ A����q
  @ �"D ��7y�ACf
   D        b D-C
 ��6?cq
-    A GA/
-   A GA *
-   A G /&
+    A GA5
+   A GA -
+   A G /%
 k# Ak"$   ( !A ! @ Aj  jAj Aq- ��A:    Aj!  Av"
  
- AA��� A Aj  jAjA   k.!  Aj$   
-k# Ak"$   ( !A ! @ Aj  jAj Aq- ��B:    Aj!  Av"
+ AAڏ� A Aj  jAjA   k2!  Aj$   
+k# Ak"$   ( !A ! @ Aj  jAj Aq- ܏B:    Aj!  Av"
  
- AA��� A Aj  jAjA   k.!  Aj$   
-k# A0k"$   6
-  6   )7   ) 7 A	�B � Aj��7( A
-�B � Aj��7 A���  A j�!  A0j$   
-k# A0k"$   6
-  6   )7   ) 7 A	�B � Aj��7( A
-�B � Aj��7 A��  A j�!  A0j$   
+ AAڏ� A Aj  jAjA   k2!  Aj$   
 m# Ak"$  Aj  ( "  ( At"A AK"AA�@ (AG
   ( (
 � 
@@ -22098,16 +24259,26 @@ l# Ak"$ @ E
 A  6  A  - 	 6  Aj$ 
 A  �A��� A2� 
 |@@  A�I
-   �o&A (ԗB
-A A6ԗB  A (�B"I
-   k" A (ܗBO
-A (��B  AtjA (��B6 A   6��BA A (ԗBAj6ԗB
+   �o&A (��B
+A A6��B  A (��B"I
+   k" A (��BO
+A (��B  AtjA (��B6 A   6��BA A (��BAj6��B
 
  
 i# Ak"$  Aj  ( "  ( At"A AK"�@ (AG
   ( (
 � 
  (!   6    6 Aj$ 
+c# A0k"$   6
+  6   �  �
+ A
+�B � Aj��7( A
+�B � Aj��7 A���  A j�! A0j$  
+c# A0k"$   6
+  6   �  �
+ A
+�B � Aj��7( A
+�B � Aj��7 A��  A j�! A0j$  
 j# Ak"$ @ E
   Aj   (
     - "6   (
@@ -22165,7 +24336,7 @@ hA!@@  A�I
    A��DjA��I
    A��@jA��I!
  
-  ]As
+  cAs
 b# Ak"$ @ E
   Aj   (
   (
@@ -22187,7 +24358,7 @@ b@@  A|j( "Axq"AA Aq" jI
  @ E
    A'jK
 
-  -
+  1
 A��� A.A��� � 
 A��� A.A��� � 
 A !@@@@@  Av"Ajj 
@@ -22201,7 +24372,7 @@ A��� A.A��� � 
   A�q- ��AAqAv!
  Aq
 \# A k"$   6   6   6
-  6 A� �B � Aj��7 A� �B � ��7A���  Aj � 
+  6 A� �B � Aj��7 A� �B � ��7A���  Aj � 
 n @  
  A߀� A� 
 @  ( A����M
@@ -22216,7 +24387,7 @@ b@  
 @  Axj( AF
  A !@ AK
     A
-lj(!
+lj(X!
  
  
 [@@@   (   ("kM
@@ -22261,26 +24432,26 @@ W@@@   (   ("kM
    ( j  �
   
     j6A 
-Q# Ak"$  Aj (  ("  (Aj"  I1 (
+Q# Ak"$  Aj (  ("  (Aj"  I (
 !   (6    6 Aj$ 
 O~# A k"$   6
    6 A
 �B �" Aj��7   A
-j��7A���  Aj � 
+j��7A���  Aj � 
 Q# Ak"$ @@  (
 E
    !
 
  Aj A
 j�   ( (
-�!  AA�
+�!  AA�
  Aj$  
 P# Ak"$  A : �@AA�"
  AA� 
    Aj�7    �7 AA� Aj$ 
 L# Ak"$  Aj  (
-  ("   (Aj"    I1  ( (
-�!  Aj$   
+  ("   (Aj"    I  ( (
+�!  Aj$   
 JA !@ E
  @@  -  " -  "G
   Aj!  Aj! Aj"E
@@ -22299,7 +24470,7 @@ L@  ( "E
   ( " A�I
    �
 E @@ A	I
-    Q!
+    W!
 
   
 !
@@ -22309,25 +24480,25 @@ E @@ A	I
   A   �
  
  
-I# Ak"$  Aj (  ( (1  ( (
-�!  A:     6 Aj$ 
-I# Ak"$  Aj (  ( (1  ( (
-�!  A;    6 Aj$ 
-I# Ak"$  Aj (  ( (1  ( (
-�!  A6    6 Aj$ 
+I# Ak"$  Aj (  ( (  ( (
+�!  A:     6 Aj$ 
+I# Ak"$  Aj (  ( (  ( (
+�!  A;    6 Aj$ 
+I# Ak"$  Aj (  ( (  ( (
+�!  A6    6 Aj$ 
 G@  C���>  ��" �"AvA�q"A�K
  A����xA���| A�ju A� I q�! 
   
-B# Ak"$   6   6  A�B � ��7A���  Aj�! Aj$  
-B# Ak"$   6   6  A�B � ��7A���  Aj�! Aj$  
+B# Ak"$   6   6  A�B � ��7A��  Aj�! Aj$  
+B# Ak"$   6   6  A�B � ��7A���  Aj�! Aj$  
 RA !A A (��B"Aj6��B@ A H
- A!A - �B
- A   : �BA A (�BAj6�BA!
+ A!A - ��B
+ A   : ��BA A (��BAj6��BA!
  
 H| ("A���q!  + !@ A����q
-    A GA /
-   A G /&
-B# Ak"$  Aj (  ( (1 (
+    A GA 5
+   A G /%
+B# Ak"$  Aj (  ( ( (
 !   (6    6 Aj$ 
 ># Ak"$   Axj"   ( Aj"6    6
 @ 
@@ -22343,17 +24514,17 @@ D @  
  A��� A� � 
 @  Axj( AG
   
-A
+A
 =# Ak"$  Aj  (
-  (  (1  ( (
-�!  Aj$   
-=# Ak"$  Aj  (   (  (1  ( (
-�!  Aj$   
+  (  (  ( (
+�!  Aj$   
+=# Ak"$  Aj  (   (  (  ( (
+�!  Aj$   
 <# A k"$   6   6
  A;
   6  A
 j6 Aj� 
-;# Ak"$   6   6  A� �B � ��7A���  Aj � 
+;# Ak"$   6   6  A� �B � ��7A���  Aj � 
 A�@AA�"
  AA� 
   6  6
@@ -22368,10 +24539,10 @@ A  �A  �A  �A��� A2� 
 = @  ( AF
     (  (�
  (  (  (
-( " (   (@
-:# Ak"$   6
+( " (   (F
+;# Ak"$   6
   6   AjA���  A
-jA���    { 
+jA���    � 
 6 @ AF
      ( E
  A
@@ -22384,7 +24555,7 @@ jA���    { 
  ) !   )7   7  A j$ 
 8# A k"$      
  )!   )7   7  A j$ 
-7  ( " AjP@  AF
+7  ( " AjC@  AF
      (Aj"6 
    A�A�
 4 @@ iAG
@@ -22396,7 +24567,7 @@ jA���    { 
  
 9@ ("A���q
  @ A��� q
-    g
+    m
    �
    �
 6@  E
@@ -22426,38 +24597,31 @@ A  �A  �A��� A2� 
       (
  
 A  �A  �A��� A2� 
--# Ak"$  A� �B � Aj��7 A���    � 
+-# Ak"$  A� �B � Aj��7 A���    � 
 1 Axj" ( Aj"6 @ 
   
    6  A��� 6 
-+#Ak"$     & p �oA� Aj$
-+#Ak"$     & q �oA� Aj$
-+#Ak"$     & r �oA� Aj$
++#Ak"$     & z �oA� Aj$
++#Ak"$     & { �oA� Aj$
++#Ak"$     & | �oA� Aj$
 - @  E
        ( 
 A  �A��� A2� 
 - @  E
        (
  
+A  �A��� A2� 
+- @  E
+       (7 
 A  �A��� A2� 
 - @  E
        (6 
 A  �A��� A2� 
 - @  E
-       (5 
-A  �A��� A2� 
-- @  E
-       (0 
-A  �A��� A2� 
-- @  E
        (1 
 A  �A��� A2� 
 - @  E
-       ( 
-A  �A��� A2� 
-- @  E
-       (
- 
+       (2 
 A  �A��� A2� 
 - @  E
        ( 
@@ -22465,17 +24629,24 @@ A  �A��� A2� 
 - @  E
        (
  
+A  �A��� A2� 
+- @  E
+       ( 
+A  �A��� A2� 
+- @  E
+       (
+ 
+A  �A��� A2� 
+- @  E
+       (, 
 A  �A��� A2� 
 - @  E
        (+ 
 A  �A��� A2� 
-- @  E
-       (* 
-A  �A��� A2� 
 -~# Ak"$   ) !   6
-  7 Aj� 
-'   ( ( " )   Aj)  (  AtkApjN
-'   ( ( " )   Aj)  (  AtkApjO
+  7 Aj� 
+'   ( ( " )   Aj)  (  AtkApjU
+'   ( ( " )   Aj)  (  AtkApjT
 + @  E
       (
  
@@ -22494,38 +24665,45 @@ A  �A��� A2� 
 ) @  E
      ( 
 A  �A��� A2� 
-&# Ak"$     u (  ( Aj$ 
+&# Ak"$      (  ( Aj$ 
 (# Ak" $   �  (   (  (  Aj$ 
 $# Ak"$   6
-   6 Aj� 
+   6 Aj� 
+$           	r"
+&
+p
 %# Ak"$    � (  ( Aj$ 
-$# Ak"$    a (  ( Aj$ 
-%# Ak"$    � (  ( Aj$ 
-%# Ak"$    � (  ( Aj$ 
-%# Ak"$    � (  ( Aj$ 
-%# Ak"$    � (  ( Aj$ 
-$# Ak"$    b (  ( Aj$ 
+$# Ak"$    g (  ( Aj$ 
 %# Ak"$    � (  ( Aj$ 
 %# Ak"$    � (  ( Aj$ 
+%# Ak"$    � (  ( Aj$ 
+%# Ak"$    � (  ( Aj$ 
+$# Ak"$    h (  ( Aj$ 
+%# Ak"$    � (  ( Aj$ 
+%# Ak"$    � (  ( Aj$ 
+"          r"
+ 	&
+q
   @ E
    � 
    6   6 
 # @  -  
-  A��� A4
- A��� A4
+  A�� A:
+ A�� A:
+        r" & t
      -  A.Fr:   (  �
 @  ( "AH
    ( A�
-   (   (A (��B" A�     
+   (   (A (КB" A�     
 ! @ E
- A��� A9A��� � 
+ A��� A9A��� � 
   A 6 
-       i" & K
-       i" & l
+       r" & Q
+       r" & u
 @  ( "E
    ( A�
  @ A	I
-    Q
+    W
   
 @  ( "E
    ( A�
@@ -22535,10 +24713,10 @@ $# Ak"$    b (  ( Aj$ 
  @  
   A�I
   �
-    AtAr � 
-  (  (  (   (@
-o   !i" & 
-o   !i" & 
+    AtAr � 
+  (  (  (   (F
+o   !r" & 
+o   !r" & 
  @ E
      �
    A )��A7  A )��A7 
@@ -22546,21 +24724,21 @@ $# Ak"$    b (  ( Aj$ 
    (     ((
 
  
-   ( (  A (ėB(  
-        
+   ( (  A (��B(  
+        
    (    ((
  
    (    (( 
    (   ( �
-       
+      "
    (   ( �
    (   ( �
    (  (  �
- A   6ЗBA A6̗B
-   (   ( )
+ A   6��BA A6��B
+   (   ( ,
    A��� 6   6 
     (   (�
-    (   (4
+    (   (:
    ( "   (
  
    % %  
@@ -22568,19 +24746,19 @@ $# Ak"$    b (  ( Aj$ 
      ( �
      (
  
-   A���   @
-    � 
-   A���   @
- A��� A#A��� � 
-   A���   @
+   A���   F
+    � 
+   A���   F
+ A��� A#A��� � 
+   A���   F
  A��� A+  � 
- A��� A3  � 
- A��� A�   � 
- A��� A�A��� � 
+ A��� A3  � 
+ A��� A�   � 
+ A��� A�A��� � 
      %
     �
     �
-    � 
+    � 
  A��� A� 
   A��� A�
   A��� A�
@@ -22588,9 +24766,9 @@ $# Ak"$    b (  ( Aj$ 
     ) 7 
     � 
   A��� A�
-  A��� A4
-  A؍� A 4
-     4
+  A��� A:
+  A��� A :
+     :
      
 	    �
 	    �
@@ -22598,17 +24776,17 @@ $# Ak"$    b (  ( Aj$ 
     
    � 
    � 
- A A: ��B
+ A A: �B
 	   A 6 
-    
+    
     
-    ;
-    d
-   E
+    @
+    j
+   K
  � 
    
-   8
-   7
+   =
+   <
    
   
  
@@ -22617,8 +24795,8 @@ $# Ak"$    b (  ( Aj$ 
  A 
  A+
  
-ܗ A��� 
-�                            attempted to take ownership of Rust value while it was borrowednull pointer passed to rustrecursive use of an object detected which would lead to unsafe aliasing in rustoasisXoasisZoasisRadiushighlandLakeXhighlandLakeZhighlandLakeRadiusislandLimitwaterLevelterrainSizeterrainSegmentsrockCountinitialPlantCountslice index starts at �
+�� A��� 
+��                         	   attempted to take ownership of Rust value while it was borrowednull pointer passed to rustrecursive use of an object detected which would lead to unsafe aliasing in rustoasisXoasisZoasisRadiushighlandLakeXhighlandLakeZhighlandLakeRadiusislandLimitwaterLevelterrainSizeterrainSegmentsrockCountinitialPlantCountslice index starts at �
  but ends at � byte range starts at �
  but ends at �  index out of bounds: the len is � but the index is � �	 at line � column � start byte index �' is out of bounds for string of length � end byte index �' is out of bounds for string of length � range start index �" out of range for slice of length � range end index �" out of range for slice of length � string � invalid value: �
 , expected � invalid type: �
@@ -22626,13 +24804,14 @@ $# Ak"$    b (  ( Aj$ 
   left: �
  right: � assertion `left � right` failed: �
   left: �
- right: � Invalid world_config.json: � �: � /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/grisu.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/sort/shared/smallsort.rs src/mesh_opt.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/fmt.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/diy_float.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/sync/rwlock/no_threads.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/error.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/memchr.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/pattern.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/dragon.rs src/terrain.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/bignum.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/js-sys-0.3.107/src/futures/jspi.rs src/foliage.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/de.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/fmt/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/raw_vec/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/mod.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/read.rs /cargo/registry/25cdd57fae9f0462/dlmalloc-0.2.14/src/dlmalloc.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/f64.rs floating point `�` 
+ right: � Invalid world_config.json: � �: � /cargo/registry/25cdd57fae9f0462/hashbrown-0.17.1/src/raw.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/grisu.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/sort/shared/smallsort.rs src/mesh_opt.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/fmt.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/diy_float.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/std/src/sys/sync/rwlock/no_threads.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/error.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/slice/memchr.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/pattern.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/strategy/dragon.rs src/terrain.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/bignum.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/js-sys-0.3.107/src/futures/jspi.rs src/foliage.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/de.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/fmt/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/str/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/alloc/src/raw_vec/mod.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/imp/flt2dec/mod.rs /home/runner/.cargo/registry/src/index.crates.io-1949cf8c6b5b557f/serde_json-1.0.154/src/read.rs /cargo/registry/25cdd57fae9f0462/dlmalloc-0.2.14/src/dlmalloc.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/f64.rs /rustc/20ddd01716a87c0fcf06ae4752d85a4abc15bcdf/library/core/src/num/f32.rs floating point `�` 
 character `�` 	integer `�` 	boolean `�` missing field `�` duplicate field `�` start byte index �& is not a char boundary; it is inside � (bytes �
  of string) end byte index �& is not a char boundary; it is inside � (bytes �
  of string) �
- (os error �) A    �  !   A    �  1   A    �  +   A    �     A    �     33s?���?  @��L@  �@��L@���@ffA  PA���?   @fff@  �@33�?��
-@��L@�̌@A      #   A    1     z    H      z    X      z    Y      z    ^   #   z    [   #   �
- K   k  	   internal error: entered unreachable codeP ^   �  "   P ^   �  &   {
+ (os error �) z    H      z    X      z    Y      z    ^   #   z    [   #   �
+ K   �  	   �
+ K   k  	   internal error: entered unreachable codeP ^   �  "   P ^   �  &   A    �  !   A    �     A    �     A    �  1   A    �  '   A    �  '   A    �  "   A    �  &   A    �      A    �  0   A    E  1   A    G  (   A    J  -   A    N  ,   A    O  ,   A    P  ,   A    U  3   33s?���?  @��L@  �@��L@���@ffA  PA���?   @fff@  �@33�?��
+@��L@�̌@A    k     A    l     A    m  "   A    &  #   A    G     {
   "oasisX": 60.0,
   "oasisZ": -60.0,
   "oasisRadius": 26.0,
@@ -22652,7 +24831,7 @@ character `�` 	integer `�` 	boolean `�` missing field `�` duplicat
        �         �         �  "       �          �         �         �         �  2       �  '       �  '       �         �         �         �  !       �         �  !       �  !       �         �         �  
        �         �         4         5         6         �          �          �          �          �          �   (         )       �          �          �          �          �          �          �   #       �          �          �          U   
        W   
-   �	 `        �	 `   $  >   �	 `      3   �	 `   *  :   � O   �     � O   �     nullassertion failed: self.is_char_boundary(new_len)�	 `   �     �	 `   �  =   �	 `   �  E             �?      $@      Y@     @�@     ��@     j�@    ��.A    �cA    �חA    e��A    _�B   �vH7B   ��mB  @�0�B  �
+   �	 `        �	 `   $  >   �	 `      3   �	 `   *  :   � O   �     � O   �     nullassertion failed: self.is_char_boundary(new_len)�	 `   �     �	 `   �  =   �	 `   �  E         �?      $@      Y@     @�@     ��@     j�@    ��.A    �cA    �חA    e��A    _�B   �vH7B   ��mB  @�0�B  �
 ļ�B  4&�k
 C ��7y�AC �؅W4vC �Ngm��C =�`�X�C@��x
 �DP����KD��M���D�J��-�D���yCx�D�(,*� E52���TE���qىE�/�'�E!����1�Eꌠ9Y>)F$���_Fn����F��F"��F|����F�M�raB3G� y��hGiWC��G��*���G
@@ -22713,7 +24892,7 @@ k�{_z�΅$|��FB�Y|�T�k��|8*�ƫ
  
    ������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������     0 @ P ` p � � ��������������� � � � � � ����������������������������������������������������� � � � � � ������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������������ at line     a   �  !    a   �  
     a     !    a   
-  *    a     ,    a     	   EOF while parsing a listEOF while parsing an objectEOF while parsing a stringEOF while parsing a valueexpected `:`expected `,` or `]`expected `,` or `}`expected identexpected valueexpected `"`invalid escapeinvalid numbernumber out of rangeinvalid unicode code pointcontrol character (\u0000-\u001F) found while parsing a stringkey must be a stringinvalid value: expected key to be a number in quotesfloat key must be finite (got NaN or +/-inf)lone leading surrogate in hex escapetrailing commatrailing charactersunexpected end of hex escaperecursion limit exceeded�	 `   w     �	 `   �     inf-infNaN  � O   0  9   � O   �  $                                               e-324  e-323  e-322  e-321  e-320  e-319  e-318  e-317  e-316  e-315  e-314  e-313  e-312  e-311  e-310  e-309  e-308  e-307  e-306  e-305  e-304  e-303  e-302  e-301  e-300  e-299  e-298  e-297  e-296  e-295  e-294  e-293  e-292  e-291  e-290  e-289  e-288  e-287  e-286  e-285  e-284  e-283  e-282  e-281  e-280  e-279  e-278  e-277  e-276  e-275  e-274  e-273  e-272  e-271  e-270  e-269  e-268  e-267  e-266  e-265  e-264  e-263  e-262  e-261  e-260  e-259  e-258  e-257  e-256  e-255  e-254  e-253  e-252  e-251  e-250  e-249  e-248  e-247  e-246  e-245  e-244  e-243  e-242  e-241  e-240  e-239  e-238  e-237  e-236  e-235  e-234  e-233  e-232  e-231  e-230  e-229  e-228  e-227  e-226  e-225  e-224  e-223  e-222  e-221  e-220  e-219  e-218  e-217  e-216  e-215  e-214  e-213  e-212  e-211  e-210  e-209  e-208  e-207  e-206  e-205  e-204  e-203  e-202  e-201  e-200  e-199  e-198  e-197  e-196  e-195  e-194  e-193  e-192  e-191  e-190  e-189  e-188  e-187  e-186  e-185  e-184  e-183  e-182  e-181  e-180  e-179  e-178  e-177  e-176  e-175  e-174  e-173  e-172  e-171  e-170  e-169  e-168  e-167  e-166  e-165  e-164  e-163  e-162  e-161  e-160  e-159  e-158  e-157  e-156  e-155  e-154  e-153  e-152  e-151  e-150  e-149  e-148  e-147  e-146  e-145  e-144  e-143  e-142  e-141  e-140  e-139  e-138  e-137  e-136  e-135  e-134  e-133  e-132  e-131  e-130  e-129  e-128  e-127  e-126  e-125  e-124  e-123  e-122  e-121  e-120  e-119  e-118  e-117  e-116  e-115  e-114  e-113  e-112  e-111  e-110  e-109  e-108  e-107  e-106  e-105  e-104  e-103  e-102  e-101  e-100  e-99   e-98   e-97   e-96   e-95   e-94   e-93   e-92   e-91   e-90   e-89   e-88   e-87   e-86   e-85   e-84   e-83   e-82   e-81   e-80   e-79   e-78   e-77   e-76   e-75   e-74   e-73   e-72   e-71   e-70   e-69   e-68   e-67   e-66   e-65   e-64   e-63   e-62   e-61   e-60   e-59   e-58   e-57   e-56   e-55   e-54   e-53   e-52   e-51   e-50   e-49   e-48   e-47   e-46   e-45   e-44   e-43   e-42   e-41   e-40   e-39   e-38   e-37   e-36   e-35   e-34   e-33   e-32   e-31   e-30   e-29   e-28   e-27   e-26   e-25   e-24   e-23   e-22   e-21   e-20   e-19   e-18   e-17   e-16   e-15   e-14   e-13   e-12   e-11   e-10   e-9    e-8    e-7    e-6    e-5    e-4    e-3    e-2    e-1    e+0    e+1    e+2    e+3    e+4    e+5    e+6    e+7    e+8    e+9    e+10   e+11   e+12   e+13   e+14   e+15   e+16   e+17   e+18   e+19   e+20   e+21   e+22   e+23   e+24   e+25   e+26   e+27   e+28   e+29   e+30   e+31   e+32   e+33   e+34   e+35   e+36   e+37   e+38   e+39   e+40   e+41   e+42   e+43   e+44   e+45   e+46   e+47   e+48   e+49   e+50   e+51   e+52   e+53   e+54   e+55   e+56   e+57   e+58   e+59   e+60   e+61   e+62   e+63   e+64   e+65   e+66   e+67   e+68   e+69   e+70   e+71   e+72   e+73   e+74   e+75   e+76   e+77   e+78   e+79   e+80   e+81   e+82   e+83   e+84   e+85   e+86   e+87   e+88   e+89   e+90   e+91   e+92   e+93   e+94   e+95   e+96   e+97   e+98   e+99   e+100  e+101  e+102  e+103  e+104  e+105  e+106  e+107  e+108  e+109  e+110  e+111  e+112  e+113  e+114  e+115  e+116  e+117  e+118  e+119  e+120  e+121  e+122  e+123  e+124  e+125  e+126  e+127  e+128  e+129  e+130  e+131  e+132  e+133  e+134  e+135  e+136  e+137  e+138  e+139  e+140  e+141  e+142  e+143  e+144  e+145  e+146  e+147  e+148  e+149  e+150  e+151  e+152  e+153  e+154  e+155  e+156  e+157  e+158  e+159  e+160  e+161  e+162  e+163  e+164  e+165  e+166  e+167  e+168  e+169  e+170  e+171  e+172  e+173  e+174  e+175  e+176  e+177  e+178  e+179  e+180  e+181  e+182  e+183  e+184  e+185  e+186  e+187  e+188  e+189  e+190  e+191  e+192  e+193  e+194  e+195  e+196  e+197  e+198  e+199  e+200  e+201  e+202  e+203  e+204  e+205  e+206  e+207  e+208  e+209  e+210  e+211  e+212  e+213  e+214  e+215  e+216  e+217  e+218  e+219  e+220  e+221  e+222  e+223  e+224  e+225  e+226  e+227  e+228  e+229  e+230  e+231  e+232  e+233  e+234  e+235  e+236  e+237  e+238  e+239  e+240  e+241  e+242  e+243  e+244  e+245  e+246  e+247  e+248  e+249  e+250  e+251  e+252  e+253  e+254  e+255  e+256  e+257  e+258  e+259  e+260  e+261  e+262  e+263  e+264  e+265  e+266  e+267  e+268  e+269  e+270  e+271  e+272  e+273  e+274  e+275  e+276  e+277  e+278  e+279  e+280  e+281  e+282  e+283  e+284  e+285  e+286  e+287  e+288  e+289  e+290  e+291  e+292  e+293  e+294  e+295  e+296  e+297  e+298  e+299  e+300  e+301  e+302  e+303  e+304  e+305  e+306  e+307  e+308                                                          
+  *    a     ,    a     	   EOF while parsing a listEOF while parsing an objectEOF while parsing a stringEOF while parsing a valueexpected `:`expected `,` or `]`expected `,` or `}`expected identexpected valueexpected `"`invalid escapeinvalid numbernumber out of rangeinvalid unicode code pointcontrol character (\u0000-\u001F) found while parsing a stringkey must be a stringinvalid value: expected key to be a number in quotesfloat key must be finite (got NaN or +/-inf)lone leading surrogate in hex escapetrailing commatrailing charactersunexpected end of hex escaperecursion limit exceeded�	 `   w     �	 `   �     inf-infNaN  � O   0  9   � O   �  $                                       e-324  e-323  e-322  e-321  e-320  e-319  e-318  e-317  e-316  e-315  e-314  e-313  e-312  e-311  e-310  e-309  e-308  e-307  e-306  e-305  e-304  e-303  e-302  e-301  e-300  e-299  e-298  e-297  e-296  e-295  e-294  e-293  e-292  e-291  e-290  e-289  e-288  e-287  e-286  e-285  e-284  e-283  e-282  e-281  e-280  e-279  e-278  e-277  e-276  e-275  e-274  e-273  e-272  e-271  e-270  e-269  e-268  e-267  e-266  e-265  e-264  e-263  e-262  e-261  e-260  e-259  e-258  e-257  e-256  e-255  e-254  e-253  e-252  e-251  e-250  e-249  e-248  e-247  e-246  e-245  e-244  e-243  e-242  e-241  e-240  e-239  e-238  e-237  e-236  e-235  e-234  e-233  e-232  e-231  e-230  e-229  e-228  e-227  e-226  e-225  e-224  e-223  e-222  e-221  e-220  e-219  e-218  e-217  e-216  e-215  e-214  e-213  e-212  e-211  e-210  e-209  e-208  e-207  e-206  e-205  e-204  e-203  e-202  e-201  e-200  e-199  e-198  e-197  e-196  e-195  e-194  e-193  e-192  e-191  e-190  e-189  e-188  e-187  e-186  e-185  e-184  e-183  e-182  e-181  e-180  e-179  e-178  e-177  e-176  e-175  e-174  e-173  e-172  e-171  e-170  e-169  e-168  e-167  e-166  e-165  e-164  e-163  e-162  e-161  e-160  e-159  e-158  e-157  e-156  e-155  e-154  e-153  e-152  e-151  e-150  e-149  e-148  e-147  e-146  e-145  e-144  e-143  e-142  e-141  e-140  e-139  e-138  e-137  e-136  e-135  e-134  e-133  e-132  e-131  e-130  e-129  e-128  e-127  e-126  e-125  e-124  e-123  e-122  e-121  e-120  e-119  e-118  e-117  e-116  e-115  e-114  e-113  e-112  e-111  e-110  e-109  e-108  e-107  e-106  e-105  e-104  e-103  e-102  e-101  e-100  e-99   e-98   e-97   e-96   e-95   e-94   e-93   e-92   e-91   e-90   e-89   e-88   e-87   e-86   e-85   e-84   e-83   e-82   e-81   e-80   e-79   e-78   e-77   e-76   e-75   e-74   e-73   e-72   e-71   e-70   e-69   e-68   e-67   e-66   e-65   e-64   e-63   e-62   e-61   e-60   e-59   e-58   e-57   e-56   e-55   e-54   e-53   e-52   e-51   e-50   e-49   e-48   e-47   e-46   e-45   e-44   e-43   e-42   e-41   e-40   e-39   e-38   e-37   e-36   e-35   e-34   e-33   e-32   e-31   e-30   e-29   e-28   e-27   e-26   e-25   e-24   e-23   e-22   e-21   e-20   e-19   e-18   e-17   e-16   e-15   e-14   e-13   e-12   e-11   e-10   e-9    e-8    e-7    e-6    e-5    e-4    e-3    e-2    e-1    e+0    e+1    e+2    e+3    e+4    e+5    e+6    e+7    e+8    e+9    e+10   e+11   e+12   e+13   e+14   e+15   e+16   e+17   e+18   e+19   e+20   e+21   e+22   e+23   e+24   e+25   e+26   e+27   e+28   e+29   e+30   e+31   e+32   e+33   e+34   e+35   e+36   e+37   e+38   e+39   e+40   e+41   e+42   e+43   e+44   e+45   e+46   e+47   e+48   e+49   e+50   e+51   e+52   e+53   e+54   e+55   e+56   e+57   e+58   e+59   e+60   e+61   e+62   e+63   e+64   e+65   e+66   e+67   e+68   e+69   e+70   e+71   e+72   e+73   e+74   e+75   e+76   e+77   e+78   e+79   e+80   e+81   e+82   e+83   e+84   e+85   e+86   e+87   e+88   e+89   e+90   e+91   e+92   e+93   e+94   e+95   e+96   e+97   e+98   e+99   e+100  e+101  e+102  e+103  e+104  e+105  e+106  e+107  e+108  e+109  e+110  e+111  e+112  e+113  e+114  e+115  e+116  e+117  e+118  e+119  e+120  e+121  e+122  e+123  e+124  e+125  e+126  e+127  e+128  e+129  e+130  e+131  e+132  e+133  e+134  e+135  e+136  e+137  e+138  e+139  e+140  e+141  e+142  e+143  e+144  e+145  e+146  e+147  e+148  e+149  e+150  e+151  e+152  e+153  e+154  e+155  e+156  e+157  e+158  e+159  e+160  e+161  e+162  e+163  e+164  e+165  e+166  e+167  e+168  e+169  e+170  e+171  e+172  e+173  e+174  e+175  e+176  e+177  e+178  e+179  e+180  e+181  e+182  e+183  e+184  e+185  e+186  e+187  e+188  e+189  e+190  e+191  e+192  e+193  e+194  e+195  e+196  e+197  e+198  e+199  e+200  e+201  e+202  e+203  e+204  e+205  e+206  e+207  e+208  e+209  e+210  e+211  e+212  e+213  e+214  e+215  e+216  e+217  e+218  e+219  e+220  e+221  e+222  e+223  e+224  e+225  e+226  e+227  e+228  e+229  e+230  e+231  e+232  e+233  e+234  e+235  e+236  e+237  e+238  e+239  e+240  e+241  e+242  e+243  e+244  e+245  e+246  e+247  e+248  e+249  e+250  e+251  e+252  e+253  e+254  e+255  e+256  e+257  e+258  e+259  e+260  e+261  e+262  e+263  e+264  e+265  e+266  e+267  e+268  e+269  e+270  e+271  e+272  e+273  e+274  e+275  e+276  e+277  e+278  e+279  e+280  e+281  e+282  e+283  e+284  e+285  e+286  e+287  e+288  e+289  e+290  e+291  e+292  e+293  e+294  e+295  e+296  e+297  e+298  e+299  e+300  e+301  e+302  e+303  e+304  e+305  e+306  e+307  e+308                                                          
 }����_��rb�I�S
 Oܼ���w�z����%�	6�=Ϫ���T�a��w
 �u
@@ -22955,16 +25134,16 @@ o�·�
 ��"��ƣ�Jy©"�MPu8�A����3��Qa���_(�ׁ�3Ӽ������M"s�ǥ l�"���k���9� 
 �4k"h�u���)/��@f� ���S
 �o�:��	��ZI`h#`���^���K���[8B,8�
-,���מ��rF�㴒���F�j¢l                                closure invoked recursively or after being dropped  � d   �   ,   � d   �       :   ;   <   =   null pointer passed to rustbyte arrayunit valueOption valuenewtype structsequencemapenumunit variantnewtype varianttuple variantstruct variantusizef64            G   H   I   .0  K   
-      L   M   N             O   P   Q   R   S         T   U   V   W   \��_�����pl�a�$��=��E�Z�j�&$ˈ�assertion failed: psize >= size + min_overhead  Q
+,���מ��rF�㴒���F�j¢l                                closure invoked recursively or after being dropped  � d   �   ,   � d   �       ;   <   =   >   null pointer passed to rustbyte arrayunit valueOption valuenewtype structsequencemapenumunit variantnewtype varianttuple variantstruct variantusizef64            H   I   J   .0  L   
+      M   N   O             P   Q   R   S   T         U   V   W   X   \��_�����pl�a�$��=��E�Z�j�&$ˈ�assertion failed: psize >= size + min_overhead  Q
  @   �  	   assertion failed: psize <= size + max_overhead  Q
  @   �  
    Q
  @   M  
-   rwlock overflowed read locks� ]      ,             X   K   
-      Y   rwlock has not been locked for reading  � ]   A   	   Hash table capacity overflow <   $   (   capacity overflow   G	 P   
-      Z   
-      [   \   ]              ^   a formatting trait implementation returned an error when the underlying stream did not   H   �     Error                                                                                                                                                                                                                                                 &89
+   rwlock overflowed read locks� ]      ,             Y   L   
+      Z   rwlock has not been locked for reading  � ]   A   	   Hash table capacity overflow <   $   (   capacity overflow   G	 P   
+      [   
+      \   ]   ^              _   a formatting trait implementation returned an error when the underlying stream did not   H   �     Error                                                                                                                                                                                                                                                 &89
  <e;1
 
 "�	
@@ -23143,9 +25322,9 @@ W	�UG
 �
   72 d� = �� m `�� �    U 1  ��O	     � �1 P  1
  �     
-` 0123456789abcdef           h   assertion failed: parts.len() >= 4assertion failed: buf.len() >= MAX_SIG_DIGITS-+NaNinf00.0e00E0assertion failed: buf.len() >= maxlen   �	 W   �  
+` 0123456789abcdef           i   assertion failed: parts.len() >= 4assertion failed: buf.len() >= MAX_SIG_DIGITS-+NaNinf00.0e00E0assertion failed: buf.len() >= maxlen   �	 W   �  
    _ U   .   	   assertion failed: other > 0assertion failed: noborrow   � R   �     assertion failed: digits < 400000000000000000000000000000000000000000000000000000000000000000entity not foundpermission deniedconnection refusedconnection resethost unreachablenetwork unreachableconnection abortednot connectedaddress in useaddress not availablenetwork downbroken pipeentity already existsoperation would blocknot a directoryis a directorydirectory not emptyread-only filesystem or storage mediumfilesystem loop or indirection limit (e.g. symlink loop)stale network file handleinvalid input parameterinvalid datatimed outwrite zerono storage spaceseek on unseekable filequota exceededfile too largeresource busyexecutable file busydeadlockcross-device link or renametoo many linksinvalid filenameargument list too longoperation interruptedunsupportedunexpected end of fileout of memoryin progresstoo many open filesinput/output errorother erroruncategorized error � O   �     � O   �     � O   �     � O   �  (   � O   �     � K   �     called `Option::unwrap()` on a `None` value==!=matches00010203040506070809101112131415161718192021222324252627282930313233343536373839404142434445464748495051525354555657585960616263646566676869707172737475767778798081828384858687888990919293949596979899. u P   �   	   u P   �   
-   attempt to divide by zeroattempt to calculate the remainder with a divisor of zero  i   j   k   assertion failed: !buf.is_empty()   �	 W   �      assertion failed: buf[0] > b'0' �	 W   �      �	 W   �      �	 W   	     �	 W   
+   attempt to divide by zeroattempt to calculate the remainder with a divisor of zero  j   k   l   assertion failed: !buf.is_empty()   �	 W   �      assertion failed: buf[0] > b'0' �	 W   �      �	 W   �      �	 W   	     �	 W   
      eEe-E-  x  0  `I��`(`-*$ 7t+`<�,�<�� =,��C��`Dn� K���K7!N�#a[D%!��&a��/��V4���C!�GFa� a�� h��9j�@m!�ی���a��!�)�����a� ��� ������F�a���a���a��ڡ� �ᙐ������q��� �������X���  ��B��b��΢����^�"� �b�
 ���  ��Kõz4� �#�@�C���c�����   �  �` ]� 
  `�, +*0�+o�`,��,
@@ -23179,50 +25358,48 @@ qB�
    d   �  '  �� @B ���  �� ʚ;�o�#   �ﬅ[Am-�  j�d�8n헧���?�O >�.	���8/�t#������ڰͼ3�&�N  |.�[�Ӿr��؇/�P�kpnJ�ؕ�nq�&�fƭ$6
 Z�B<T�c�sU���e�(�U��܀��n����_�S C b   �  &   C b   �  &   C b   �  &   ..0x0123456789ABCDEFfalsetrue   � K   �
   &   � K   �
-     RefCell already mutably borrowedRefCell already borrowedy 
-y y  
+     RefCell already mutably borrowedRefCell already borrowed[z ]z _z  
 
 &8
 
 
 
 
-}u �u �u �u �u �u �u �u v v %v 1v <v Qv fv uv �v �v �v �v 
-w $w 0w 9w Cw Sw jw xw �w �w �w �w �w �w �w �w x 
-x 4x Ax Lx _x qx |x   �?  �?    ���5     �?            ��� DNn �) �W' �4� b�� <�� A�C cQ� �ޫ �a� :n$ �MB I� 	�. 
+�v �v �v �v  w w #w 5w Bw Pw ew qw |w �w �w �w �w �w �w 4x Mx dx px yx �x �x �x �x �x �x �x �x 
+y y (y >y Sy ^y ty �y �y �y �y �y   �?  �?    ���5     �?            ��� DNn �) �W' �4� b�� <�� A�C cQ� �ޫ �a� :n$ �MB I� 	�. 
 �� �
 � )�
  �>� �5� D�. �� �&p A~_ ֑9 S�9 ��9 �_� (�� �; ��� � /� 
 Z� mm �~6 	�' FO� �f? -�_ �'u ��� ={� �9 �R� �k� �_ ]� 0V {�F �k  �� 6�� �
  ^a� � ��e �_ �@h ��� 'sM 1 �V ɨs {�` k��        @�!�?    -Dt>   ��F�<   `Q�x;   ���9   @ %z8   �"��6    
 �i5O�ag��?-DT�!�?����
-s�?-DT�!�?�e/"+z<\3&��<���z�p<\3&��<-DT�!�?-DT�!��!3|�@�!3|��               �-DT�!	@-DT�!	� A�� 
-�?                                                                                                                                                                                                                                                                                                                                                                                                                                                                             �  dz  Íname dino_wasm_core.wasm�� I<js_sys[173b2b1834468215]::Float32Array>::set::__wbg_set_06b83ca632e9a5b3Ywasm_bindgen[5a2380350bab5903]::__wbindgen_throw::__wbg___wbindgen_throw_4c88d8bf264fd984uwasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array::__wbg___wbindgen_copy_to_typed_array_680b191e71920dc11Ref(Slice(F32)) -> NamedExternref("Float32Array")Ref(String) -> Externref4<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::newKcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::dragon::format_shortest�core[6a51abefd5362b2]::slice::sort::unstable::quicksort::quicksort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>	B<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::simplify_env_mesh
+s�?-DT�!�?�e/"+z<\3&��<���z�p<\3&��<-DT�!�?-DT�!��!3|�@�!3|��               �-DT�!	@-DT�!	� A��� 
+�@                                                                                                                                                                                                                                                                                                                                                                                                                                                                             �  �{  ��name dino_wasm_core.wasm��� I<js_sys[173b2b1834468215]::Float32Array>::set::__wbg_set_06b83ca632e9a5b3Ywasm_bindgen[5a2380350bab5903]::__wbindgen_throw::__wbg___wbindgen_throw_4c88d8bf264fd984uwasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array::__wbg___wbindgen_copy_to_typed_array_680b191e71920dc11Ref(Slice(F32)) -> NamedExternref("Float32Array")Ref(String) -> Externref4<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::newKcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::dragon::format_shortest�core[6a51abefd5362b2]::slice::sort::unstable::quicksort::quicksort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>	B<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::simplify_env_mesh
 ?dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::run_clustering_pass
 Hcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::dragon::format_exact
 Tcompiler_builtins[be8bb625fb862959]::math::libm_math::rem_pio2_large::rem_pio2_large
-a<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::malloc>dino_wasm_core[5c3f6ffcdd85fe80]::terrain::build_terrain_chunk/serde_json[962451deae530674]::error::make_errorF<f64 as zmij[59a63014625c5da4]::private::Sealed>::write_to_zmij_bufferNcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_shortest_optiserde_json[962451deae530674]::read::parse_unicode_escape::<serde_json[962451deae530674]::read::SliceRead>7<core[6a51abefd5362b2]::str::pattern::StrSearcher>::new@compiler_builtins[be8bb625fb862959]::math::libm_math::powf::powfHcompiler_builtins[be8bb625fb862959]::math::libm_math::rem_pio2::rem_pio2/core[6a51abefd5362b2]::str::slice_error_fail_rtBcompiler_builtins[be8bb625fb862959]::math::libm_math::hypot::hypotEcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::dragon::mul_pow10C<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::cull_props_frustum>compiler_builtins[be8bb625fb862959]::math::libm_math::fma::fmap<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::peek_invalid_type
+a<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::malloc>dino_wasm_core[5c3f6ffcdd85fe80]::terrain::build_terrain_chunk/serde_json[962451deae530674]::error::make_errorF<f64 as zmij[59a63014625c5da4]::private::Sealed>::write_to_zmij_bufferNcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_shortest_opt7<core[6a51abefd5362b2]::str::pattern::StrSearcher>::newiserde_json[962451deae530674]::read::parse_unicode_escape::<serde_json[962451deae530674]::read::SliceRead>@compiler_builtins[be8bb625fb862959]::math::libm_math::powf::powfHcompiler_builtins[be8bb625fb862959]::math::libm_math::rem_pio2::rem_pio2B<serde_json[962451deae530674]::read::SliceRead>::position_of_index/core[6a51abefd5362b2]::str::slice_error_fail_rtBcompiler_builtins[be8bb625fb862959]::math::libm_math::hypot::hypotEcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::dragon::mul_pow10>compiler_builtins[be8bb625fb862959]::math::libm_math::fma::fmaM<dino_wasm_core[5c3f6ffcdd85fe80]::foliage::WorldProps>::resolve_collision_3d
+p<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::peek_invalid_type
 Kcompiler_builtins[be8bb625fb862959]::int::specialized_div_rem::u128_div_rem
-@compiler_builtins[be8bb625fb862959]::math::libm_math::sinf::sinf
-@compiler_builtins[be8bb625fb862959]::math::libm_math::cosf::cosfC<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::resolve_player_pos (__rustc[488137f9e312a25f]::__rdl_realloc!1core[6a51abefd5362b2]::str::count::do_count_chars"C<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::build_minimap_rgba#:dino_wasm_core[5c3f6ffcdd85fe80]::foliage::push_shore_ring$�<hashbrown[1512219769049566]::raw::RawTable<(u128, ())>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>%�<hashbrown[1512219769049566]::raw::RawTable<(u64, u32)>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u64, u32, std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>&Gcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_exact::<f64>'Kcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_exact_opt(B<hashbrown[1512219769049566]::raw::RawTableInner>::rehash_in_place)/<str as core[6a51abefd5362b2]::fmt::Debug>::fmt*Ncore[6a51abefd5362b2]::fmt::float::float_to_exponential_common_shortest::<f64>+k<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_number,?<core[6a51abefd5362b2]::num::imp::bignum::Big32x40>::mul_digits-_<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::free.5<core[6a51abefd5362b2]::fmt::Formatter>::pad_integral/Jcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_shortest::<f64>0<dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::copy_raw_buffers1B<serde_json[962451deae530674]::read::SliceRead>::position_of_index2ccompiler_builtins[be8bb625fb862959]::math::libm_math::support::modular::linear_mul_reduction::<u64>3b<std[99852f0363dbaf25]::hash::random::DefaultHasher as core[6a51abefd5362b2]::hash::Hasher>::write4,<core[6a51abefd5362b2]::fmt::Formatter>::pad5?<serde_json[962451deae530674]::read::SliceRead>::skip_to_escape6p<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponent[1]7>compiler_builtins[be8bb625fb862959]::math::libm_math::cos::cos8>compiler_builtins[be8bb625fb862959]::math::libm_math::sin::sin9=dino_wasm_core[5c3f6ffcdd85fe80]::terrain::get_terrain_height:<<core[6a51abefd5362b2]::fmt::Formatter>::pad_formatted_parts;@compiler_builtins[be8bb625fb862959]::math::libm_math::fmod::fmod<�<core[6a51abefd5362b2]::marker::PhantomData<usize> as serde_core[d8e2f7181b74ed24]::de::DeserializeSeed>::deserialize::<&mut serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>==<core[6a51abefd5362b2]::num::imp::bignum::Big32x40>::mul_pow2>><core[6a51abefd5362b2]::fmt::Formatter>::write_formatted_parts?l<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_decimal@!core[6a51abefd5362b2]::fmt::writeA<char>::escape_debug_extBaserde_json[962451deae530674]::read::parse_escape::<serde_json[962451deae530674]::read::SliceRead>Cd<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::parse_strDS<dino_wasm_core[5c3f6ffcdd85fe80]::terrain::TerrainHeightfield>::sample_mesh_heightEg<serde_json[962451deae530674]::read::SliceRead as serde_json[962451deae530674]::read::Read>::ignore_strFZ<serde_core[d8e2f7181b74ed24]::de::Unexpected as core[6a51abefd5362b2]::fmt::Display>::fmtG[<core[6a51abefd5362b2]::ops::range::Range<usize> as core[6a51abefd5362b2]::fmt::Debug>::fmtHm<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::ignore_integerIo<hashbrown[1512219769049566]::map::HashMap<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>>::insertJl<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_integerK"worldengine_get_chunk_layer_boundsLh<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::dispose_chunkMm<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponentNq<std[99852f0363dbaf25]::hash::random::RandomState as core[6a51abefd5362b2]::hash::BuildHasher>::hash_one::<&u128>Op<std[99852f0363dbaf25]::hash::random::RandomState as core[6a51abefd5362b2]::hash::BuildHasher>::hash_one::<&u64>PVcore[6a51abefd5362b2]::ptr::drop_glue::<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>Qc<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::memalignR�core[6a51abefd5362b2]::slice::sort::unstable::ipnsort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>S@compiler_builtins[be8bb625fb862959]::math::libm_math::atan::atanTq<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_long_integerU7dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::union_rootsV2alloc[e55a19737d9c830c]::fmt::format::format_innerW[core[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_exact_opt::possibly_roundX�<core[6a51abefd5362b2]::marker::PhantomData<f64> as serde_core[d8e2f7181b74ed24]::de::DeserializeSeed>::deserialize::<&mut serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>Y
-worldengine_simplify_env_meshZg<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::unlink_chunk[;core[6a51abefd5362b2]::num::imp::flt2dec::digits_to_dec_str\5core[6a51abefd5362b2]::slice::memchr::memrchr_aligned]Hcore[6a51abefd5362b2]::unicode::unicode_data::cn_planes_0_3::lookup_slow^Jcore[6a51abefd5362b2]::unicode::unicode_data::grapheme_extend::lookup_slow_u<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_decimal_overflow`$worldengine_get_entity_ground_heighta
-worldengine_take_opt_indicesb worldengine_take_terrain_indicescm<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::insert_large_chunkdBcompiler_builtins[be8bb625fb862959]::math::libm_math::atan2::atan2e\<serde_json[962451deae530674]::error::ErrorCode as core[6a51abefd5362b2]::fmt::Display>::fmtf1<i64 as core[6a51abefd5362b2]::fmt::Display>::fmtg1<i32 as core[6a51abefd5362b2]::fmt::Display>::fmth5core[6a51abefd5362b2]::slice::index::slice_index_faili__externref_table_allocj1<u64 as core[6a51abefd5362b2]::fmt::Display>::fmtk4core[6a51abefd5362b2]::slice::memchr::memchr_alignedl
-worldengine_resolve_player_posm1<u32 as core[6a51abefd5362b2]::fmt::Display>::fmtnWcore[6a51abefd5362b2]::unicode::unicode_data::default_ignorable_code_point::lookup_slowo=core[6a51abefd5362b2]::unicode::unicode_data::cf::lookup_slowp$worldengine_write_layer_far_matricesq worldengine_write_layer_matricesr%worldengine_write_layer_near_matricess�core[6a51abefd5362b2]::slice::sort::unstable::heapsort::heapsort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>tm<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::f64_from_partsu
-worldengine_build_minimap_rgbavZ<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_charw]<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_char[1]x2<char as core[6a51abefd5362b2]::fmt::Display>::fmtyworldengine_build_terrain_chunkzworldengine_build_terrain{5core[6a51abefd5362b2]::panicking::assert_failed_inner|
-worldengine_cull_props_frustum}a<serde_json[962451deae530674]::error::JsonUnexpected as core[6a51abefd5362b2]::fmt::Display>::fmt~0<&u64 as core[6a51abefd5362b2]::fmt::Debug>::fmtn<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::ignore_exponent��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_str�1std[99852f0363dbaf25]::panicking::panic_with_hook�
+C<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::cull_props_frustum@compiler_builtins[be8bb625fb862959]::math::libm_math::sinf::sinf @compiler_builtins[be8bb625fb862959]::math::libm_math::cosf::cosf!N<dino_wasm_core[5c3f6ffcdd85fe80]::foliage::WorldProps>::sample_support_height"(__rustc[488137f9e312a25f]::__rdl_realloc#1core[6a51abefd5362b2]::str::count::do_count_chars$C<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::build_minimap_rgba%Gcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_exact::<f64>&�<hashbrown[1512219769049566]::raw::RawTable<(u128, ())>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>'�<hashbrown[1512219769049566]::raw::RawTable<(u64, u32)>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u64, u32, std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>(:dino_wasm_core[5c3f6ffcdd85fe80]::foliage::push_shore_ring)Gcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_exact::<f32>*Kcore[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_exact_opt+B<hashbrown[1512219769049566]::raw::RawTableInner>::rehash_in_place,/<str as core[6a51abefd5362b2]::fmt::Debug>::fmt-Ncore[6a51abefd5362b2]::fmt::float::float_to_exponential_common_shortest::<f64>.Ncore[6a51abefd5362b2]::fmt::float::float_to_exponential_common_shortest::<f32>/k<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_number0?<core[6a51abefd5362b2]::num::imp::bignum::Big32x40>::mul_digits1_<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::free25<core[6a51abefd5362b2]::fmt::Formatter>::pad_integral3?<serde_json[962451deae530674]::read::SliceRead>::skip_to_escape4G<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::resolve_entity_pose_3d5Jcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_shortest::<f64>6<dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::copy_raw_buffers7Jcore[6a51abefd5362b2]::fmt::float::float_to_decimal_common_shortest::<f32>8ccompiler_builtins[be8bb625fb862959]::math::libm_math::support::modular::linear_mul_reduction::<u64>9b<std[99852f0363dbaf25]::hash::random::DefaultHasher as core[6a51abefd5362b2]::hash::Hasher>::write:,<core[6a51abefd5362b2]::fmt::Formatter>::pad;p<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponent[1]<>compiler_builtins[be8bb625fb862959]::math::libm_math::cos::cos=>compiler_builtins[be8bb625fb862959]::math::libm_math::sin::sin>=dino_wasm_core[5c3f6ffcdd85fe80]::terrain::get_terrain_height?<<core[6a51abefd5362b2]::fmt::Formatter>::pad_formatted_parts@@compiler_builtins[be8bb625fb862959]::math::libm_math::fmod::fmodA�<core[6a51abefd5362b2]::marker::PhantomData<usize> as serde_core[d8e2f7181b74ed24]::de::DeserializeSeed>::deserialize::<&mut serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>B=<core[6a51abefd5362b2]::num::imp::bignum::Big32x40>::mul_pow2CVcore[6a51abefd5362b2]::ptr::drop_glue::<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>D><core[6a51abefd5362b2]::fmt::Formatter>::write_formatted_partsEl<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_decimalF!core[6a51abefd5362b2]::fmt::writeG<char>::escape_debug_extHaserde_json[962451deae530674]::read::parse_escape::<serde_json[962451deae530674]::read::SliceRead>Id<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::parse_strJS<dino_wasm_core[5c3f6ffcdd85fe80]::terrain::TerrainHeightfield>::sample_mesh_heightKg<serde_json[962451deae530674]::read::SliceRead as serde_json[962451deae530674]::read::Read>::ignore_strLZ<serde_core[d8e2f7181b74ed24]::de::Unexpected as core[6a51abefd5362b2]::fmt::Display>::fmtM[<core[6a51abefd5362b2]::ops::range::Range<usize> as core[6a51abefd5362b2]::fmt::Debug>::fmtNm<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::ignore_integerOo<hashbrown[1512219769049566]::map::HashMap<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>>::insertPl<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_integerQ"worldengine_get_chunk_layer_boundsRh<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::dispose_chunkSm<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponentTp<std[99852f0363dbaf25]::hash::random::RandomState as core[6a51abefd5362b2]::hash::BuildHasher>::hash_one::<&u64>Uq<std[99852f0363dbaf25]::hash::random::RandomState as core[6a51abefd5362b2]::hash::BuildHasher>::hash_one::<&u128>VF<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::resolve_entity_pos_3dWc<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::memalignX�core[6a51abefd5362b2]::slice::sort::unstable::ipnsort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>Y@compiler_builtins[be8bb625fb862959]::math::libm_math::atan::atanZq<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_long_integer[7dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::union_roots\2alloc[e55a19737d9c830c]::fmt::format::format_inner][core[6a51abefd5362b2]::num::imp::flt2dec::strategy::grisu::format_exact_opt::possibly_round^�<core[6a51abefd5362b2]::marker::PhantomData<f64> as serde_core[d8e2f7181b74ed24]::de::DeserializeSeed>::deserialize::<&mut serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>_
+worldengine_simplify_env_mesh`g<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::unlink_chunka;core[6a51abefd5362b2]::num::imp::flt2dec::digits_to_dec_strb5core[6a51abefd5362b2]::slice::memchr::memrchr_alignedcHcore[6a51abefd5362b2]::unicode::unicode_data::cn_planes_0_3::lookup_slowdJcore[6a51abefd5362b2]::unicode::unicode_data::grapheme_extend::lookup_sloweu<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_decimal_overflowf$worldengine_get_entity_ground_heightg
+worldengine_take_opt_indicesh worldengine_take_terrain_indicesim<dlmalloc[a925a4162214e278]::dlmalloc::Dlmalloc<dlmalloc[a925a4162214e278]::sys::System>>::insert_large_chunkjBcompiler_builtins[be8bb625fb862959]::math::libm_math::atan2::atan2k\<serde_json[962451deae530674]::error::ErrorCode as core[6a51abefd5362b2]::fmt::Display>::fmtl1<i64 as core[6a51abefd5362b2]::fmt::Display>::fmtm1<i32 as core[6a51abefd5362b2]::fmt::Display>::fmtn5core[6a51abefd5362b2]::slice::index::slice_index_failoD<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::sample_surface_tiltp"worldengine_resolve_entity_pose_3dqworldengine_sample_surface_tiltr__externref_table_allocs1<u64 as core[6a51abefd5362b2]::fmt::Display>::fmtt!worldengine_resolve_entity_pos_3du
+worldengine_resolve_player_posv4core[6a51abefd5362b2]::slice::memchr::memchr_alignedw1<u32 as core[6a51abefd5362b2]::fmt::Display>::fmtxWcore[6a51abefd5362b2]::unicode::unicode_data::default_ignorable_code_point::lookup_slowy=core[6a51abefd5362b2]::unicode::unicode_data::cf::lookup_slowz$worldengine_write_layer_far_matrices{ worldengine_write_layer_matrices|%worldengine_write_layer_near_matrices}�core[6a51abefd5362b2]::slice::sort::unstable::heapsort::heapsort::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>~m<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::f64_from_parts
+worldengine_build_minimap_rgba�Z<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_char�]<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_char[1]�2<char as core[6a51abefd5362b2]::fmt::Display>::fmt�5core[6a51abefd5362b2]::panicking::assert_failed_inner�
+worldengine_cull_props_frustum�0<&u64 as core[6a51abefd5362b2]::fmt::Debug>::fmt�n<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::ignore_exponent�worldengine_build_terrain_chunk�worldengine_build_terrain�a<serde_json[962451deae530674]::error::JsonUnexpected as core[6a51abefd5362b2]::fmt::Display>::fmt��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_str�1std[99852f0363dbaf25]::panicking::panic_with_hook�
 worldengine_take_opt_normals�worldengine_take_opt_uvs�worldengine_take_terrain_colors� worldengine_take_terrain_normals�
 worldengine_take_terrain_uvs�
 worldengine_take_opt_positions�"worldengine_take_terrain_positions�U<core[6a51abefd5362b2]::io::error::Error as core[6a51abefd5362b2]::fmt::Display>::fmt��<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::take_box�
 worldengine_chunk_layer_count�&worldengine_write_chunk_layer_matrices�q<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_object_colon�worldengine_cull_props�#worldengine_get_mesh_terrain_height�
-worldengine_get_terrain_height��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, alloc[e55a19737d9c830c]::vec::Vec<wasm_bindgen[5a2380350bab5903]::JsValue>, true>�K<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::write_chunk_layer_matrices��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, alloc[e55a19737d9c830c]::vec::Vec<wasm_bindgen[5a2380350bab5903]::JsValue>, true>�worldengine_new�<<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[1]�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[3]�worldengine_is_inside_lake�worldengine_is_near_water�Y<dlmalloc[a925a4162214e278]::sys::System as dlmalloc[a925a4162214e278]::Allocator>::alloc�Ycore[6a51abefd5362b2]::ptr::drop_glue::<[alloc[e55a19737d9c830c]::vec::Vec<f32>; 6usize]>�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[2]�`<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt�|<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[1]�v<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponent_overflow�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[2]�Ecompiler_builtins[be8bb625fb862959]::math::libm_math::scalbn::scalbnf�=js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_wake��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::option::Option<dino_wasm_core[5c3f6ffcdd85fe80]::terrain::TerrainMeshBuffers>>��core[6a51abefd5362b2]::slice::sort::shared::pivot::median3_rec::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>��<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::custom::<core[6a51abefd5362b2]::fmt::Arguments>��<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::custom::<core[6a51abefd5362b2]::fmt::Arguments>[1]�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[3]�0<char as core[6a51abefd5362b2]::fmt::Debug>::fmt�X<serde_json[962451deae530674]::error::Error as core[6a51abefd5362b2]::fmt::Display>::fmt�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[4]�__multi3��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<js_sys[173b2b1834468215]::JsString, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<core[6a51abefd5362b2]::option::Option<wasm_bindgen[5a2380350bab5903]::JsValue>, wasm_bindgen[5a2380350bab5903]::JsError>, true>�<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::get��<std[99852f0363dbaf25]::sys::thread_local::no_threads::LazyStorage<core[6a51abefd5362b2]::cell::Cell<(u64, u64)>>>::initialize::<<std[99852f0363dbaf25]::hash::random::RandomState>::new::KEYS::__rust_std_internal_init_fn>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::option::Option<dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::SimplifiedMeshBuffers>>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<i32, wasm_bindgen[5a2380350bab5903]::JsError>, true>�<std[99852f0363dbaf25]::panicking::panic_handler::{closure#0}��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>�/<f64 as core[6a51abefd5362b2]::fmt::Debug>::fmt�4<isize as core[6a51abefd5362b2]::fmt::LowerHex>::fmt�4<isize as core[6a51abefd5362b2]::fmt::UpperHex>::fmt�e<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::invalid_type�f<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::invalid_value�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f64; 2usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f64; 3usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f32; 2usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f32; 3usize]>>::grow_one�m<alloc[e55a19737d9c830c]::raw_vec::RawVec<dino_wasm_core[5c3f6ffcdd85fe80]::foliage::PropInstance>>::grow_one�9<alloc[e55a19737d9c830c]::raw_vec::RawVec<f32>>::grow_one�9<alloc[e55a19737d9c830c]::raw_vec::RawVec<u16>>::grow_one�><serde_json[962451deae530674]::de::ParserNumber>::invalid_type�b<alloc[e55a19737d9c830c]::rc::Rc<js_sys[173b2b1834468215]::futures::jspi::SpawnedTask>>::drop_slow��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<bool, wasm_bindgen[5a2380350bab5903]::JsError>, true>�__externref_table_dealloc�8<alloc[e55a19737d9c830c]::raw_vec::RawVec<u8>>::grow_one��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<bool, wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float16Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�__wbg_worldengine_free��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�<char>::is_assigned��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�Djs_sys[173b2b1834468215]::futures::jspi::task_waker::raw_wake_by_ref�(__rustc[488137f9e312a25f]::__rdl_dealloc�Acore[6a51abefd5362b2]::unicode::unicode_data::white_space::lookup�,core[6a51abefd5362b2]::result::unwrap_failed�$worldengine_calc_growth_visual_scale�worldengine_layer_capacity�Y<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_str�9<alloc[e55a19737d9c830c]::vec::Vec<u32>>::append_elements�	__lshrti3�	__ashlti3�D<serde_json[962451deae530674]::read::SliceRead>::skip_to_escape_slow�\<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_str[1]�h<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::peek_position�4core[6a51abefd5362b2]::panicking::panic_bounds_check��<serde_json[962451deae530674]::error::Error>::fix_position::<<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::fix_position::{closure#0}>�Dstd[99852f0363dbaf25]::sys::random::unsupported::hashmap_random_keys�i<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::peek_error�memcmp��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::convert::slices::MutSlice<f64>, &str>>��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::convert::slices::MutSlice<f32>, &str>>�-__rustc[488137f9e312a25f]::__rdl_alloc_zeroed�^serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, u8>�_serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, u16>��serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, serde_json[962451deae530674]::read::Reference<[u8]>>�roundf�f<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::missing_field�h<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::duplicate_field�7std[99852f0363dbaf25]::panicking::panic_count::increase�1<f64 as core[6a51abefd5362b2]::fmt::Display>::fmt�c<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::position�=js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_drop��<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::take_box�worldengine_prop_chunk_grid�d<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::error�^serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, ()>�+core[6a51abefd5362b2]::panicking::panic_fmt�,core[6a51abefd5362b2]::option::expect_failed�4<serde_json[962451deae530674]::error::Error>::syntax��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, js_sys[173b2b1834468215]::Set, (), true>�r<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload as core[6a51abefd5362b2]::fmt::Display>::fmt�;core[6a51abefd5362b2]::panicking::assert_failed::<u64, u64>�C<core[6a51abefd5362b2]::fmt::Formatter>::pad_integral::write_prefix�	__udivti3�	__umodti3��<alloc[e55a19737d9c830c]::rc::Rc<wasm_bindgen[5a2380350bab5903]::__rt::WasmRefCell<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>>>::drop_slow�__wbindgen_malloc�/<i32 as core[6a51abefd5362b2]::fmt::Debug>::fmt�__wbindgen_destroy_closure��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, bool, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, (), true>�5worldengine_write_chunk_layer_matrices externref shim��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, (), true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, i32, true>�;core[6a51abefd5362b2]::cell::panic_already_mutably_borrowed�>js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_clone�3worldengine_write_layer_far_matrices externref shim�/worldengine_write_layer_matrices externref shim�4worldengine_write_layer_near_matrices externref shim�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, bool, true>�vwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, (), true>�|wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, bool, true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, (), true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float16Array, (), true>�|wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float32Array, bool, true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, bool, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, (), true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, bool, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, (), true>�}wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, bool, true>�{wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, (), true>�,__rustc[488137f9e312a25f]::rust_begin_unwind��<hashbrown[1512219769049566]::raw::RawTable<(u128, ())>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>::{closure#0}��<hashbrown[1512219769049566]::raw::RawTable<(u64, u32)>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u64, u32, std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>::{closure#0}��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, wasm_bindgen[5a2380350bab5903]::JsValue, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, bool, true>�vwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, (), true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, true>�swasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, bool, true>�.worldengine_build_minimap_rgba multivalue shim�worldengine_new multivalue shim�&std[99852f0363dbaf25]::alloc::rust_oom�(worldengine_take_opt_uvs multivalue shim�,worldengine_take_opt_indices multivalue shim�,worldengine_take_opt_normals multivalue shim�,worldengine_take_terrain_uvs multivalue shim�.worldengine_take_opt_positions multivalue shim�/worldengine_take_terrain_colors multivalue shim�0worldengine_take_terrain_indices multivalue shim�0worldengine_take_terrain_normals multivalue shim�2worldengine_take_terrain_positions multivalue shim�:<hashbrown[1512219769049566]::raw::Fallibility>::alloc_err�2<bool as core[6a51abefd5362b2]::fmt::Display>::fmt��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_char�mcore[6a51abefd5362b2]::ptr::drop_glue::<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload>�3std[99852f0363dbaf25]::alloc::rust_oom::{closure#0}�B<hashbrown[1512219769049566]::raw::Fallibility>::capacity_overflow�1worldengine_get_chunk_layer_bounds externref shim�-worldengine_resolve_player_pos externref shim�Pcore[6a51abefd5362b2]::ptr::drop_glue::<alloc[e55a19737d9c830c]::string::String>�&__rustc[488137f9e312a25f]::__rdl_alloc�Score[6a51abefd5362b2]::ptr::drop_glue::<alloc[e55a19737d9c830c]::string::String>[1]�.alloc[e55a19737d9c830c]::raw_vec::handle_error��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, &str>>�'core[6a51abefd5362b2]::panicking::panic�S<core[6a51abefd5362b2]::fmt::Arguments as core[6a51abefd5362b2]::fmt::Display>::fmt�@Ref(Slice(F32)) -> NamedExternref("Float32Array") externref shim�'Ref(String) -> Externref externref shim�__wbindgen_free�U<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::any::Any>::type_id�2<&str as core[6a51abefd5362b2]::any::Any>::type_id�2<core[6a51abefd5362b2]::fmt::Formatter>::write_str��<core[6a51abefd5362b2]::fmt::builders::FromFn<<core[6a51abefd5362b2]::io::error::repr::Repr as core[6a51abefd5362b2]::fmt::Debug>::fmt::{closure#0}::{closure#0}> as core[6a51abefd5362b2]::fmt::Display>::fmt�,core[6a51abefd5362b2]::str::slice_error_fail�R<&dyn core[6a51abefd5362b2]::fmt::Debug as core[6a51abefd5362b2]::fmt::Debug>::fmt�X<core[6a51abefd5362b2]::fmt::Formatter as core[6a51abefd5362b2]::fmt::Write>::write_char�2<&str as core[6a51abefd5362b2]::fmt::Display>::fmt�)__rustc[488137f9e312a25f]::__rust_realloc�]<&dyn serde_core[d8e2f7181b74ed24]::de::Expected as core[6a51abefd5362b2]::fmt::Display>::fmt�5<&str as core[6a51abefd5362b2]::fmt::Display>::fmt[1]�-<js_sys[173b2b1834468215]::Float32Array>::set�__wbindgen_exn_store�0<&str as core[6a51abefd5362b2]::fmt::Debug>::fmt�|<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::get�o<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as core[6a51abefd5362b2]::fmt::Display>::fmt�5<&str as core[6a51abefd5362b2]::fmt::Display>::fmt[2]�_<core[6a51abefd5362b2]::io::error::CustomOwner as core[6a51abefd5362b2]::ops::drop::Drop>::drop�X<js_sys[173b2b1834468215]::Float32Array>::set::__wbg_set_06b83ca632e9a5b3 externref shim�)__rustc[488137f9e312a25f]::__rust_dealloc�>wasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array�\<dyn serde_core[d8e2f7181b74ed24]::de::Expected as core[6a51abefd5362b2]::fmt::Display>::fmt��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_fmt�%__rustc[488137f9e312a25f]::rust_panic�Y<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_fmt�3alloc[e55a19737d9c830c]::raw_vec::capacity_overflow�\<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_fmt[1]�,core[6a51abefd5362b2]::option::unwrap_failed�Fcore[6a51abefd5362b2]::panicking::panic_const::panic_const_div_by_zero�Fcore[6a51abefd5362b2]::panicking::panic_const::panic_const_rem_by_zero�Mcore[6a51abefd5362b2]::slice::sort::shared::smallsort::panic_on_ord_violation��wasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array::__wbg___wbindgen_copy_to_typed_array_680b191e71920dc1 externref shim�'__rustc[488137f9e312a25f]::__rust_alloc�.__rustc[488137f9e312a25f]::__rust_alloc_zeroed�)wasm_bindgen[5a2380350bab5903]::throw_str�0wasm_bindgen[5a2380350bab5903]::__rt::throw_null��<<usize as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Visitor>::expecting��<<f64 as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Visitor>::expecting�5__rustc[488137f9e312a25f]::__rust_alloc_error_handler�<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::as_str�2alloc[e55a19737d9c830c]::alloc::handle_alloc_error�M<core[6a51abefd5362b2]::fmt::Error as core[6a51abefd5362b2]::fmt::Debug>::fmt�Y<core[6a51abefd5362b2]::cell::BorrowMutError as core[6a51abefd5362b2]::fmt::Display>::fmt�V<core[6a51abefd5362b2]::cell::BorrowError as core[6a51abefd5362b2]::fmt::Display>::fmt�1<str as core[6a51abefd5362b2]::fmt::Display>::fmt�fma��<<usize as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Expected>::fmt��<<f64 as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Expected>::fmt�.<js_sys[173b2b1834468215]::Float32Array>::view�0wasm_bindgen[5a2380350bab5903]::__wbindgen_throw�{std[99852f0363dbaf25]::sys::backtrace::__rust_end_short_backtrace::<std[99852f0363dbaf25]::alloc::rust_oom::{closure#0}, !>��std[99852f0363dbaf25]::sys::backtrace::__rust_end_short_backtrace::<std[99852f0363dbaf25]::panicking::panic_handler::{closure#0}, !>�6std[99852f0363dbaf25]::alloc::default_alloc_error_hook�z<std[99852f0363dbaf25]::panicking::begin_panic::Payload<&str> as alloc[e55a19737d9c830c]::panicking::PanicPayload>::as_str�hypot�powf�fmod�atan2�e<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::ignore_str�-__rustc[488137f9e312a25f]::__rust_start_panic�sinf�sin�cos�cosf�vjs_sys[173b2b1834468215]::futures::jspi::__wbindgen_jspi_spawn_poll::__wbg___wbindgen_jspi_spawn_poll_30cbea9b93b9cd24�>__rustc[488137f9e312a25f]::__rust_no_alloc_shim_is_unstable_v2�'__rustc[488137f9e312a25f]::__rust_abort��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#0} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32, &mut core[6a51abefd5362b2]::fmt::Formatter)>>::call_once��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#2} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32,)>>::call_once��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#1} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32,)>>::call_once�9wasm_bindgen[5a2380350bab5903]::__rt::link_mem_intrinsics__wbindgen_externrefs __stack_pointer	 .rodata.data }	producerslanguageRust 
+worldengine_get_terrain_height��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, alloc[e55a19737d9c830c]::vec::Vec<wasm_bindgen[5a2380350bab5903]::JsValue>, true>�K<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>::write_chunk_layer_matrices��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, alloc[e55a19737d9c830c]::vec::Vec<wasm_bindgen[5a2380350bab5903]::JsValue>, true>�worldengine_new�<<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[1]�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[3]�worldengine_is_inside_lake�worldengine_is_near_water�Y<dlmalloc[a925a4162214e278]::sys::System as dlmalloc[a925a4162214e278]::Allocator>::alloc�Ycore[6a51abefd5362b2]::ptr::drop_glue::<[alloc[e55a19737d9c830c]::vec::Vec<f32>; 6usize]>�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[2]�`<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt�|<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[1]�v<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::parse_exponent_overflow�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[2]�Ecompiler_builtins[be8bb625fb862959]::math::libm_math::scalbn::scalbnf�=js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_wake��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::option::Option<dino_wasm_core[5c3f6ffcdd85fe80]::terrain::TerrainMeshBuffers>>��core[6a51abefd5362b2]::slice::sort::shared::pivot::median3_rec::<(u32, usize), <[(u32, usize)]>::sort_unstable_by_key<u32, dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::try_thin_foliage_components::{closure#0}>::{closure#0}>��<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::custom::<core[6a51abefd5362b2]::fmt::Arguments>��<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::custom::<core[6a51abefd5362b2]::fmt::Arguments>[1]�<alloc[e55a19737d9c830c]::raw_vec::RawVecInner<_>>::reserve::do_reserve_and_handle::<alloc[e55a19737d9c830c]::alloc::Global>[3]�0<char as core[6a51abefd5362b2]::fmt::Debug>::fmt�X<serde_json[962451deae530674]::error::Error as core[6a51abefd5362b2]::fmt::Display>::fmt�?<alloc[e55a19737d9c830c]::raw_vec::RawVecInner>::finish_grow[4]�__multi3��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<js_sys[173b2b1834468215]::JsString, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<core[6a51abefd5362b2]::option::Option<wasm_bindgen[5a2380350bab5903]::JsValue>, wasm_bindgen[5a2380350bab5903]::JsError>, true>�<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::get��<std[99852f0363dbaf25]::sys::thread_local::no_threads::LazyStorage<core[6a51abefd5362b2]::cell::Cell<(u64, u64)>>>::initialize::<<std[99852f0363dbaf25]::hash::random::RandomState>::new::KEYS::__rust_std_internal_init_fn>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::option::Option<dino_wasm_core[5c3f6ffcdd85fe80]::mesh_opt::SimplifiedMeshBuffers>>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<i32, wasm_bindgen[5a2380350bab5903]::JsError>, true>�<std[99852f0363dbaf25]::panicking::panic_handler::{closure#0}��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>�/<f32 as core[6a51abefd5362b2]::fmt::Debug>::fmt�/<f64 as core[6a51abefd5362b2]::fmt::Debug>::fmt�4<isize as core[6a51abefd5362b2]::fmt::LowerHex>::fmt�4<isize as core[6a51abefd5362b2]::fmt::UpperHex>::fmt�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f64; 2usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f64; 3usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f32; 2usize]>>::grow_one�C<alloc[e55a19737d9c830c]::raw_vec::RawVec<[f32; 3usize]>>::grow_one�m<alloc[e55a19737d9c830c]::raw_vec::RawVec<dino_wasm_core[5c3f6ffcdd85fe80]::foliage::PropInstance>>::grow_one�9<alloc[e55a19737d9c830c]::raw_vec::RawVec<f32>>::grow_one�9<alloc[e55a19737d9c830c]::raw_vec::RawVec<u16>>::grow_one�><serde_json[962451deae530674]::de::ParserNumber>::invalid_type�b<alloc[e55a19737d9c830c]::rc::Rc<js_sys[173b2b1834468215]::futures::jspi::SpawnedTask>>::drop_slow��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<bool, wasm_bindgen[5a2380350bab5903]::JsError>, true>�__externref_table_dealloc�8<alloc[e55a19737d9c830c]::raw_vec::RawVec<u8>>::grow_one�e<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::invalid_type�f<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::invalid_value��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<bool, wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float16Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�__wbg_worldengine_free��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsError>, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�<char>::is_assigned��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, core[6a51abefd5362b2]::result::Result<(), wasm_bindgen[5a2380350bab5903]::JsError>, true>�Djs_sys[173b2b1834468215]::futures::jspi::task_waker::raw_wake_by_ref�(__rustc[488137f9e312a25f]::__rdl_dealloc�Acore[6a51abefd5362b2]::unicode::unicode_data::white_space::lookup�,core[6a51abefd5362b2]::result::unwrap_failed�$worldengine_calc_growth_visual_scale�worldengine_layer_capacity�Y<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_str�9<alloc[e55a19737d9c830c]::vec::Vec<u32>>::append_elements�	__lshrti3�	__ashlti3�D<serde_json[962451deae530674]::read::SliceRead>::skip_to_escape_slow�\<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_str[1]�h<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::peek_position�4core[6a51abefd5362b2]::panicking::panic_bounds_check��<serde_json[962451deae530674]::error::Error>::fix_position::<<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::fix_position::{closure#0}>�Dstd[99852f0363dbaf25]::sys::random::unsupported::hashmap_random_keys�i<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::peek_error�memcmp��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::convert::slices::MutSlice<f64>, &str>>��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<wasm_bindgen[5a2380350bab5903]::convert::slices::MutSlice<f32>, &str>>�-__rustc[488137f9e312a25f]::__rdl_alloc_zeroed�^serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, u8>�_serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, u16>��serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, serde_json[962451deae530674]::read::Reference<[u8]>>�roundf�f<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::missing_field�h<serde_json[962451deae530674]::error::Error as serde_core[d8e2f7181b74ed24]::de::Error>::duplicate_field�7std[99852f0363dbaf25]::panicking::panic_count::increase�1<f64 as core[6a51abefd5362b2]::fmt::Display>::fmt�c<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::position�=js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_drop��<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::take_box�worldengine_prop_chunk_grid�d<serde_json[962451deae530674]::de::Deserializer<serde_json[962451deae530674]::read::StrRead>>::error�^serde_json[962451deae530674]::read::error::<serde_json[962451deae530674]::read::SliceRead, ()>�+core[6a51abefd5362b2]::panicking::panic_fmt�,core[6a51abefd5362b2]::option::expect_failed�4<serde_json[962451deae530674]::error::Error>::syntax��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, js_sys[173b2b1834468215]::Set, (), true>�r<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload as core[6a51abefd5362b2]::fmt::Display>::fmt�;core[6a51abefd5362b2]::panicking::assert_failed::<u64, u64>�C<core[6a51abefd5362b2]::fmt::Formatter>::pad_integral::write_prefix�	__udivti3�	__umodti3��<alloc[e55a19737d9c830c]::rc::Rc<wasm_bindgen[5a2380350bab5903]::__rt::WasmRefCell<dino_wasm_core[5c3f6ffcdd85fe80]::WorldEngine>>>::drop_slow�__wbindgen_malloc�/<i32 as core[6a51abefd5362b2]::fmt::Debug>::fmt�__wbindgen_destroy_closure��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, u32, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, wasm_bindgen[5a2380350bab5903]::JsValue, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, bool, true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, js_sys[173b2b1834468215]::Array, (), true>�5worldengine_write_chunk_layer_matrices externref shim��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, (), true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, i32, true>�;core[6a51abefd5362b2]::cell::panic_already_mutably_borrowed�>js_sys[173b2b1834468215]::futures::jspi::task_waker::raw_clone�3worldengine_write_layer_far_matrices externref shim�/worldengine_write_layer_matrices externref shim�4worldengine_write_layer_near_matrices externref shim�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, bool, true>�vwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i8, u32, js_sys[173b2b1834468215]::Int8Array, (), true>�|wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, bool, true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f64, u32, js_sys[173b2b1834468215]::Float64Array, (), true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float16Array, (), true>�|wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<f32, u32, js_sys[173b2b1834468215]::Float32Array, bool, true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, bool, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i32, u32, js_sys[173b2b1834468215]::Int32Array, (), true>�zwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, bool, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i16, u32, js_sys[173b2b1834468215]::Int16Array, (), true>�}wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, bool, true>�{wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<i64, u32, js_sys[173b2b1834468215]::BigInt64Array, (), true>�,__rustc[488137f9e312a25f]::rust_begin_unwind��<hashbrown[1512219769049566]::raw::RawTable<(u128, ())>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u128, (), std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>::{closure#0}��<hashbrown[1512219769049566]::raw::RawTable<(u64, u32)>>::reserve_rehash::<hashbrown[1512219769049566]::map::make_hasher<u64, u32, std[99852f0363dbaf25]::hash::random::RandomState>::{closure#0}>::{closure#0}��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, wasm_bindgen[5a2380350bab5903]::JsValue, true>�xwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, bool, true>�vwasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, u32, (), true>��wasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, wasm_bindgen[5a2380350bab5903]::JsValue, true>�swasm_bindgen[5a2380350bab5903]::convert::closures::_::invoke::<wasm_bindgen[5a2380350bab5903]::JsValue, bool, true>�.worldengine_build_minimap_rgba multivalue shim�worldengine_new multivalue shim�&std[99852f0363dbaf25]::alloc::rust_oom�1worldengine_resolve_entity_pose_3d externref shim�(worldengine_take_opt_uvs multivalue shim�,worldengine_take_opt_indices multivalue shim�,worldengine_take_opt_normals multivalue shim�,worldengine_take_terrain_uvs multivalue shim�.worldengine_take_opt_positions multivalue shim�/worldengine_take_terrain_colors multivalue shim�0worldengine_take_terrain_indices multivalue shim�0worldengine_take_terrain_normals multivalue shim�2worldengine_take_terrain_positions multivalue shim�.worldengine_sample_surface_tilt externref shim�:<hashbrown[1512219769049566]::raw::Fallibility>::alloc_err�2<bool as core[6a51abefd5362b2]::fmt::Display>::fmt�0worldengine_resolve_entity_pos_3d externref shim��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_char�mcore[6a51abefd5362b2]::ptr::drop_glue::<std[99852f0363dbaf25]::panicking::panic_handler::FormatStringPayload>�3std[99852f0363dbaf25]::alloc::rust_oom::{closure#0}�B<hashbrown[1512219769049566]::raw::Fallibility>::capacity_overflow�1worldengine_get_chunk_layer_bounds externref shim�-worldengine_resolve_player_pos externref shim�Pcore[6a51abefd5362b2]::ptr::drop_glue::<alloc[e55a19737d9c830c]::string::String>�&__rustc[488137f9e312a25f]::__rdl_alloc�Score[6a51abefd5362b2]::ptr::drop_glue::<alloc[e55a19737d9c830c]::string::String>[1]�.alloc[e55a19737d9c830c]::raw_vec::handle_error��core[6a51abefd5362b2]::ptr::drop_glue::<core[6a51abefd5362b2]::result::Result<js_sys[173b2b1834468215]::Function<fn(wasm_bindgen[5a2380350bab5903]::JsValue) -> wasm_bindgen[5a2380350bab5903]::sys::Undefined>, &str>>�'core[6a51abefd5362b2]::panicking::panic�S<core[6a51abefd5362b2]::fmt::Arguments as core[6a51abefd5362b2]::fmt::Display>::fmt�@Ref(Slice(F32)) -> NamedExternref("Float32Array") externref shim�'Ref(String) -> Externref externref shim�__wbindgen_free�U<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::any::Any>::type_id�2<&str as core[6a51abefd5362b2]::any::Any>::type_id�2<core[6a51abefd5362b2]::fmt::Formatter>::write_str��<core[6a51abefd5362b2]::fmt::builders::FromFn<<core[6a51abefd5362b2]::io::error::repr::Repr as core[6a51abefd5362b2]::fmt::Debug>::fmt::{closure#0}::{closure#0}> as core[6a51abefd5362b2]::fmt::Display>::fmt�,core[6a51abefd5362b2]::str::slice_error_fail�R<&dyn core[6a51abefd5362b2]::fmt::Debug as core[6a51abefd5362b2]::fmt::Debug>::fmt�X<core[6a51abefd5362b2]::fmt::Formatter as core[6a51abefd5362b2]::fmt::Write>::write_char�2<&str as core[6a51abefd5362b2]::fmt::Display>::fmt�)__rustc[488137f9e312a25f]::__rust_realloc�]<&dyn serde_core[d8e2f7181b74ed24]::de::Expected as core[6a51abefd5362b2]::fmt::Display>::fmt�5<&str as core[6a51abefd5362b2]::fmt::Display>::fmt[1]�-<js_sys[173b2b1834468215]::Float32Array>::set�__wbindgen_exn_store�0<&str as core[6a51abefd5362b2]::fmt::Debug>::fmt�|<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::get�o<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as core[6a51abefd5362b2]::fmt::Display>::fmt�5<&str as core[6a51abefd5362b2]::fmt::Display>::fmt[2]�_<core[6a51abefd5362b2]::io::error::CustomOwner as core[6a51abefd5362b2]::ops::drop::Drop>::drop�X<js_sys[173b2b1834468215]::Float32Array>::set::__wbg_set_06b83ca632e9a5b3 externref shim�)__rustc[488137f9e312a25f]::__rust_dealloc�>wasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array�\<dyn serde_core[d8e2f7181b74ed24]::de::Expected as core[6a51abefd5362b2]::fmt::Display>::fmt��<<serde_core[d8e2f7181b74ed24]::de::WithDecimalPoint as core[6a51abefd5362b2]::fmt::Display>::fmt::LookForDecimalPoint as core[6a51abefd5362b2]::fmt::Write>::write_fmt�%__rustc[488137f9e312a25f]::rust_panic�Y<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_fmt�3alloc[e55a19737d9c830c]::raw_vec::capacity_overflow�\<alloc[e55a19737d9c830c]::string::String as core[6a51abefd5362b2]::fmt::Write>::write_fmt[1]�,core[6a51abefd5362b2]::option::unwrap_failed�Fcore[6a51abefd5362b2]::panicking::panic_const::panic_const_div_by_zero�Fcore[6a51abefd5362b2]::panicking::panic_const::panic_const_rem_by_zero�Mcore[6a51abefd5362b2]::slice::sort::shared::smallsort::panic_on_ord_violation��wasm_bindgen[5a2380350bab5903]::__wbindgen_copy_to_typed_array::__wbg___wbindgen_copy_to_typed_array_680b191e71920dc1 externref shim�'__rustc[488137f9e312a25f]::__rust_alloc�.__rustc[488137f9e312a25f]::__rust_alloc_zeroed�)wasm_bindgen[5a2380350bab5903]::throw_str�0wasm_bindgen[5a2380350bab5903]::__rt::throw_null��<<usize as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Visitor>::expecting��<<f64 as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Visitor>::expecting�5__rustc[488137f9e312a25f]::__rust_alloc_error_handler�<std[99852f0363dbaf25]::panicking::panic_handler::StaticStrPayload as alloc[e55a19737d9c830c]::panicking::PanicPayload>::as_str�2alloc[e55a19737d9c830c]::alloc::handle_alloc_error�M<core[6a51abefd5362b2]::fmt::Error as core[6a51abefd5362b2]::fmt::Debug>::fmt�Y<core[6a51abefd5362b2]::cell::BorrowMutError as core[6a51abefd5362b2]::fmt::Display>::fmt�V<core[6a51abefd5362b2]::cell::BorrowError as core[6a51abefd5362b2]::fmt::Display>::fmt�1<str as core[6a51abefd5362b2]::fmt::Display>::fmt�fma��<<usize as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Expected>::fmt��<<f64 as serde_core[d8e2f7181b74ed24]::de::Deserialize>::deserialize::PrimitiveVisitor as serde_core[d8e2f7181b74ed24]::de::Expected>::fmt�.<js_sys[173b2b1834468215]::Float32Array>::view�0wasm_bindgen[5a2380350bab5903]::__wbindgen_throw�{std[99852f0363dbaf25]::sys::backtrace::__rust_end_short_backtrace::<std[99852f0363dbaf25]::alloc::rust_oom::{closure#0}, !>��std[99852f0363dbaf25]::sys::backtrace::__rust_end_short_backtrace::<std[99852f0363dbaf25]::panicking::panic_handler::{closure#0}, !>�6std[99852f0363dbaf25]::alloc::default_alloc_error_hook�z<std[99852f0363dbaf25]::panicking::begin_panic::Payload<&str> as alloc[e55a19737d9c830c]::panicking::PanicPayload>::as_str�hypot�powf�fmod�atan2�e<serde_json[962451deae530674]::read::StrRead as serde_json[962451deae530674]::read::Read>::ignore_str�-__rustc[488137f9e312a25f]::__rust_start_panic�sinf�sin�cos�cosf�vjs_sys[173b2b1834468215]::futures::jspi::__wbindgen_jspi_spawn_poll::__wbg___wbindgen_jspi_spawn_poll_30cbea9b93b9cd24�>__rustc[488137f9e312a25f]::__rust_no_alloc_shim_is_unstable_v2�'__rustc[488137f9e312a25f]::__rust_abort��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#0} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32, &mut core[6a51abefd5362b2]::fmt::Formatter)>>::call_once��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#2} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32,)>>::call_once��<<core[6a51abefd5362b2]::io::error::OsFunctions>::DEFAULT::{closure#1} as core[6a51abefd5362b2]::ops::function::FnOnce<(i32,)>>::call_once�9wasm_bindgen[5a2380350bab5903]::__rt::link_mem_intrinsics__wbindgen_externrefs __stack_pointer	 .rodata.data }	producerslanguageRust 
 processed-byrustc
 1.100.1 (20ddd0171 2026-11-25)walrus0.27.3
-wasm-bindgen0.2.130 (c93b8ae84) �target_features+
+wasm-bindgen0.2.130 (c93b8ae84) �target_features	+
 bulk-memory+bulk-memory-opt+call-indirect-overlong+
-multivalue+mutable-globals+nontrapping-fptoint+reference-types+sign-ext
+multivalue+mutable-globals+nontrapping-fptoint+reference-types+sign-ext+simd128
 ```
 
-### File: `web\src\wasm-pkg\dino_wasm_core_bg.wasm.d.ts` | Size: 3412 bytes | Ext: `.ts` | Mod: 2026-11-30 00:21:48
+### File: `web\src\wasm-pkg\dino_wasm_core_bg.wasm.d.ts` | Size: 3898 bytes | Ext: `.ts` | Mod: 2026-11-30 19:18:48
 ```typescript
 /* tslint:disable */
 /* eslint-disable */
@@ -23244,7 +25421,10 @@ export const worldengine_is_near_water: (a: number, b: number, c: number) => num
 export const worldengine_layer_capacity: (a: number, b: number) => number;
 export const worldengine_new: () => [number, number, number];
 export const worldengine_prop_chunk_grid: (a: number) => number;
+export const worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
+export const worldengine_resolve_entity_pose_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any) => void;
 export const worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+export const worldengine_sample_surface_tilt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: any) => void;
 export const worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
 export const worldengine_take_opt_indices: (a: number) => [number, number];
 export const worldengine_take_opt_normals: (a: number) => [number, number];
@@ -23310,12 +25490,12 @@ export const __wbindgen_start: () => void;
 }
 ```
 
-### File: `web\tsconfig.tsbuildinfo` | Size: 2132 bytes | Ext: `.tsbuildinfo` | Mod: 2026-11-30 00:35:46
+### File: `web\tsconfig.tsbuildinfo` | Size: 2600 bytes | Ext: `.tsbuildinfo` | Mod: 2026-11-30 19:14:37
 ```tsbuildinfo
-{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/config/species.ts","./src/config/world.ts","./src/engine/gamecanvas3d.tsx","./src/engine/wasmbridge.ts","./src/engine/wasmfallback.ts","./src/engine/controller/orbitcamera.ts","./src/engine/controller/playerinput.ts","./src/engine/controller/playermovement.ts","./src/engine/entities/dinoentities.ts","./src/engine/entities/dinorig.ts","./src/engine/entities/worlditems.ts","./src/engine/vfx/combatfx.ts","./src/engine/vfx/scentfx.ts","./src/engine/vfx/weatherfx.ts","./src/engine/world/atmospheresystem.ts","./src/engine/world/meshcachedb.ts","./src/engine/world/meshsimplify.ts","./src/engine/world/propinstancer.ts","./src/engine/world/proplayerbuilder.ts","./src/engine/world/proplayerconfig.ts","./src/engine/world/terrainchunks.ts","./src/engine/world/watersystem.ts","./src/engine/world/worldmanager.ts","./src/features/chat/chatbox.tsx","./src/features/leaderboard/leaderboardmodal.tsx","./src/features/login/loginscreen.tsx","./src/features/map/worldmapmodal.tsx","./src/features/map/maprenderer.ts","./src/features/overlays/combatfeed.tsx","./src/features/overlays/controlshelp.tsx","./src/features/overlays/damageoverlay.tsx","./src/features/overlays/deathoverlay.tsx","./src/features/overlays/nightvisionoverlay.tsx","./src/features/radar/radarminimap.tsx","./src/features/settings/settingsmodal.tsx","./src/features/topbar/topstatusbar.tsx","./src/features/vitals/actionbar.tsx","./src/features/vitals/packinvitetoast.tsx","./src/features/vitals/vitalspanel.tsx","./src/services/ipcsocket.ts","./src/services/soundengine.ts","./src/store/mutablecache.ts","./src/store/usegamestore.ts","./src/store/slices/connectionslice.ts","./src/store/slices/settingsslice.ts","./src/store/slices/uislice.ts","./src/store/slices/vitalsslice.ts","./src/store/slices/worldslice.ts","./src/types/entity.ts","./src/types/index.ts","./src/types/protocol.ts","./src/types/world.ts","./src/wasm-pkg/dino_wasm_core.d.ts","./src/wasm-pkg/dino_wasm_core_bg.wasm.d.ts","../shared/env_manifest.json","../shared/species.json","../shared/world_config.json"],"version":"5.6.3"}
+{"root":["./src/app.tsx","./src/main.tsx","./src/vite-env.d.ts","./src/config/species.ts","./src/config/world.ts","./src/engine/gamecanvas3d.tsx","./src/engine/assetloader.ts","./src/engine/rendererfactory.ts","./src/engine/wasmbridge.ts","./src/engine/wasmfallback.ts","./src/engine/wasmtypes.ts","./src/engine/controller/interactionhints.ts","./src/engine/controller/orbitcamera.ts","./src/engine/controller/playerinput.ts","./src/engine/controller/playermovement.ts","./src/engine/entities/dinoanimmatcher.ts","./src/engine/entities/dinoentities.ts","./src/engine/entities/dinomaterials.ts","./src/engine/entities/dinorig.ts","./src/engine/entities/worlditems.ts","./src/engine/vfx/combatfx.ts","./src/engine/vfx/scentfx.ts","./src/engine/vfx/weatherfx.ts","./src/engine/world/atmospheresystem.ts","./src/engine/world/grassmaterial.ts","./src/engine/world/grasssystem.ts","./src/engine/world/meshcachedb.ts","./src/engine/world/meshsimplify.ts","./src/engine/world/nightfireflies.ts","./src/engine/world/propinstancer.ts","./src/engine/world/proplayerbuilder.ts","./src/engine/world/proplayerconfig.ts","./src/engine/world/shadowcascades.ts","./src/engine/world/terrainchunks.ts","./src/engine/world/treeimpostorbaker.ts","./src/engine/world/watermaterial.ts","./src/engine/world/watersystem.ts","./src/engine/world/worldmanager.ts","./src/features/chat/chatbox.tsx","./src/features/leaderboard/leaderboardmodal.tsx","./src/features/login/loginscreen.tsx","./src/features/map/worldmapmodal.tsx","./src/features/map/maprenderer.ts","./src/features/overlays/combatfeed.tsx","./src/features/overlays/controlshelp.tsx","./src/features/overlays/damageoverlay.tsx","./src/features/overlays/deathoverlay.tsx","./src/features/overlays/nightvisionoverlay.tsx","./src/features/radar/radarminimap.tsx","./src/features/settings/settingsmodal.tsx","./src/features/topbar/topstatusbar.tsx","./src/features/vitals/actionbar.tsx","./src/features/vitals/packinvitetoast.tsx","./src/features/vitals/vitalspanel.tsx","./src/services/ipcsocket.ts","./src/services/soundengine.ts","./src/store/mutablecache.ts","./src/store/usegamestore.ts","./src/store/slices/connectionslice.ts","./src/store/slices/settingsslice.ts","./src/store/slices/uislice.ts","./src/store/slices/vitalsslice.ts","./src/store/slices/worldslice.ts","./src/types/entity.ts","./src/types/index.ts","./src/types/protocol.ts","./src/types/world.ts","./src/wasm-pkg/dino_wasm_core.d.ts","./src/wasm-pkg/dino_wasm_core_bg.wasm.d.ts","../shared/env_manifest.json","../shared/species.json","../shared/world_config.json"],"errors":true,"version":"5.6.3"}
 ```
 
-### File: `web\vite.config.ts` | Size: 689 bytes | Ext: `.ts` | Mod: 2026-11-29 20:55:03
+### File: `web\vite.config.ts` | Size: 811 bytes | Ext: `.ts` | Mod: 2026-11-30 18:53:27
 ```typescript
 import fs from "node:fs";
 import path from "node:path";
@@ -23335,6 +25515,14 @@ function resolvePublicDir(): string {
 export default defineConfig({
   plugins: [react()],
   publicDir: resolvePublicDir(),
+  build: {
+    target: "esnext",
+  },
+  optimizeDeps: {
+    esbuildOptions: {
+      target: "esnext",
+    },
+  },
   server: {
     port: 5173,
     strictPort: true,
