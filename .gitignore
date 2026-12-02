@@ -3,11 +3,11 @@
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
-# 1. Tài nguyên 3D nặng & Backup (public/)
+# 1. Tài nguyên 3D & Backup (public/)
 # ------------------------------------------------------------------------------
-public/models/
+public/model-notuse/
 public/models_backup/
-public/textures/
+public/textures/sky/
 client/public/models/
 client/public/models_backup/
 client/public/textures/
@@ -28,9 +28,19 @@ client/public/textures/
 *.ogg
 *.wav
 
-# Giữ lại bộ giải mã KTX2/Basis (~250KB) để chạy offline/LAN ngay sau khi clone
+# Giữ lại bộ giải mã KTX2/Basis (~250KB) và model/texture 3D đang dùng để chạy ngay sau khi clone
 !public/basis/
 !public/basis/**
+!public/models/
+!public/models/dino/
+!public/models/dino/*.glb
+!public/models/env/
+!public/models/env/*.glb
+!public/textures/
+!public/textures/ground/
+!public/textures/ground/*.jpg
+!public/textures/rock/
+!public/textures/rock/*.jpg
 
 # ------------------------------------------------------------------------------
 # 2. Web Client — Node.js / Vite / TypeScript (client_v2/web/)
