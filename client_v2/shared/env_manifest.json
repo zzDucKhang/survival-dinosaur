@@ -6,5 +6,5 @@
   "rockMossSet": "models/env/rock_moss_set_01_1k.glb",
   "rockPittedMossy": "models/env/rock_pitted_mossy_1k.glb",
   "groundDiffuse": "textures/ground/forrest_ground_01_diff_1k.jpg",
-  "rockDiffuse": "textures/rock/rock_pitted_mossy_diff_1k.jpg"
+  "groundDiffuseKtx2": "textures/ground/forrest_ground_01_diff_1k.ktx2"
 }

@@ -4,16 +4,35 @@ export interface IWorldMathEngine {
   readonly hasMinimap: boolean;
   readonly hasStaticChunks: boolean;
   readonly hasPoseTilt: boolean;
+  readonly hasGrassWrap: boolean;
+  readonly hasGpuExports: boolean;
+  readonly hasInfiniteWorld: boolean;
+  set_world_seed(seed: number): void;
+  get_world_seed(): number;
   build_terrain(): void;
   build_terrain_chunk(cx: number, cz: number, gridSize: number): void;
+  build_infinite_terrain_chunk(
+    cx: number,
+    cz: number,
+    segs: number,
+    skirtDepth: number,
+  ): number;
   take_terrain_positions(): Float32Array;
   take_terrain_normals(): Float32Array;
   take_terrain_uvs(): Float32Array;
   take_terrain_colors(): Float32Array;
+  take_terrain_biome_weights(): Float32Array;
+  take_terrain_min_height(): number;
   take_terrain_indices(): Uint32Array;
+  build_chunk_props(cx: number, cz: number): void;
+  take_chunk_layer_matrices(layerId: number): Float32Array;
   get_terrain_height(x: number, z: number): number;
   get_mesh_terrain_height(x: number, z: number): number;
   get_entity_ground_height(x: number, z: number): number;
+  sample_biome_id(x: number, z: number): number;
+  heightfield_segs(): number;
+  copy_heightfield(): Float32Array;
+  is_under_water(x: number, z: number): boolean;
   is_inside_lake(x: number, z: number): boolean;
   is_near_water(x: number, z: number): boolean;
   resolve_player_pos(x: number, z: number, radius: number, outXyz: Float64Array): void;
@@ -43,21 +62,21 @@ export interface IWorldMathEngine {
     stepHeight: number,
     outTilt: Float32Array,
   ): void;
+  wrap_grass_field(
+    cx: number,
+    cz: number,
+    fieldSpan: number,
+    activeCount: number,
+    forceAll: boolean,
+    baseX: Float32Array,
+    baseZ: Float32Array,
+    posScale: Float32Array,
+    meta: Float32Array,
+  ): boolean;
   calc_growth_visual_scale(growth: number): number;
   layer_capacity(layerId: number): number;
-  cull_props_frustum(
-    camX: number,
-    camZ: number,
-    frustumPlanes: Float32Array,
-    treeNear: number,
-    treeFar: number,
-    rockNear: number,
-    rockFar: number,
-    detailMax: number,
-    densityLimit: number,
-  ): void;
-  write_layer_near_matrices(layerId: number, dst: Float32Array): number;
-  write_layer_far_matrices(layerId: number, dst: Float32Array): number;
+  write_all_layer_matrices(layerId: number, dst: Float32Array): number;
+  write_all_layer_bounds(layerId: number, dst: Float32Array): number;
   build_minimap_rgba(pxSize: number): Uint8Array | null;
   simplify_env_mesh(
     positions: Float32Array,
@@ -77,7 +96,11 @@ export interface IWorldMathEngine {
   get_chunk_layer_bounds(cx: number, cz: number, layerId: number, outBounds: Float32Array): boolean;
 }
 
-export type RawRustEngine = Partial<IWorldMathEngine> & {
+export type RawRustEngine = Partial<
+  Omit<IWorldMathEngine, "set_world_seed" | "get_world_seed">
+> & {
+  set_world_seed?: (seed: bigint | number) => void;
+  get_world_seed?: () => bigint | number;
   build_terrain: () => void;
   take_terrain_positions: () => Float32Array;
   take_terrain_normals: () => Float32Array;
@@ -92,6 +115,4 @@ export type RawRustEngine = Partial<IWorldMathEngine> & {
   resolve_player_pos: (x: number, z: number, r: number, out: Float64Array) => void;
   calc_growth_visual_scale: (g: number) => number;
   layer_capacity: (id: number) => number;
-  cull_props?: (px: number, pz: number, tm: number, rm: number, dm: number, dl: number) => void;
-  write_layer_matrices?: (layerId: number, dst: Float32Array) => number;
 };

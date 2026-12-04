@@ -44,6 +44,7 @@ export function disposePreparedLayerAssets(assets: PreparedLayerAssets): void {
   if (assets.impostor) {
     assets.impostor.material.dispose();
     assets.impostor.renderTarget.dispose();
+    assets.impostor.baseQuad.dispose();
   }
 }
 

@@ -1,0 +1,228 @@
+package world
+
+import "dino-server-v2/internal/domain"
+
+const chunkSubGrid = 8
+
+type RockObstacle struct {
+	X      float64
+	Z      float64
+	Radius float64
+	BaseY  float64
+	TopY   float64
+	IsTree bool
+}
+
+type chunkFootprint struct {
+	hCenter float64
+	hMin    float64
+	hMax    float64
+}
+
+var (
+	spruceScales = [5]float64{0.95, 1.45, 2.25, 3.20, 4.25}
+	pineScales   = [4]float64{3.2, 5.8, 9.4, 13.0}
+)
+
+func sampleChunkFootprint(x, z, r float64, seed uint64, waterLevel float64) chunkFootprint {
+	if r < 0.6 {
+		r = 0.6
+	}
+	hc := GetTerrainHeightSeeded(x, z, seed, waterLevel)
+	hl := GetTerrainHeightSeeded(x-r, z, seed, waterLevel)
+	hr := GetTerrainHeightSeeded(x+r, z, seed, waterLevel)
+	hd := GetTerrainHeightSeeded(x, z-r, seed, waterLevel)
+	hu := GetTerrainHeightSeeded(x, z+r, seed, waterLevel)
+
+	minH := hc
+	if hl < minH {
+		minH = hl
+	}
+	if hr < minH {
+		minH = hr
+	}
+	if hd < minH {
+		minH = hd
+	}
+	if hu < minH {
+		minH = hu
+	}
+
+	maxH := hc
+	if hl > maxH {
+		maxH = hl
+	}
+	if hr > maxH {
+		maxH = hr
+	}
+	if hd > maxH {
+		maxH = hd
+	}
+	if hu > maxH {
+		maxH = hu
+	}
+
+	return chunkFootprint{hCenter: hc, hMin: minH, hMax: maxH}
+}
+
+func biomePropProbs(b BiomeId) (rockProb, spruceProb, pineProb float64) {
+	switch b {
+	case BiomePineForest:
+		return 0.07, 0.16, 0.12
+	case BiomeSwamp:
+		return 0.03, 0.04, 0.06
+	case BiomeDesert:
+		return 0.17, 0.00, 0.008
+	case BiomeHighlands:
+		return 0.21, 0.05, 0.03
+	default: // BiomePlains
+		return 0.05, 0.03, 0.02
+	}
+}
+
+// GenerateChunkObstacles sinh vật cản đá & cây xác định 100% cho chunk (cx, cz), khớp tuyệt đối với Rust WASM.
+func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle {
+	chunkSize := cfg.ChunkSize
+	if chunkSize <= 0 {
+		chunkSize = 64.0
+	}
+	cellSize := chunkSize / float64(chunkSubGrid)
+	originX := float64(cx) * chunkSize
+	originZ := float64(cz) * chunkSize
+	chunkSeed := Hash2D(cx, cz, cfg.WorldSeed)
+
+	obstacles := make([]RockObstacle, 0, 16)
+
+	for gz := 0; gz < chunkSubGrid; gz++ {
+		for gx := 0; gx < chunkSubGrid; gx++ {
+			cellSeed := Hash2D(int64(gx), int64(gz), chunkSeed)
+			jx := HashToFloat01(SplitMix64(cellSeed ^ 0x1111111111111111))
+			jz := HashToFloat01(SplitMix64(cellSeed ^ 0x2222222222222222))
+			x := originX + (float64(gx)+0.12+jx*0.76)*cellSize
+			z := originZ + (float64(gz)+0.12+jz*0.76)*cellSize
+
+			// Giữ vùng lõi spawn 16m quanh (0,0) thông thoáng
+			if x*x+z*z < 16.0*16.0 {
+				continue
+			}
+
+			biome := SampleBiomeSeeded(x, z, cfg.WorldSeed)
+			rockProb, spruceProb, pineProb := biomePropProbs(biome.ID)
+			roleRoll := HashToFloat01(SplitMix64(cellSeed ^ 0x3333333333333333))
+			r1 := SplitMix64(cellSeed ^ 0x4444444444444444)
+			r2 := SplitMix64(cellSeed ^ 0x5555555555555555)
+			r3 := SplitMix64(cellSeed ^ 0x6666666666666666)
+
+			if roleRoll < rockProb {
+				maxY := 24.0
+				sizeBoost := 1.0
+				if biome.ID == BiomeDesert {
+					sizeBoost = 1.25
+				} else if biome.ID == BiomeHighlands {
+					maxY = 36.0
+					sizeBoost = 1.18
+				}
+				hCenter := GetTerrainHeightSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel)
+				if hCenter < cfg.WaterLevel-0.10 || hCenter > maxY {
+					continue
+				}
+				rx := (1.15 + HashToFloat01(r1)*2.15) * sizeBoost
+				ry := (0.75 + HashToFloat01(r2)*2.25) * sizeBoost
+				rz := (1.15 + HashToFloat01(r3)*2.20) * sizeBoost
+				maxXZ := rx
+				if rz > maxXZ {
+					maxXZ = rz
+				}
+				fp := sampleChunkFootprint(x, z, maxXZ*0.65, cfg.WorldSeed, cfg.WaterLevel)
+				if fp.hMax-fp.hMin > ry*0.55+0.25 {
+					continue
+				}
+				baseY := fp.hMin
+				if fp.hCenter-ry*0.32 > baseY {
+					baseY = fp.hCenter - ry*0.32
+				}
+				baseY -= ry * 0.12
+				topY := baseY + ry
+				if topY-fp.hCenter < 0.35 {
+					continue
+				}
+				obstacles = append(obstacles, RockObstacle{
+					X:      x,
+					Z:      z,
+					Radius: maxXZ * 0.86,
+					BaseY:  baseY,
+					TopY:   topY,
+					IsTree: false,
+				})
+				continue
+			}
+
+			if roleRoll < rockProb+spruceProb {
+				if biome.ID == BiomeSwamp {
+					if IsUnderWaterSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel) {
+						continue
+					}
+				} else if IsNearWaterSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel) {
+					continue
+				}
+				s := spruceScales[int(r1%5)]
+				fp := sampleChunkFootprint(x, z, s*0.6, cfg.WorldSeed, cfg.WaterLevel)
+				maxY := 23.0
+				if biome.ID == BiomeHighlands {
+					maxY = 18.0
+				}
+				if fp.hCenter < cfg.WaterLevel+0.15 || fp.hCenter > maxY {
+					continue
+				}
+				if fp.hMax-fp.hMin > 2.8+s*0.15 {
+					continue
+				}
+				if s >= 2.0 {
+					obstacles = append(obstacles, RockObstacle{
+						X:      x,
+						Z:      z,
+						Radius: s * 0.34,
+						BaseY:  fp.hMin,
+						TopY:   fp.hMin + 25.0,
+						IsTree: true,
+					})
+				}
+				continue
+			}
+
+			if roleRoll < rockProb+spruceProb+pineProb {
+				if biome.ID == BiomeSwamp {
+					if IsUnderWaterSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel) {
+						continue
+					}
+				} else if IsNearWaterSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel) {
+					continue
+				}
+				s := pineScales[int(r1%4)]
+				fp := sampleChunkFootprint(x, z, s*0.18, cfg.WorldSeed, cfg.WaterLevel)
+				maxY := 22.0
+				if biome.ID == BiomeHighlands {
+					maxY = 17.5
+				}
+				if fp.hCenter < cfg.WaterLevel+0.15 || fp.hCenter > maxY {
+					continue
+				}
+				if fp.hMax-fp.hMin > 2.6+s*0.05 {
+					continue
+				}
+				if s >= 8.0 {
+					obstacles = append(obstacles, RockObstacle{
+						X:      x,
+						Z:      z,
+						Radius: s * 0.12,
+						BaseY:  fp.hMin,
+						TopY:   fp.hMin + 25.0,
+						IsTree: true,
+					})
+				}
+			}
+		}
+	}
+
+	return obstacles
+}

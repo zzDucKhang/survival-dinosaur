@@ -8,6 +8,9 @@ const (
 )
 
 type WorldConfig struct {
+	WorldSeed          uint64  `json:"worldSeed"`
+	ChunkSize          float64 `json:"chunkSize"`
+	InfiniteWorld      bool    `json:"infiniteWorld"`
 	OasisX             float64 `json:"oasisX"`
 	OasisZ             float64 `json:"oasisZ"`
 	OasisRadius        float64 `json:"oasisRadius"`

@@ -13,9 +13,12 @@ import {
   simplifyGeometryCached,
 } from "../world/meshSimplify";
 import { bindShadowMaterial } from "../world/shadowCascades";
+import {
+  MAX_BATCH_BUSHES,
+  MAX_BATCH_BONES,
+  WorldItemBatcher,
+} from "./itemBatcher";
 
-const MAX_BUSHES = 64;
-const MAX_MEATS = 64;
 const MAX_BLOOD = 64;
 
 const BERRY_OFFSETS = [
@@ -37,15 +40,13 @@ function commitInstancedMatrices(inst: THREE.InstancedMesh, count: number): void
 export class WorldItemsManager {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
+  private readonly batcher: WorldItemBatcher;
   private readonly bushInsts: THREE.InstancedMesh[] = [];
-  private readonly bushFallbackInst: THREE.InstancedMesh;
-  private readonly berryInst: THREE.InstancedMesh;
-  private readonly meatInst: THREE.InstancedMesh;
-  private readonly boneInst: THREE.InstancedMesh;
   private readonly bloodInst: THREE.InstancedMesh;
   private readonly foodGroundY = new Map<string, number>();
   private readonly bloodGroundY = new Map<string, number>();
   private readonly dummy = new THREE.Object3D();
+
   private wpLastX = Number.NaN;
   private wpLastZ = Number.NaN;
   private wpGroundY = 0;
@@ -82,48 +83,7 @@ export class WorldItemsManager {
   ) {
     this.scene = scene;
     this.math = math;
-
-    const bushFallbackGeom = new THREE.DodecahedronGeometry(0.95, 0);
-    bushFallbackGeom.translate(0, 0.45, 0);
-    const bushFallbackMat = new THREE.MeshLambertMaterial({ color: 0x2f6b36 });
-    this.bushFallbackInst = new THREE.InstancedMesh(
-      bushFallbackGeom,
-      bushFallbackMat,
-      MAX_BUSHES,
-    );
-    this.bushFallbackInst.count = 0;
-    this.bushFallbackInst.frustumCulled = false;
-    this.bushFallbackInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    const berryGeom = new THREE.SphereGeometry(0.18, 7, 6);
-    const berryMat = new THREE.MeshLambertMaterial({
-      color: 0xeb3847,
-      emissive: 0x470a0d,
-    });
-    this.berryInst = new THREE.InstancedMesh(
-      berryGeom,
-      berryMat,
-      MAX_BUSHES * BERRY_OFFSETS.length,
-    );
-    this.berryInst.count = 0;
-    this.berryInst.frustumCulled = false;
-    this.berryInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    const meatGeom = new THREE.SphereGeometry(0.78, 10, 8);
-    const meatMat = new THREE.MeshLambertMaterial({ color: 0xad1a1c });
-    this.meatInst = new THREE.InstancedMesh(meatGeom, meatMat, MAX_MEATS * 2);
-    this.meatInst.count = 0;
-    this.meatInst.frustumCulled = false;
-    this.meatInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    const boneGeom = new THREE.CylinderGeometry(0.14, 0.14, 1.85, 8);
-    const boneMat = new THREE.MeshLambertMaterial({ color: 0xebe3cf });
-    this.boneInst = new THREE.InstancedMesh(boneGeom, boneMat, MAX_MEATS);
-    this.boneInst.count = 0;
-    this.boneInst.frustumCulled = false;
-    this.boneInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    bindShadowMaterial([bushFallbackMat, berryMat, meatMat, boneMat]);
+    this.batcher = new WorldItemBatcher(scene);
 
     const bloodGeom = new THREE.CircleGeometry(0.72, 12);
     bloodGeom.rotateX(-Math.PI / 2);
@@ -137,14 +97,7 @@ export class WorldItemsManager {
     this.bloodInst.count = 0;
     this.bloodInst.frustumCulled = false;
     this.bloodInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-
-    scene.add(
-      this.bushFallbackInst,
-      this.berryInst,
-      this.meatInst,
-      this.boneInst,
-      this.bloodInst,
-    );
+    scene.add(this.bloodInst);
 
     const pillar = new THREE.Mesh(this.wpPillarGeom, this.wpPillarMat);
     pillar.position.y = 42;
@@ -173,9 +126,7 @@ export class WorldItemsManager {
 
       for (let i = 0; i < meshes.length; i++) {
         const obj = meshes[i];
-        const srcMat = Array.isArray(obj.material)
-          ? obj.material[0]
-          : obj.material;
+        const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         const std = srcMat as THREE.MeshStandardMaterial;
 
         const baseGeom = obj.geometry.clone();
@@ -222,7 +173,7 @@ export class WorldItemsManager {
         }
         bindShadowMaterial(mat);
 
-        const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BUSHES);
+        const inst = new THREE.InstancedMesh(optGeom, mat, MAX_BATCH_BUSHES);
         inst.count = 0;
         inst.frustumCulled = false;
         inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
@@ -232,12 +183,8 @@ export class WorldItemsManager {
         disposeUnusedStandardMaps(obj.material);
         obj.geometry.dispose();
       }
-
-      if (this.bushInsts.length > 0) {
-        this.bushFallbackInst.visible = false;
-      }
     } catch {
-      // Dùng khối bụi cây fallback nếu thiếu model fern
+      // Dùng bụi fallback trong BatchedMesh nếu thiếu model fern
     }
   }
 
@@ -267,9 +214,7 @@ export class WorldItemsManager {
 
       for (const id of this.foodGroundY.keys()) {
         const f = foodsMutable[id];
-        if (!f || f.amount <= 0) {
-          this.foodGroundY.delete(id);
-        }
+        if (!f || f.amount <= 0) this.foodGroundY.delete(id);
       }
 
       let bushCount = 0;
@@ -292,7 +237,7 @@ export class WorldItemsManager {
         const ratio = Math.max(0.25, f.amount / Math.max(1, f.maxAmount));
 
         if (f.type === "plant") {
-          if (bushCount >= MAX_BUSHES) continue;
+          if (bushCount >= MAX_BATCH_BUSHES) continue;
           dummy.position.set(f.x, y, f.z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.setScalar(ratio);
@@ -302,7 +247,7 @@ export class WorldItemsManager {
               inst.setMatrixAt(bushCount, dummy.matrix);
             }
           } else {
-            this.bushFallbackInst.setMatrixAt(bushCount, dummy.matrix);
+            this.batcher.setBush(bushCount, dummy.matrix);
           }
           bushCount++;
 
@@ -316,15 +261,15 @@ export class WorldItemsManager {
             dummy.rotation.set(0, 0, 0);
             dummy.scale.setScalar(ratio);
             dummy.updateMatrix();
-            this.berryInst.setMatrixAt(berryCount++, dummy.matrix);
+            this.batcher.setBerry(berryCount++, dummy.matrix);
           }
         } else {
-          if (boneCount >= MAX_MEATS) continue;
+          if (boneCount >= MAX_BATCH_BONES) continue;
           dummy.position.set(f.x, y + 0.35 * ratio, f.z);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(1.25 * ratio, 0.65 * ratio, 0.95 * ratio);
           dummy.updateMatrix();
-          this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
+          this.batcher.setMeat(meatCount++, dummy.matrix);
 
           dummy.position.set(
             f.x + 0.55 * ratio,
@@ -333,13 +278,13 @@ export class WorldItemsManager {
           );
           dummy.scale.set(0.75 * ratio, 0.5 * ratio, 0.65 * ratio);
           dummy.updateMatrix();
-          this.meatInst.setMatrixAt(meatCount++, dummy.matrix);
+          this.batcher.setMeat(meatCount++, dummy.matrix);
 
           dummy.position.set(f.x - 0.15 * ratio, y + 0.42 * ratio, f.z);
           dummy.rotation.set(0.3, 0.4, Math.PI / 2);
           dummy.scale.setScalar(ratio);
           dummy.updateMatrix();
-          this.boneInst.setMatrixAt(boneCount++, dummy.matrix);
+          this.batcher.setBone(boneCount++, dummy.matrix);
         }
       }
 
@@ -347,26 +292,17 @@ export class WorldItemsManager {
         for (const inst of this.bushInsts) {
           commitInstancedMatrices(inst, bushCount);
         }
-        this.bushFallbackInst.count = 0;
+        this.batcher.commitCounts(0, berryCount, meatCount, boneCount);
       } else {
-        commitInstancedMatrices(this.bushFallbackInst, bushCount);
+        this.batcher.commitCounts(bushCount, berryCount, meatCount, boneCount);
       }
-      commitInstancedMatrices(this.berryInst, berryCount);
-      commitInstancedMatrices(this.meatInst, meatCount);
-      commitInstancedMatrices(this.boneInst, boneCount);
     }
 
     if (bloodDirty) {
       this.lastBloodVer = localEngineMutable.bloodVersion;
       let bloodCount = 0;
-      if (this.bloodGroundY.size > MAX_BLOOD * 2) {
-        this.bloodGroundY.clear();
-      }
-      for (
-        let i = 0;
-        i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD;
-        i++
-      ) {
+      if (this.bloodGroundY.size > MAX_BLOOD * 2) this.bloodGroundY.clear();
+      for (let i = 0; i < bloodTrailsMutable.length && bloodCount < MAX_BLOOD; i++) {
         const bt = bloodTrailsMutable[i];
         const dx = bt.x - playerPos.x;
         const dz = bt.z - playerPos.z;
@@ -394,10 +330,7 @@ export class WorldItemsManager {
       if (waypoint.x !== this.wpLastX || waypoint.z !== this.wpLastZ) {
         this.wpLastX = waypoint.x;
         this.wpLastZ = waypoint.z;
-        this.wpGroundY = this.math.get_mesh_terrain_height(
-          waypoint.x,
-          waypoint.z,
-        );
+        this.wpGroundY = this.math.get_mesh_terrain_height(waypoint.x, waypoint.z);
         this.wpRoot.position.set(waypoint.x, this.wpGroundY, waypoint.z);
       }
       this.wpRoot.visible = true;
@@ -409,21 +342,24 @@ export class WorldItemsManager {
 
   public dispose(): void {
     this.disposed = true;
-    const allInst: THREE.InstancedMesh[] = [
-      this.bushFallbackInst,
-      this.berryInst,
-      this.meatInst,
-      this.boneInst,
-      this.bloodInst,
-      ...this.bushInsts,
-    ];
-    for (const m of allInst) {
+    this.batcher.dispose();
+
+    const disposedMaps = new Set<THREE.Texture>();
+    for (const m of this.bushInsts) {
       this.scene.remove(m);
       m.geometry.dispose();
-      (m.material as THREE.Material).dispose();
+      const mat = m.material as THREE.Material;
+      if (mat instanceof THREE.MeshLambertMaterial && mat.map && !disposedMaps.has(mat.map)) {
+        disposedMaps.add(mat.map);
+        mat.map.dispose();
+      }
+      mat.dispose();
     }
     this.bushInsts.length = 0;
-    this.scene.remove(this.wpRoot);
+
+    this.scene.remove(this.bloodInst, this.wpRoot);
+    this.bloodInst.geometry.dispose();
+    (this.bloodInst.material as THREE.Material).dispose();
     this.wpPillarGeom.dispose();
     this.wpPillarMat.dispose();
     this.wpRingGeom.dispose();

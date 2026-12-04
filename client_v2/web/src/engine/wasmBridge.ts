@@ -1,3 +1,4 @@
+import { localEngineMutable } from "../store/mutableCache";
 import { FallbackTsWorldEngine } from "./wasmFallback";
 import type { IWorldMathEngine, RawRustEngine } from "./wasmTypes";
 
@@ -34,22 +35,37 @@ async function initEngine(): Promise<IWorldMathEngine> {
       await mod.default();
       const rust = new mod.WorldEngine();
       console.log("[Engine] Đã nạp lõi tính toán Rust WASM (SIMD128) thành công.");
-      return wrapRustEngine(rust);
+      const wrapped = wrapRustEngine(rust);
+      if (Number.isFinite(localEngineMutable.worldSeed)) {
+        wrapped.set_world_seed(localEngineMutable.worldSeed);
+      }
+      return wrapped;
     } catch (err) {
       console.warn("[Engine] Lỗi nạp Rust WASM, chuyển sang fallback TS:", err);
     }
   }
-  return new FallbackTsWorldEngine();
+  const fallback = new FallbackTsWorldEngine();
+  if (Number.isFinite(localEngineMutable.worldSeed)) {
+    fallback.set_world_seed(localEngineMutable.worldSeed);
+  }
+  return fallback;
 }
 
 function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
-  const hasFrustum = typeof inner.cull_props_frustum === "function";
   const hasChunks = typeof inner.build_terrain_chunk === "function";
   const hasMinimap = typeof inner.build_minimap_rgba === "function";
   const hasMeshOpt = typeof inner.simplify_env_mesh === "function";
   const hasStaticChunks = typeof inner.prop_chunk_grid === "function";
   const hasResolve3d = typeof inner.resolve_entity_pos_3d === "function";
   const hasPoseTilt = typeof inner.resolve_entity_pose_3d === "function";
+  const hasGrassWrap = typeof inner.wrap_grass_field === "function";
+  const hasGpuExports =
+    typeof inner.copy_heightfield === "function" &&
+    typeof inner.write_all_layer_matrices === "function" &&
+    typeof inner.write_all_layer_bounds === "function";
+  const hasInfiniteWorld =
+    typeof inner.build_infinite_terrain_chunk === "function" &&
+    typeof inner.set_world_seed === "function";
 
   return {
     isWasm: true,
@@ -57,19 +73,54 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     hasMinimap,
     hasStaticChunks,
     hasPoseTilt,
+    hasGrassWrap,
+    hasGpuExports,
+    hasInfiniteWorld,
+    set_world_seed: (seed) => {
+      if (typeof inner.set_world_seed === "function") {
+        try {
+          inner.set_world_seed(BigInt(Math.trunc(seed)));
+        } catch {
+          inner.set_world_seed(seed);
+        }
+      }
+    },
+    get_world_seed: () =>
+      typeof inner.get_world_seed === "function"
+        ? Number(inner.get_world_seed())
+        : localEngineMutable.worldSeed,
     build_terrain: () => inner.build_terrain(),
     build_terrain_chunk: (cx, cz, grid) =>
       hasChunks && inner.build_terrain_chunk
         ? inner.build_terrain_chunk(cx, cz, grid)
         : inner.build_terrain(),
+    build_infinite_terrain_chunk: (cx, cz, segs, skirtDepth) =>
+      hasInfiniteWorld && inner.build_infinite_terrain_chunk
+        ? inner.build_infinite_terrain_chunk(cx, cz, segs, skirtDepth)
+        : 0,
     take_terrain_positions: () => inner.take_terrain_positions(),
     take_terrain_normals: () => inner.take_terrain_normals(),
     take_terrain_uvs: () => inner.take_terrain_uvs(),
     take_terrain_colors: () => inner.take_terrain_colors(),
+    take_terrain_biome_weights: () =>
+      inner.take_terrain_biome_weights?.() ?? new Float32Array(0),
+    take_terrain_min_height: () => inner.take_terrain_min_height?.() ?? 0,
     take_terrain_indices: () => inner.take_terrain_indices(),
+    build_chunk_props: (cx, cz) => {
+      inner.build_chunk_props?.(cx, cz);
+    },
+    take_chunk_layer_matrices: (layerId) =>
+      inner.take_chunk_layer_matrices?.(layerId) ?? new Float32Array(0),
     get_terrain_height: (x, z) => inner.get_terrain_height(x, z),
     get_mesh_terrain_height: (x, z) => inner.get_mesh_terrain_height(x, z),
     get_entity_ground_height: (x, z) => inner.get_entity_ground_height(x, z),
+    sample_biome_id: (x, z) => inner.sample_biome_id?.(x, z) ?? 0,
+    heightfield_segs: () => inner.heightfield_segs?.() ?? 0,
+    copy_heightfield: () => inner.copy_heightfield?.() ?? new Float32Array(0),
+    is_under_water: (x, z) =>
+      typeof inner.is_under_water === "function"
+        ? inner.is_under_water(x, z)
+        : inner.is_inside_lake(x, z),
     is_inside_lake: (x, z) => inner.is_inside_lake(x, z),
     is_near_water: (x, z) => inner.is_near_water(x, z),
     resolve_player_pos: (x, z, r, out) => inner.resolve_player_pos(x, z, r, out),
@@ -101,22 +152,19 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         out[1] = 0;
       }
     },
+    wrap_grass_field: (cx, cz, span, count, forceAll, bx, bz, posScale, meta) =>
+      hasGrassWrap && inner.wrap_grass_field
+        ? inner.wrap_grass_field(cx, cz, span, count, forceAll, bx, bz, posScale, meta)
+        : false,
     calc_growth_visual_scale: (g) => inner.calc_growth_visual_scale(g),
     layer_capacity: (id) => inner.layer_capacity(id),
-    cull_props_frustum: (cx, cz, planes, tn, tf, rn, rf, dm, dl) => {
-      if (hasFrustum && inner.cull_props_frustum) {
-        inner.cull_props_frustum(cx, cz, planes, tn, tf, rn, rf, dm, dl);
-      } else {
-        inner.cull_props?.(cx, cz, tf, rf, dm, dl);
-      }
-    },
-    write_layer_near_matrices: (id, dst) =>
-      hasFrustum && inner.write_layer_near_matrices
-        ? inner.write_layer_near_matrices(id, dst)
-        : (inner.write_layer_matrices?.(id, dst) ?? 0),
-    write_layer_far_matrices: (id, dst) =>
-      hasFrustum && inner.write_layer_far_matrices
-        ? inner.write_layer_far_matrices(id, dst)
+    write_all_layer_matrices: (id, dst) =>
+      hasGpuExports && inner.write_all_layer_matrices
+        ? inner.write_all_layer_matrices(id, dst)
+        : 0,
+    write_all_layer_bounds: (id, dst) =>
+      hasGpuExports && inner.write_all_layer_bounds
+        ? inner.write_all_layer_bounds(id, dst)
         : 0,
     build_minimap_rgba: (pxSize) =>
       hasMinimap && inner.build_minimap_rgba ? inner.build_minimap_rgba(pxSize) : null,

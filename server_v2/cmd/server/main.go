@@ -9,6 +9,8 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"path/filepath"
+	"strings"
 	"syscall"
 	"time"
 
@@ -36,6 +38,26 @@ func getLocalLANIPs() []string {
 	return ips
 }
 
+func formatPortSuffix(addr string) string {
+	if _, port, err := net.SplitHostPort(addr); err == nil && port != "" {
+		return ":" + port
+	}
+	if strings.HasPrefix(addr, ":") {
+		return addr
+	}
+	return ":" + addr
+}
+
+func displayMountedDir(dir string) string {
+	if dir == "" {
+		return "(not found)"
+	}
+	if abs, err := filepath.Abs(dir); err == nil {
+		return abs
+	}
+	return dir
+}
+
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
@@ -57,7 +79,7 @@ func main() {
 	mux.HandleFunc("/ws", func(w http.ResponseWriter, r *http.Request) {
 		transport.ServeWs(hub, w, r)
 	})
-	mux.HandleFunc("/", func(w http.ResponseWriter, r *http.Request) {
+	mux.HandleFunc("/api/status", func(w http.ResponseWriter, r *http.Request) {
 		entitiesCount, foodsCount, worldTime, weather := gameEngine.StatusSummary()
 		w.Header().Set("Content-Type", "application/json")
 		w.Header().Set("Access-Control-Allow-Origin", "*")
@@ -71,6 +93,7 @@ func main() {
 			weather,
 		)
 	})
+	transport.RegisterStaticRoutes(mux, cfg.PublicDir, cfg.WebDistDir)
 
 	srv := &http.Server{
 		Addr:              cfg.Port,
@@ -78,10 +101,12 @@ func main() {
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 
+	portSuffix := formatPortSuffix(cfg.Port)
 	go func() {
-		log.Printf("🦖 [DINO ISLE SERVER v2] Local: http://localhost%s\n", cfg.Port)
+		log.Printf("📦 [Static] PublicDir=%q | WebDistDir=%q\n", displayMountedDir(cfg.PublicDir), displayMountedDir(cfg.WebDistDir))
+		log.Printf("🦖 [DINO ISLE SERVER v2] Local: http://localhost%s\n", portSuffix)
 		for _, ip := range getLocalLANIPs() {
-			log.Printf("🌐 [LAN MULTIPLAYER] Máy khác cùng Wi-Fi mở link: http://%s:5173\n", ip)
+			log.Printf("🌐 [LAN MULTIPLAYER] Máy khác cùng Wi-Fi mở link: http://%s%s\n", ip, portSuffix)
 		}
 		if err := srv.ListenAndServe(); err != nil && !errors.Is(err, http.ErrServerClosed) {
 			log.Fatalf("Fatal server error: %v", err)

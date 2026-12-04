@@ -1,8 +1,11 @@
 import * as THREE from "three";
 import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
+import { localEngineMutable } from "../../store/mutableCache";
 import type { GraphicsQuality, WeatherType } from "../../types";
 import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { setWorkerWorldSeed } from "../workers/wasmWorkerClient";
 import { AtmosphereSystem } from "./atmosphereSystem";
 import { InteractiveGrassSystem } from "./grassSystem";
 import { NightFirefliesSystem } from "./nightFireflies";
@@ -13,6 +16,7 @@ import { WaterSystem } from "./waterSystem";
 
 export class WorldManager {
   private readonly scene: THREE.Scene;
+  private readonly math: IWorldMathEngine;
   private readonly shadows: ShadowCascadeSystem;
   private readonly terrain: TerrainChunkSystem;
   private readonly water: WaterSystem;
@@ -20,21 +24,50 @@ export class WorldManager {
   private readonly props: PropInstancer;
   private readonly grass: InteractiveGrassSystem;
   private readonly fireflies: NightFirefliesSystem;
+  private lastWorldSeed: number;
+  private currentQuality: GraphicsQuality;
 
   constructor(
     scene: THREE.Scene,
     math: IWorldMathEngine,
     loader: GLTFLoader,
+    ktx2Loader: KTX2Loader,
     camera: THREE.PerspectiveCamera,
     renderer: GameRenderer,
     initialQuality: GraphicsQuality,
   ) {
     this.scene = scene;
+    this.math = math;
+    this.currentQuality = initialQuality;
+    this.lastWorldSeed = localEngineMutable.worldSeed;
+    this.math.set_world_seed(this.lastWorldSeed);
+    void setWorkerWorldSeed(this.lastWorldSeed);
+
     this.shadows = new ShadowCascadeSystem(scene, camera, initialQuality);
-    this.terrain = new TerrainChunkSystem(scene, math);
+    this.props = new PropInstancer(
+      scene,
+      math,
+      loader,
+      renderer,
+      initialQuality,
+      (cx, cz) => this.terrain.hasActiveChunk(cx, cz),
+    );
+    this.terrain = new TerrainChunkSystem(
+      scene,
+      math,
+      ktx2Loader,
+      initialQuality,
+      {
+        shouldIncludeProps: (cx, cz, dist) =>
+          dist <= this.props.getPropRadius(this.currentQuality) &&
+          !this.props.hasChunkProps(cx, cz),
+        onChunkPropsReady: (cx, cz, layers) =>
+          this.props.ingestChunkProps(cx, cz, layers),
+        onChunkMounted: () => this.props.markDirty(),
+      },
+    );
     this.water = new WaterSystem(scene);
     this.atmosphere = new AtmosphereSystem(scene);
-    this.props = new PropInstancer(scene, math, loader, renderer, initialQuality);
     this.grass = new InteractiveGrassSystem(scene, math);
     this.fireflies = new NightFirefliesSystem(scene, math);
   }
@@ -60,6 +93,18 @@ export class WorldManager {
     myModel: string,
     renderer: GameRenderer,
   ): void {
+    this.currentQuality = quality;
+    if (localEngineMutable.worldSeed !== this.lastWorldSeed) {
+      this.lastWorldSeed = localEngineMutable.worldSeed;
+      this.math.set_world_seed(this.lastWorldSeed);
+      void setWorkerWorldSeed(this.lastWorldSeed);
+      this.terrain.resetForSeed();
+      this.props.resetForSeed();
+      this.grass.invalidate();
+      this.fireflies.invalidate();
+    }
+
+    this.terrain.update(focusPos, quality);
     this.atmosphere.update(
       dt,
       elapsed,
@@ -84,7 +129,12 @@ export class WorldManager {
       this.atmosphere.sunDirection,
     );
     this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);
-    this.props.update(camera, quality, this.atmosphere.effectiveFogEnd);
+    this.props.update(
+      camera,
+      focusPos,
+      quality,
+      this.atmosphere.effectiveFogEnd,
+    );
     this.grass.update(
       elapsed,
       focusPos,

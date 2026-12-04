@@ -9,17 +9,14 @@ import {
   isOneShotAnim,
   matchDinoClip,
 } from "./dinoAnimMatcher";
-import {
-  buildFarMaterial,
-  DinoAssetCache,
-  disposeFarMaterial,
-} from "./dinoMaterials";
+import { DinoAssetCache } from "./dinoMaterials";
 
 export { DinoAssetCache } from "./dinoMaterials";
 
 export class DinoRig {
   public readonly speciesId: string;
   public readonly root = new THREE.Group();
+  private readonly cache: DinoAssetCache;
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
   private readonly shadow: THREE.Mesh;
@@ -59,6 +56,7 @@ export class DinoRig {
     cache: DinoAssetCache,
     initialQuality: GraphicsQuality = "low",
   ) {
+    this.cache = cache;
     this.quality = initialQuality;
     const spec = getDinoSpec(speciesId);
     this.speciesId = spec.id.toLowerCase();
@@ -155,7 +153,7 @@ export class DinoRig {
       entry.mesh.castShadow = castShadows;
       entry.mesh.receiveShadow = receiveShadows;
       if (this.isFarLod) {
-        if (!entry.farMat) entry.farMat = buildFarMaterial(entry.origMat);
+        if (!entry.farMat) entry.farMat = this.cache.getFarMaterial(entry.origMat);
         entry.mesh.material = entry.farMat;
       } else {
         entry.mesh.material = entry.origMat;
@@ -256,10 +254,6 @@ export class DinoRig {
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();
-    for (const entry of this.boundMeshes) {
-      disposeFarMaterial(entry.farMat, entry.origMat);
-      entry.farMat = null;
-    }
     this.boundMeshes.length = 0;
     this.hpFillMat.dispose();
     parent.remove(this.root);

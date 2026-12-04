@@ -1,14 +1,20 @@
 package config
 
 import (
+	"crypto/rand"
+	"encoding/binary"
 	"encoding/json"
 	"log"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"time"
 
 	"dino-server-v2/internal/domain"
 )
+
+const DefaultWorldSeed uint64 = 20261130
 
 type Registry struct {
 	Species     map[string]domain.SpeciesSpec
@@ -30,6 +36,7 @@ func LoadRegistry(sharedDir string) *Registry {
 		reg.loadWorldJSON(filepath.Join(sharedDir, "world_config.json"))
 		reg.loadSpeciesJSON(filepath.Join(sharedDir, "species.json"))
 	}
+	applyWorldSeedEnv(&reg.World)
 
 	if def, ok := reg.Species["trex"]; ok {
 		reg.DefaultSpec = def
@@ -37,7 +44,8 @@ func LoadRegistry(sharedDir string) *Registry {
 		reg.DefaultSpec = defaultSpeciesList()[0]
 	}
 
-	log.Printf("[Config] Loaded %d species (sharedDir=%q)", len(reg.Species), sharedDir)
+	log.Printf("[Config] Loaded %d species (sharedDir=%q, worldSeed=%d, infiniteWorld=%v)",
+		len(reg.Species), sharedDir, reg.World.WorldSeed, reg.World.InfiniteWorld)
 	return reg
 }
 
@@ -54,14 +62,47 @@ func (r *Registry) loadWorldJSON(path string) {
 		log.Printf("[Config] Using fallback world_config (%v)", err)
 		return
 	}
-	var cfg domain.WorldConfig
+	cfg := defaultWorldConfig()
 	if err := json.Unmarshal(raw, &cfg); err != nil {
 		log.Printf("[Config] Invalid world_config.json (%v), using fallback", err)
 		return
 	}
-	if cfg.IslandLimit > 0 {
+	if cfg.ChunkSize <= 0 {
+		cfg.ChunkSize = 64.0
+	}
+	if cfg.IslandLimit > 0 || cfg.InfiniteWorld {
 		r.World = cfg
 	}
+}
+
+func applyWorldSeedEnv(cfg *domain.WorldConfig) {
+	if raw := strings.TrimSpace(os.Getenv("DINO_WORLD_SEED")); raw != "" {
+		parsed, err := strconv.ParseUint(raw, 10, 64)
+		if err != nil {
+			log.Printf("[Config] Invalid DINO_WORLD_SEED=%q (%v), keeping %d", raw, err, cfg.WorldSeed)
+		} else {
+			cfg.WorldSeed = parsed
+		}
+	}
+	if cfg.WorldSeed == 0 {
+		cfg.WorldSeed = generateRandomWorldSeed()
+	}
+}
+
+func generateRandomWorldSeed() uint64 {
+	var buf [8]byte
+	var seed uint64
+	if _, err := rand.Read(buf[:]); err == nil {
+		seed = binary.LittleEndian.Uint64(buf[:])
+	} else {
+		seed = uint64(time.Now().UnixNano())
+	}
+	// Giữ trong phạm vi 53-bit an toàn cho IEEE-754 number bên JS/TS
+	seed &= 0x001FFFFFFFFFFFFF
+	if seed == 0 {
+		return DefaultWorldSeed
+	}
+	return seed
 }
 
 func (r *Registry) loadSpeciesJSON(path string) {
@@ -110,6 +151,9 @@ func (r *Registry) loadSpeciesJSON(path string) {
 
 func defaultWorldConfig() domain.WorldConfig {
 	return domain.WorldConfig{
+		WorldSeed:          DefaultWorldSeed,
+		ChunkSize:          64.0,
+		InfiniteWorld:      true,
 		OasisX:             60.0,
 		OasisZ:             -60.0,
 		OasisRadius:        26.0,

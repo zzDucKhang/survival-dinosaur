@@ -1,4 +1,7 @@
 {
+  "worldSeed": 20261130,
+  "chunkSize": 64.0,
+  "infiniteWorld": true,
   "oasisX": 60.0,
   "oasisZ": -60.0,
   "oasisRadius": 26.0,

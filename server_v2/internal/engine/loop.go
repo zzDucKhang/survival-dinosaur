@@ -78,6 +78,10 @@ func (e *GameEngine) StatusSummary() (entitiesCount, foodsCount int, worldTime f
 	return e.store.StatusSummary()
 }
 
+func (e *GameEngine) WorldSeed() uint64 {
+	return e.world.WorldSeed()
+}
+
 func (e *GameEngine) AddChatMessage(sender, text string, isSystem bool) {
 	trimmed := strings.TrimSpace(text)
 	if trimmed == "" {

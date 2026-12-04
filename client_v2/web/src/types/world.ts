@@ -2,6 +2,9 @@ export type GraphicsQuality = "low" | "medium" | "high";
 export type WeatherType = "clear" | "fog" | "rain" | "storm";
 
 export interface WorldConfig {
+  worldSeed: number;
+  chunkSize: number;
+  infiniteWorld: boolean;
   oasisX: number;
   oasisZ: number;
   oasisRadius: number;

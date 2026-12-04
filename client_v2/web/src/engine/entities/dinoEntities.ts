@@ -6,11 +6,17 @@ import type { AnimState, GraphicsQuality } from "../../types";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { calcDinoBodyMetrics, DinoAssetCache } from "./dinoMaterials";
 import { DinoRig } from "./dinoRig";
+import { DinoVatManager } from "./dinoVatManager";
+
+const VAT_ENTER_DIST_SQ = 68 * 68;
+const VAT_EXIT_DIST_SQ = 60 * 60;
 
 interface RemoteEntry {
-  rig: DinoRig;
+  rig: DinoRig | null;
   speciesId: string;
   wasCulled: boolean;
+  usingVat: boolean;
+  phaseOffset: number;
   x: number;
   y: number;
   z: number;
@@ -48,10 +54,19 @@ function lerpAngle(a: number, b: number, t: number): number {
   return a + diff * t;
 }
 
+function hashPhase(id: string): number {
+  let h = 0;
+  for (let i = 0; i < id.length; i++) {
+    h = (h * 31 + id.charCodeAt(i)) | 0;
+  }
+  return Math.abs(h % 1000) / 1000;
+}
+
 export class DinoEntityManager {
   private readonly scene: THREE.Scene;
   private readonly math: IWorldMathEngine;
   private readonly cache: DinoAssetCache;
+  private readonly vat: DinoVatManager;
   private localRig: DinoRig | null = null;
   private localSpecies = "";
   private readonly remotes = new Map<string, RemoteEntry>();
@@ -68,6 +83,7 @@ export class DinoEntityManager {
     this.scene = scene;
     this.math = math;
     this.cache = new DinoAssetCache(loader);
+    this.vat = new DinoVatManager(scene, this.cache);
   }
 
   public ensureLocalRig(
@@ -96,6 +112,20 @@ export class DinoEntityManager {
     return this.localRig;
   }
 
+  private ensureRemoteRig(
+    entry: RemoteEntry,
+    quality: GraphicsQuality,
+  ): DinoRig {
+    if (!entry.rig) {
+      const rig = new DinoRig(entry.speciesId, this.cache, quality);
+      rig.root.position.set(entry.x, entry.y, entry.z);
+      rig.root.rotation.y = entry.rot;
+      this.scene.add(rig.root);
+      entry.rig = rig;
+    }
+    return entry.rig;
+  }
+
   public syncRemotes(
     dt: number,
     myId: string | null,
@@ -106,12 +136,13 @@ export class DinoEntityManager {
     dinoScaleMultiplier: number,
   ): void {
     const now = performance.now();
+    this.vat.beginFrame();
 
     for (const [id, entry] of this.remotes) {
       const p = playersMutable[id];
       const nextSpecies = (p?.model || "trex").toLowerCase();
       if (!p || id === myId || entry.speciesId !== nextSpecies) {
-        entry.rig.dispose(this.scene);
+        entry.rig?.dispose(this.scene);
         this.remotes.delete(id);
       }
     }
@@ -129,20 +160,18 @@ export class DinoEntityManager {
       if (!isPackmate && dx * dx + dz * dz > spawnDistSq) continue;
 
       const speciesId = (p.model || "trex").toLowerCase();
-      const rig = new DinoRig(speciesId, this.cache, quality);
       const groundY = this.math.get_entity_ground_height(p.x, p.z);
       const startY =
         typeof p.y === "number" && Number.isFinite(p.y)
           ? Math.max(groundY, p.y)
           : groundY;
-      rig.root.position.set(p.x, startY, p.z);
-      rig.root.rotation.y = p.rot;
-      this.scene.add(rig.root);
 
       this.remotes.set(id, {
-        rig,
+        rig: null,
         speciesId,
         wasCulled: false,
+        usingVat: false,
+        phaseOffset: hashPhase(id),
         x: p.x,
         y: startY,
         z: p.z,
@@ -185,7 +214,7 @@ export class DinoEntityManager {
       const cullDist = isPackmate ? 220 : baseCull;
 
       if (distSq > cullDist * cullDist || p.isDead) {
-        entry.rig.root.visible = false;
+        if (entry.rig) entry.rig.root.visible = false;
         entry.wasCulled = true;
         continue;
       }
@@ -215,24 +244,56 @@ export class DinoEntityManager {
             : entry.y + (targetY - entry.y) * yLerp;
       }
 
-      entry.rig.root.position.set(entry.x, entry.y, entry.z);
-      entry.rig.root.rotation.y = entry.rot;
-
       this.testSphere.center.set(entry.x, entry.y + 2.5, entry.z);
       this.testSphere.radius = 7.5;
       if (!this.frustum.intersectsSphere(this.testSphere)) {
-        entry.rig.root.visible = false;
+        if (entry.rig) entry.rig.root.visible = false;
         continue;
       }
-
-      entry.rig.root.visible = true;
-      entry.rig.setQuality(quality);
-      entry.rig.setDistanceLod(distSq > 45 * 45);
 
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;
       const spec = getDinoSpec(entry.speciesId);
       const body = calcDinoBodyMetrics(spec.client.targetSize, growth);
       const visualMult = body.visualScale * dinoScaleMultiplier;
+      const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
+      const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
+      const showHp = now < entry.combatShowUntil && curHp > 0;
+
+      // Vùng đệm trễ (hysteresis): vào VAT tại > 68m, thoát VAT tại < 60m
+      const vatEligibleAnim = anim === "idle" || anim === "walk" || anim === "run";
+      const wantVat =
+        !showHp &&
+        !p.isResting &&
+        vatEligibleAnim &&
+        (entry.usingVat ? distSq > VAT_EXIT_DIST_SQ : distSq > VAT_ENTER_DIST_SQ);
+
+      if (
+        wantVat &&
+        this.vat.isReady(entry.speciesId) &&
+        this.vat.pushInstance(
+          entry.speciesId,
+          entry.x,
+          entry.y,
+          entry.z,
+          visualMult,
+          entry.rot,
+          extraYaw,
+          anim,
+          entry.phaseOffset,
+        )
+      ) {
+        entry.usingVat = true;
+        if (entry.rig) entry.rig.root.visible = false;
+        continue;
+      }
+
+      entry.usingVat = false;
+      const rig = this.ensureRemoteRig(entry, quality);
+      rig.root.position.set(entry.x, entry.y, entry.z);
+      rig.root.rotation.y = entry.rot;
+      rig.root.visible = true;
+      rig.setQuality(quality);
+      rig.setDistanceLod(distSq > 45 * 45);
 
       entry.restBlend += ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
       entry.crouchBlend +=
@@ -254,10 +315,7 @@ export class DinoEntityManager {
         roll = this.tiltBuffer[1];
       }
 
-      const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
-      const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
-      entry.rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
-
+      rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
       let animDt = dt;
       if (distSq > 45 * 45) {
         const stepInterval = distSq > 95 * 95 ? 0.1 : 0.066;
@@ -272,7 +330,7 @@ export class DinoEntityManager {
         entry.animAccum = 0;
       }
 
-      entry.rig.updateVisual(
+      rig.updateVisual(
         animDt,
         visualMult,
         entry.restBlend,
@@ -281,19 +339,20 @@ export class DinoEntityManager {
         pitch,
         roll,
       );
-
-      const showHp = now < entry.combatShowUntil && curHp > 0;
-      entry.rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
+      rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
     }
+
+    this.vat.commit(now * 0.001);
   }
 
   public dispose(): void {
     this.localRig?.dispose(this.scene);
     this.localRig = null;
     for (const entry of this.remotes.values()) {
-      entry.rig.dispose(this.scene);
+      entry.rig?.dispose(this.scene);
     }
     this.remotes.clear();
+    this.vat.dispose();
     this.cache.dispose();
   }
 }

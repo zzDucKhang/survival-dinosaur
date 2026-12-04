@@ -11,17 +11,42 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly hasMinimap = false;
   public readonly hasStaticChunks = false;
   public readonly hasPoseTilt = false;
+  public readonly hasGrassWrap = false;
+  public readonly hasGpuExports = false;
+  public readonly hasInfiniteWorld = false;
+  private worldSeed = WORLD_CONFIG.worldSeed ?? 20261130;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
   private uvs = new Float32Array(0);
   private colors = new Float32Array(0);
+  private biomeWeights = new Float32Array(0);
+  private minHeight = 0;
   private indices = new Uint32Array(0);
+
+  public set_world_seed(seed: number): void {
+    this.worldSeed = seed;
+  }
+
+  public get_world_seed(): number {
+    return this.worldSeed;
+  }
+
+  public sample_biome_id(_x: number, _z: number): number {
+    return 0;
+  }
+
+  public is_under_water(x: number, z: number): boolean {
+    return this.is_inside_lake(x, z);
+  }
 
   public get_terrain_height(x: number, z: number): number {
     return getTerrainHeightTs(x, z);
   }
 
   public get_mesh_terrain_height(x: number, z: number): number {
+    if (WORLD_CONFIG.infiniteWorld) {
+      return getTerrainHeightTs(x, z);
+    }
     const cfg = WORLD_CONFIG;
     const segs = Math.max(1, cfg.terrainSegments);
     const half = cfg.terrainSize * 0.5;
@@ -46,6 +71,9 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     return hc + (1 - u) * (hb - hc) + (1 - v) * (hd - hc);
   }
 
+  public heightfield_segs(): number { return 0; }
+  public copy_heightfield(): Float32Array { return new Float32Array(0); }
+
   public is_inside_lake(x: number, z: number): boolean {
     return isInsideLakeTs(x, z);
   }
@@ -64,7 +92,7 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   }
 
   public resolve_player_pos(x: number, z: number, _r: number, outXyz: Float64Array): void {
-    const lim = WORLD_CONFIG.islandLimit;
+    const lim = WORLD_CONFIG.infiniteWorld ? 1_000_000 : WORLD_CONFIG.islandLimit;
     const rx = Math.max(-lim, Math.min(lim, x));
     const rz = Math.max(-lim, Math.min(lim, z));
     outXyz[0] = rx;
@@ -119,6 +147,8 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     outTilt[0] = Math.max(-0.42, Math.min(0.42, -Math.atan2(hf - hb, 2 * len)));
     outTilt[1] = Math.max(-0.28, Math.min(0.28, Math.atan2(hl - hr, 2 * wid)));
   }
+
+  public wrap_grass_field(): boolean { return false; }
 
   public calc_growth_visual_scale(growth: number): number {
     return 0.17 + 1.15 * Math.max(0.3, Math.min(1.35, growth));
@@ -191,15 +221,35 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
     }
   }
 
+  public build_infinite_terrain_chunk(
+    cx: number,
+    cz: number,
+    segs: number,
+    skirtDepth: number,
+  ): number {
+    const out = buildFallbackInfiniteChunk(cx, cz, segs, skirtDepth);
+    this.positions = out.positions;
+    this.normals = out.normals;
+    this.uvs = out.uvs;
+    this.colors = out.colors;
+    this.biomeWeights = out.biomeWeights;
+    this.indices = out.indices;
+    this.minHeight = out.minHeight;
+    return out.minHeight;
+  }
+
   public take_terrain_positions(): Float32Array { return this.positions; }
   public take_terrain_normals(): Float32Array { return this.normals; }
   public take_terrain_uvs(): Float32Array { return this.uvs; }
   public take_terrain_colors(): Float32Array { return this.colors; }
+  public take_terrain_biome_weights(): Float32Array { return this.biomeWeights; }
+  public take_terrain_min_height(): number { return this.minHeight; }
   public take_terrain_indices(): Uint32Array { return this.indices; }
+  public build_chunk_props(_cx: number, _cz: number): void {}
+  public take_chunk_layer_matrices(_layerId: number): Float32Array { return new Float32Array(0); }
   public layer_capacity(): number { return 0; }
-  public cull_props_frustum(): void {}
-  public write_layer_near_matrices(): number { return 0; }
-  public write_layer_far_matrices(): number { return 0; }
+  public write_all_layer_matrices(): number { return 0; }
+  public write_all_layer_bounds(): number { return 0; }
   public build_minimap_rgba(): Uint8Array | null { return null; }
   public simplify_env_mesh(): number { return 0; }
   public take_opt_positions(): Float32Array { return new Float32Array(0); }
@@ -210,4 +260,162 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public chunk_layer_count(): number { return 0; }
   public write_chunk_layer_matrices(): number { return 0; }
   public get_chunk_layer_bounds(): boolean { return false; }
+}
+
+export interface FallbackChunkBuffers {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  colors: Float32Array;
+  biomeWeights: Float32Array;
+  indices: Uint32Array;
+  minHeight: number;
+}
+
+/** Tạo lưới chunk địa hình dự phòng trên TypeScript khớp bố cục skirt & biomeWeights của Rust WASM. */
+export function buildFallbackInfiniteChunk(
+  cx: number,
+  cz: number,
+  segsIn: number,
+  skirtDepth: number,
+): FallbackChunkBuffers {
+  const segs = Math.max(1, Math.floor(segsIn));
+  const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
+  const originX = cx * chunkSize;
+  const originZ = cz * chunkSize;
+  const step = chunkSize / segs;
+  const eps = Math.min(1, step) * 0.5;
+  const vertsRow = segs + 1;
+  const mainVerts = vertsRow * vertsRow;
+  const hasSkirt = skirtDepth > 0;
+  const totalVerts = mainVerts + (hasSkirt ? vertsRow * 4 : 0);
+
+  const positions = new Float32Array(totalVerts * 3);
+  const normals = new Float32Array(totalVerts * 3);
+  const uvs = new Float32Array(totalVerts * 2);
+  const colors = new Float32Array(totalVerts * 3);
+  const biomeWeights = new Float32Array(totalVerts * 4);
+  const indexCount = (segs * segs * 2 + (hasSkirt ? segs * 4 * 2 : 0)) * 3;
+  const indices = new Uint32Array(indexCount);
+
+  let minHeight = Number.POSITIVE_INFINITY;
+  let vi = 0;
+  for (let iz = 0; iz <= segs; iz++) {
+    const z = originZ + iz * step;
+    const v = iz / segs;
+    for (let ix = 0; ix <= segs; ix++) {
+      const x = originX + ix * step;
+      const u = ix / segs;
+      const y = getTerrainHeightTs(x, z);
+      if (y < minHeight) minHeight = y;
+
+      const p3 = vi * 3;
+      const p2 = vi * 2;
+      const p4 = vi * 4;
+      positions[p3] = x;
+      positions[p3 + 1] = y;
+      positions[p3 + 2] = z;
+      uvs[p2] = u;
+      uvs[p2 + 1] = v;
+
+      const nx = getTerrainHeightTs(x - eps, z) - getTerrainHeightTs(x + eps, z);
+      const ny = 2 * eps;
+      const nz = getTerrainHeightTs(x, z - eps) - getTerrainHeightTs(x, z + eps);
+      const inv = 1 / Math.max(1e-6, Math.hypot(nx, ny, nz));
+      normals[p3] = nx * inv;
+      normals[p3 + 1] = ny * inv;
+      normals[p3 + 2] = nz * inv;
+
+      colors[p3] = y < WORLD_CONFIG.waterLevel ? 0.34 : y > 22 ? 0.78 : 0.44;
+      colors[p3 + 1] = y < WORLD_CONFIG.waterLevel ? 0.42 : y > 22 ? 0.82 : 0.62;
+      colors[p3 + 2] = y < WORLD_CONFIG.waterLevel ? 0.32 : y > 22 ? 0.86 : 0.38;
+      biomeWeights[p4] = 1;
+      vi++;
+    }
+  }
+
+  let idx = 0;
+  for (let lz = 0; lz < segs; lz++) {
+    for (let lx = 0; lx < segs; lx++) {
+      const a = lz * vertsRow + lx;
+      const b = (lz + 1) * vertsRow + lx;
+      const c = (lz + 1) * vertsRow + lx + 1;
+      const d = lz * vertsRow + lx + 1;
+      indices[idx++] = a;
+      indices[idx++] = b;
+      indices[idx++] = d;
+      indices[idx++] = b;
+      indices[idx++] = c;
+      indices[idx++] = d;
+    }
+  }
+
+  if (hasSkirt) {
+    const pushStrip = (
+      srcAt: (i: number) => number,
+      flip: boolean,
+    ) => {
+      const start = vi;
+      for (let i = 0; i <= segs; i++) {
+        const s = srcAt(i);
+        const sp3 = s * 3;
+        const sp2 = s * 2;
+        const sp4 = s * 4;
+        const dp3 = vi * 3;
+        const dp2 = vi * 2;
+        const dp4 = vi * 4;
+        positions[dp3] = positions[sp3];
+        positions[dp3 + 1] = positions[sp3 + 1] - skirtDepth;
+        positions[dp3 + 2] = positions[sp3 + 2];
+        normals[dp3] = normals[sp3];
+        normals[dp3 + 1] = normals[sp3 + 1];
+        normals[dp3 + 2] = normals[sp3 + 2];
+        uvs[dp2] = uvs[sp2];
+        uvs[dp2 + 1] = uvs[sp2 + 1];
+        colors[dp3] = colors[sp3];
+        colors[dp3 + 1] = colors[sp3 + 1];
+        colors[dp3 + 2] = colors[sp3 + 2];
+        biomeWeights[dp4] = biomeWeights[sp4];
+        biomeWeights[dp4 + 1] = biomeWeights[sp4 + 1];
+        biomeWeights[dp4 + 2] = biomeWeights[sp4 + 2];
+        biomeWeights[dp4 + 3] = biomeWeights[sp4 + 3];
+        vi++;
+      }
+      for (let i = 0; i < segs; i++) {
+        const v0 = srcAt(i);
+        const v1 = srcAt(i + 1);
+        const s0 = start + i;
+        const s1 = start + i + 1;
+        if (flip) {
+          indices[idx++] = v0;
+          indices[idx++] = s0;
+          indices[idx++] = v1;
+          indices[idx++] = v1;
+          indices[idx++] = s0;
+          indices[idx++] = s1;
+        } else {
+          indices[idx++] = v0;
+          indices[idx++] = v1;
+          indices[idx++] = s0;
+          indices[idx++] = v1;
+          indices[idx++] = s1;
+          indices[idx++] = s0;
+        }
+      }
+    };
+    pushStrip((ix) => ix, false);
+    pushStrip((ix) => segs * vertsRow + ix, true);
+    pushStrip((iz) => iz * vertsRow, true);
+    pushStrip((iz) => iz * vertsRow + segs, false);
+  }
+
+  return {
+    positions,
+    normals,
+    uvs,
+    colors,
+    biomeWeights,
+    indices,
+    minHeight: Number.isFinite(minHeight) ? minHeight : 0,
+  };
 }

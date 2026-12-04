@@ -20,6 +20,10 @@ export default defineConfig({
   publicDir: resolvePublicDir(),
   build: {
     target: "esnext",
+    copyPublicDir: false,
+  },
+  worker: {
+    format: "es",
   },
   optimizeDeps: {
     esbuildOptions: {

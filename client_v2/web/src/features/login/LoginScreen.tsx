@@ -33,7 +33,6 @@ export const LoginScreen: React.FC = () => {
         justifyContent: "center",
         background:
           "radial-gradient(circle at center, rgba(17,24,39,0.58) 0%, rgba(3,7,18,0.82) 100%)",
-        backdropFilter: "blur(2px)",
         color: "#f3f4f6",
         zIndex: 100,
         padding: "16px",

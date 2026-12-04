@@ -30,6 +30,7 @@ export interface ImpostorSourcePart {
 }
 
 export interface BakedTreeImpostor {
+  readonly baseQuad: THREE.PlaneGeometry;
   readonly width: number;
   readonly height: number;
   readonly centerY: number;
@@ -51,8 +52,7 @@ export function createImpostorChunkMesh(
   box: THREE.Box3,
   sphere: THREE.Sphere,
 ): THREE.Mesh {
-  const baseQuad = new THREE.PlaneGeometry(impostor.width, impostor.height);
-  baseQuad.translate(0, impostor.centerY, 0);
+  const baseQuad = impostor.baseQuad;
 
   const geom = new THREE.InstancedBufferGeometry();
   geom.index = baseQuad.index;
@@ -65,7 +65,8 @@ export function createImpostorChunkMesh(
   for (let i = 0; i < count; i++) {
     const o = i * 16;
     const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
-    const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
+    const sy =
+      Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
     const fx = matrices[o + 8];
     const fz = matrices[o + 10];
     const fLen = Math.hypot(fx, fz) || 1;
@@ -192,8 +193,8 @@ export function bakeTreeImpostor(
   });
   rt.texture.colorSpace = THREE.LinearSRGBColorSpace;
 
-  const halfW = (ATLAS_COLS * cellW) * 0.5;
-  const halfH = (ATLAS_ROWS * cellH) * 0.5;
+  const halfW = ATLAS_COLS * cellW * 0.5;
+  const halfH = ATLAS_ROWS * cellH * 0.5;
   const cam = new THREE.OrthographicCamera(
     -halfW,
     halfW,
@@ -274,6 +275,8 @@ export function bakeTreeImpostor(
     .add(vec3(float(0.0), positionLocal.y.mul(scaleY), float(0.0)));
   material.colorNode = texSample.rgb.mul(uLightTint);
   material.opacityNode = maskAlpha;
+  const baseQuad = new THREE.PlaneGeometry(cellW, cellH);
+  baseQuad.translate(0, centerY, 0);
 
   return {
     width: cellW,
@@ -282,5 +285,6 @@ export function bakeTreeImpostor(
     material,
     lightTintUniform: uLightTint,
     renderTarget: rt,
+    baseQuad
   };
 }

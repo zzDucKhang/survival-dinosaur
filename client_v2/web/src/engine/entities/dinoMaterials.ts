@@ -31,46 +31,10 @@ export function calcDinoBodyMetrics(
   };
 }
 
-function toFarLambert(mat: THREE.Material): THREE.Material {
-  if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
-  const lambert = new THREE.MeshLambertMaterial({
-    color: mat.color.clone(),
-    map: mat.map,
-    alphaTest: mat.alphaTest,
-    transparent: mat.transparent,
-    opacity: mat.opacity,
-    side: mat.side,
-    vertexColors: mat.vertexColors,
-  });
-  bindShadowMaterial(lambert);
-  return lambert;
-}
-
-export function buildFarMaterial(
-  origMat: THREE.Material | THREE.Material[],
-): THREE.Material | THREE.Material[] {
-  return Array.isArray(origMat)
-    ? origMat.map(toFarLambert)
-    : toFarLambert(origMat);
-}
-
-export function disposeFarMaterial(
-  farMat: THREE.Material | THREE.Material[] | null,
-  origMat: THREE.Material | THREE.Material[],
-): void {
-  if (!farMat) return;
-  const farList = Array.isArray(farMat) ? farMat : [farMat];
-  const origList = Array.isArray(origMat) ? origMat : [origMat];
-  for (let i = 0; i < farList.length; i++) {
-    if (farList[i] !== origList[i]) {
-      farList[i].dispose();
-    }
-  }
-}
-
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
   private readonly cache = new Map<string, Promise<GLTF>>();
+  private readonly farMatCache = new Map<THREE.Material, THREE.Material>();
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
   public readonly hpBgGeom: THREE.PlaneGeometry;
@@ -108,11 +72,43 @@ export class DinoAssetCache {
     return promise;
   }
 
+  /** Tái sử dụng 1 bản MeshLambertMaterial duy nhất cho tất cả khủng long cùng loài khi ở xa > 45m. */
+  public getFarMaterial(
+    origMat: THREE.Material | THREE.Material[],
+  ): THREE.Material | THREE.Material[] {
+    return Array.isArray(origMat)
+      ? origMat.map((m) => this.getOrCreateFarSingle(m))
+      : this.getOrCreateFarSingle(origMat);
+  }
+
+  private getOrCreateFarSingle(mat: THREE.Material): THREE.Material {
+    if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
+    const cached = this.farMatCache.get(mat);
+    if (cached) return cached;
+
+    const lambert = new THREE.MeshLambertMaterial({
+      color: mat.color.clone(),
+      map: mat.map,
+      alphaTest: mat.alphaTest,
+      transparent: mat.transparent,
+      opacity: mat.opacity,
+      side: mat.side,
+      vertexColors: mat.vertexColors,
+    });
+    bindShadowMaterial(lambert);
+    this.farMatCache.set(mat, lambert);
+    return lambert;
+  }
+
   public dispose(): void {
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
     this.hpBgGeom.dispose();
     this.hpBgMat.dispose();
     this.hpFillGeom.dispose();
+    for (const mat of this.farMatCache.values()) {
+      mat.dispose();
+    }
+    this.farMatCache.clear();
   }
 }

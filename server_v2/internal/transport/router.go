@@ -49,6 +49,7 @@ func (r *WSRouter) HandleMessage(
 		initResp := protocol.OutboundMessage{
 			Type:        "INIT",
 			ID:          clientID,
+			WorldSeed:   r.engine.WorldSeed(),
 			Players:     playersSnap,
 			Foods:       foodsSnap,
 			BloodTrails: bloodSnap,

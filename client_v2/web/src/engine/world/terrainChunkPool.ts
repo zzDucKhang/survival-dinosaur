@@ -1,0 +1,142 @@
+import * as THREE from "three";
+import type { InfiniteChunkBuildResult } from "../workers/wasmWorkerClient";
+
+interface TerrainBuffers {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  colors: Float32Array;
+  biomeWeights: Float32Array;
+  indices: Uint32Array;
+}
+
+function writeFloatAttribute(
+  geom: THREE.BufferGeometry,
+  name: string,
+  src: Float32Array,
+  itemSize: number,
+  expectedLength: number,
+): void {
+  const existing = geom.getAttribute(name);
+  const safeSrc =
+    src.length === expectedLength ? src : new Float32Array(expectedLength);
+
+  if (src.length !== expectedLength && src.length > 0) {
+    safeSrc.set(src.subarray(0, Math.min(src.length, expectedLength)));
+  } else if (src.length === 0 && name === "aBiomeWeights") {
+    for (let i = 0; i < expectedLength; i += 4) safeSrc[i] = 1;
+  }
+
+  if (
+    existing instanceof THREE.BufferAttribute &&
+    existing.array instanceof Float32Array &&
+    existing.array.length === expectedLength &&
+    existing.itemSize === itemSize
+  ) {
+    existing.array.set(safeSrc);
+    existing.needsUpdate = true;
+    return;
+  }
+
+  const copy = new Float32Array(expectedLength);
+  copy.set(safeSrc);
+  const attr = new THREE.BufferAttribute(copy, itemSize);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geom.setAttribute(name, attr);
+}
+
+function writeIndexBuffer(
+  geom: THREE.BufferGeometry,
+  indices: Uint32Array,
+): void {
+  const existing = geom.getIndex();
+  if (
+    existing &&
+    existing.array instanceof Uint32Array &&
+    existing.array.length === indices.length
+  ) {
+    existing.array.set(indices);
+    existing.needsUpdate = true;
+    return;
+  }
+  const attr = new THREE.BufferAttribute(new Uint32Array(indices), 1);
+  attr.setUsage(THREE.DynamicDrawUsage);
+  geom.setIndex(attr);
+}
+
+/**
+ * Pool bộ đệm VRAM phân theo mức `segs` để tái sử dụng BufferGeometry/Mesh khi di chuyển vô hạn,
+ * không gây `dispose`/`new` lặp lại và tự điều chỉnh kích thước nếu khác giữa fallback TS & WASM.
+ */
+export class TerrainChunkPool {
+  private readonly group: THREE.Group;
+  private readonly material: THREE.Material;
+  private readonly pools = new Map<number, THREE.Mesh[]>();
+  private readonly allMeshes = new Set<THREE.Mesh>();
+
+  constructor(group: THREE.Group, material: THREE.Material) {
+    this.group = group;
+    this.material = material;
+  }
+
+  public acquire(segs: number, data: InfiniteChunkBuildResult): THREE.Mesh {
+    const bucket = this.pools.get(segs);
+    let mesh = bucket?.pop();
+    if (!mesh) {
+      const geom = new THREE.BufferGeometry();
+      mesh = new THREE.Mesh(geom, this.material);
+      mesh.receiveShadow = true;
+      mesh.castShadow = false;
+      mesh.frustumCulled = true;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+      this.group.add(mesh);
+      this.allMeshes.add(mesh);
+    }
+
+    this.uploadBuffers(mesh.geometry, data);
+    mesh.visible = true;
+    return mesh;
+  }
+
+  public release(mesh: THREE.Mesh, segs: number): void {
+    mesh.visible = false;
+    let bucket = this.pools.get(segs);
+    if (!bucket) {
+      bucket = [];
+      this.pools.set(segs, bucket);
+    }
+    bucket.push(mesh);
+  }
+
+  private uploadBuffers(
+    geom: THREE.BufferGeometry,
+    data: TerrainBuffers,
+  ): void {
+    const vertCount = Math.floor(data.positions.length / 3);
+    writeFloatAttribute(geom, "position", data.positions, 3, vertCount * 3);
+    writeFloatAttribute(geom, "normal", data.normals, 3, vertCount * 3);
+    writeFloatAttribute(geom, "uv", data.uvs, 2, vertCount * 2);
+    writeFloatAttribute(geom, "color", data.colors, 3, vertCount * 3);
+    writeFloatAttribute(
+      geom,
+      "aBiomeWeights",
+      data.biomeWeights,
+      4,
+      vertCount * 4,
+    );
+    writeIndexBuffer(geom, data.indices);
+
+    geom.computeBoundingBox();
+    geom.computeBoundingSphere();
+  }
+
+  public dispose(): void {
+    for (const mesh of this.allMeshes) {
+      this.group.remove(mesh);
+      mesh.geometry.dispose();
+    }
+    this.allMeshes.clear();
+    this.pools.clear();
+  }
+}

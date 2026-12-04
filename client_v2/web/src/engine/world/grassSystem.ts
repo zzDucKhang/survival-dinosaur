@@ -20,7 +20,6 @@ const QUALITY_COUNTS: Record<GraphicsQuality, number> = {
   high: MAX_TUFTS,
 };
 
-// Dãy R2 chuẩn blue-noise: mọi tiền tố 0..N đều rải đều mặt đất, không vón cục hay kẻ ô
 const R2_A1 = 0.7548776662466927;
 const R2_A2 = 0.5698402909980532;
 
@@ -41,6 +40,7 @@ export class InteractiveGrassSystem {
   private lastWrapX = 99999;
   private lastWrapZ = 99999;
   private lastQuality: GraphicsQuality | null = null;
+  private forceInvalidate = false;
   private readonly nearestPool: Array<{
     x: number;
     y: number;
@@ -70,9 +70,9 @@ export class InteractiveGrassSystem {
       this.posScale[i * 4] = Number.NaN;
       this.posScale[i * 4 + 1] = 0;
       this.posScale[i * 4 + 2] = Number.NaN;
-      this.posScale[i * 4 + 3] = 0.58 + ((i * 37) % 100) * 0.0052; // cao 0.58m .. 1.10m
+      this.posScale[i * 4 + 3] = 0.58 + ((i * 37) % 100) * 0.0052;
 
-      this.meta[i * 3] = ((i * 2.3999632) % (Math.PI * 2));
+      this.meta[i * 3] = (i * 2.3999632) % (Math.PI * 2);
       this.meta[i * 3 + 1] = ((i * 73) % 100) / 100;
       this.meta[i * 3 + 2] = 0;
     }
@@ -99,36 +99,50 @@ export class InteractiveGrassSystem {
     activeCount: number,
     forceAll: boolean,
   ): void {
-    const waterCut = WORLD_CONFIG.waterLevel + 0.18;
-    const islandLim = WORLD_CONFIG.islandLimit - 6;
     let changed = false;
 
-    for (let i = 0; i < activeCount; i++) {
-      const bx = this.baseX[i];
-      const bz = this.baseZ[i];
-      const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
-      const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
-      const po = i * 4;
-
-      if (!forceAll && this.posScale[po] === wx && this.posScale[po + 2] === wz) {
-        continue;
+    if (this.math.hasGrassWrap) {
+      changed = this.math.wrap_grass_field(
+        cx,
+        cz,
+        FIELD_SPAN,
+        activeCount,
+        forceAll,
+        this.baseX,
+        this.baseZ,
+        this.posScale,
+        this.meta,
+      );
+    } else {
+      const infinite = WORLD_CONFIG.infiniteWorld;
+      const waterCut = WORLD_CONFIG.waterLevel + 0.18;
+      const islandLim = WORLD_CONFIG.islandLimit - 6;
+      for (let i = 0; i < activeCount; i++) {
+        const bx = this.baseX[i];
+        const bz = this.baseZ[i];
+        const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
+        const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
+        const po = i * 4;
+        if (!forceAll && this.posScale[po] === wx && this.posScale[po + 2] === wz) {
+          continue;
+        }
+        changed = true;
+        this.posScale[po] = wx;
+        this.posScale[po + 2] = wz;
+        const outOfIsland =
+          !infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim);
+        const underWater = infinite
+          ? this.math.is_under_water(wx, wz)
+          : this.math.is_inside_lake(wx, wz);
+        if (outOfIsland || underWater) {
+          this.posScale[po + 1] = -20;
+          this.meta[i * 3 + 2] = 0;
+          continue;
+        }
+        const wy = this.math.get_mesh_terrain_height(wx, wz);
+        this.posScale[po + 1] = wy - 0.04;
+        this.meta[i * 3 + 2] = wy >= waterCut && wy <= 16.5 ? 1 : 0;
       }
-
-      changed = true;
-      this.posScale[po] = wx;
-      this.posScale[po + 2] = wz;
-
-      const outOfBounds = Math.abs(wx) > islandLim || Math.abs(wz) > islandLim;
-      if (outOfBounds || this.math.is_inside_lake(wx, wz)) {
-        this.posScale[po + 1] = -20;
-        this.meta[i * 3 + 2] = 0;
-        continue;
-      }
-
-      const wy = this.math.get_mesh_terrain_height(wx, wz);
-      const validTerrain = wy >= waterCut && wy <= 16.5;
-      this.posScale[po + 1] = wy - 0.04;
-      this.meta[i * 3 + 2] = validTerrain ? 1 : 0;
     }
 
     if (changed) {
@@ -164,7 +178,6 @@ export class InteractiveGrassSystem {
       const dSq = dx * dx + dz * dz;
       if (dSq > maxDistSq) continue;
       if (focusOnGround && dSq < 0.85) {
-        // Cập nhật bán kính rẽ cỏ chuẩn theo giai đoạn trưởng thành của người chơi
         slots[0].value.w = 1.05 + (p.growth ?? 0.6) * 1.15;
         continue;
       }
@@ -177,18 +190,20 @@ export class InteractiveGrassSystem {
       });
     }
 
-    if (pool.length > 1) {
-      pool.sort((a, b) => a.distSq - b.distSq);
-    }
-
+    if (pool.length > 1) pool.sort((a, b) => a.distSq - b.distSq);
     for (let i = 0; i < pool.length && slotIdx < MAX_GRASS_TRAMPLERS; i++) {
       const d = pool[i];
       slots[slotIdx++].value.set(d.x, d.y, d.z, d.r);
     }
-
     while (slotIdx < MAX_GRASS_TRAMPLERS) {
       slots[slotIdx++].value.set(0, -999, 0, 0.001);
     }
+  }
+
+  public invalidate(): void {
+    this.forceInvalidate = true;
+    this.lastWrapX = 99999;
+    this.lastWrapZ = 99999;
   }
 
   public update(
@@ -207,10 +222,12 @@ export class InteractiveGrassSystem {
 
     const dx = focusPos.x - this.lastWrapX;
     const dz = focusPos.z - this.lastWrapZ;
-    if (qualityChanged || dx * dx + dz * dz > 2.25) {
+    const forceAll = this.forceInvalidate || qualityChanged;
+    if (forceAll || dx * dx + dz * dz > 2.25) {
+      this.forceInvalidate = false;
       this.lastWrapX = focusPos.x;
       this.lastWrapZ = focusPos.z;
-      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, qualityChanged);
+      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, forceAll);
     }
 
     const isStorm = weather === "storm";

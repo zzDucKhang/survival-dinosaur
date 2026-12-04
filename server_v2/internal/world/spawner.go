@@ -55,16 +55,14 @@ func (w *World) PickSafeRespawn(minR, maxR, entityRadius float64) (float64, floa
 	if span <= 0 {
 		span = 100.0
 	}
-	for attempt := 0; attempt < 8; attempt++ {
+	for attempt := 0; attempt < 16; attempt++ {
 		angle := rand.Float64() * 2 * math.Pi
 		r := minR + rand.Float64()*span
 		rx, rz := w.ResolveObstacleCollision(math.Cos(angle)*r, math.Sin(angle)*r, entityRadius)
-		if !w.IsInsideLake(rx, rz) && w.GetTerrainHeight(rx, rz) < 22.0 {
+		if !w.IsUnderWater(rx, rz) && !w.IsNearWater(rx, rz) && w.GetTerrainHeight(rx, rz) < 22.0 {
 			return rx, w.GetEntityGroundHeight(rx, rz), rz
 		}
 	}
-	angle := rand.Float64() * 2 * math.Pi
-	r := minR + rand.Float64()*span
-	rx, rz := w.ResolveObstacleCollision(math.Cos(angle)*r, math.Sin(angle)*r, entityRadius)
+	rx, rz := w.ResolveObstacleCollision(0.0, 0.0, entityRadius)
 	return rx, w.GetEntityGroundHeight(rx, rz), rz
 }

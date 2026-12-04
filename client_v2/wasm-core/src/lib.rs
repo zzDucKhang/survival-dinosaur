@@ -1,8 +1,14 @@
+mod biome;
+mod chunk_cache;
+mod chunk_props;
+mod chunk_terrain;
 mod foliage;
 mod mesh_opt;
+mod noise;
 mod terrain;
 
-use foliage::{CullTier, WorldProps, LAYER_COUNT, PROP_CHUNK_GRID};
+use chunk_cache::ChunkCache;
+use foliage::{WorldProps, LAYER_COUNT, PROP_CHUNK_GRID};
 use js_sys::Float32Array;
 use mesh_opt::{simplify_mesh_buffers, SimplifiedMeshBuffers};
 use terrain::{
@@ -18,33 +24,56 @@ pub struct WorldEngine {
     cfg: WorldConfig,
     heightfield: TerrainHeightfield,
     props: WorldProps,
+    chunk_cache: ChunkCache,
     terrain_mesh: Option<TerrainMeshBuffers>,
+    staged_chunk_props: Option<[Vec<f32>; LAYER_COUNT]>,
     opt_mesh: Option<SimplifiedMeshBuffers>,
-    near_matrices: [Vec<f32>; LAYER_COUNT],
-    far_matrices: [Vec<f32>; LAYER_COUNT],
 }
 
 #[wasm_bindgen]
 impl WorldEngine {
+    fn from_config(cfg: WorldConfig) -> Self {
+        let heightfield = TerrainHeightfield::build(&cfg);
+        let props = WorldProps::build(&cfg, &heightfield);
+        Self {
+            cfg,
+            heightfield,
+            props,
+            chunk_cache: ChunkCache::default_lru(),
+            terrain_mesh: None,
+            staged_chunk_props: None,
+            opt_mesh: None,
+        }
+    }
+
     #[wasm_bindgen(constructor)]
     pub fn new() -> Result<WorldEngine, JsValue> {
         let cfg: WorldConfig = serde_json::from_str(EMBED_WORLD)
             .map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;
-        let heightfield = TerrainHeightfield::build(&cfg);
-        let props = WorldProps::build(&cfg, &heightfield);
-        let near_matrices =
-            std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
-        let far_matrices =
-            std::array::from_fn(|i| Vec::with_capacity(props.layers[i].len() * 16));
-        Ok(Self {
-            cfg,
-            heightfield,
-            props,
-            terrain_mesh: None,
-            opt_mesh: None,
-            near_matrices,
-            far_matrices,
-        })
+        Ok(Self::from_config(cfg))
+    }
+
+    pub fn new_with_seed(seed: u64) -> Result<WorldEngine, JsValue> {
+        let mut cfg: WorldConfig = serde_json::from_str(EMBED_WORLD)
+            .map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;
+        cfg.world_seed = seed;
+        Ok(Self::from_config(cfg))
+    }
+
+    pub fn set_world_seed(&mut self, seed: u64) {
+        if self.cfg.world_seed == seed {
+            return;
+        }
+        self.cfg.world_seed = seed;
+        self.chunk_cache.clear();
+        self.terrain_mesh = None;
+        self.staged_chunk_props = None;
+        self.heightfield = TerrainHeightfield::build(&self.cfg);
+        self.props = WorldProps::build(&self.cfg, &self.heightfield);
+    }
+
+    pub fn get_world_seed(&self) -> u64 {
+        self.cfg.world_seed
     }
 
     pub fn build_terrain(&mut self) {
@@ -56,42 +85,63 @@ impl WorldEngine {
             Some(build_terrain_chunk(&self.cfg, &self.heightfield, cx, cz, grid_size));
     }
 
+    /// Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
+    pub fn build_infinite_terrain_chunk(
+        &mut self,
+        cx: i32,
+        cz: i32,
+        segs: usize,
+        skirt_depth: f32,
+    ) -> f32 {
+        let mesh = chunk_terrain::build_infinite_terrain_chunk(&self.cfg, cx, cz, segs, skirt_depth);
+        let min_h = mesh.min_height;
+        self.terrain_mesh = Some(mesh);
+        min_h
+    }
+
     pub fn take_terrain_positions(&mut self) -> Vec<f32> {
-        self.terrain_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.positions))
-            .unwrap_or_default()
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.positions)).unwrap_or_default()
     }
 
     pub fn take_terrain_normals(&mut self) -> Vec<f32> {
-        self.terrain_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.normals))
-            .unwrap_or_default()
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.normals)).unwrap_or_default()
     }
 
     pub fn take_terrain_uvs(&mut self) -> Vec<f32> {
-        self.terrain_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.uvs))
-            .unwrap_or_default()
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.uvs)).unwrap_or_default()
     }
 
     pub fn take_terrain_colors(&mut self) -> Vec<f32> {
-        self.terrain_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.colors))
-            .unwrap_or_default()
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.colors)).unwrap_or_default()
+    }
+
+    pub fn take_terrain_biome_weights(&mut self) -> Vec<f32> {
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.biome_weights)).unwrap_or_default()
+    }
+
+    pub fn take_terrain_min_height(&self) -> f32 {
+        self.terrain_mesh.as_ref().map_or(0.0, |m| m.min_height)
     }
 
     pub fn take_terrain_indices(&mut self) -> Vec<u32> {
-        let out = self
-            .terrain_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.indices))
-            .unwrap_or_default();
+        let out = self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.indices)).unwrap_or_default();
         self.terrain_mesh = None;
         out
+    }
+
+    pub fn build_chunk_props(&mut self, cx: i32, cz: i32) {
+        let out = chunk_props::generate_chunk_props(cx, cz, &self.cfg, true);
+        self.staged_chunk_props = Some(out.layer_matrices);
+    }
+
+    pub fn take_chunk_layer_matrices(&mut self, layer_id: usize) -> Vec<f32> {
+        let Some(layers) = self.staged_chunk_props.as_mut() else {
+            return Vec::new();
+        };
+        if layer_id >= LAYER_COUNT {
+            return Vec::new();
+        }
+        std::mem::take(&mut layers[layer_id])
     }
 
     pub fn get_terrain_height(&self, x: f64, z: f64) -> f64 {
@@ -99,11 +149,34 @@ impl WorldEngine {
     }
 
     pub fn get_mesh_terrain_height(&self, x: f64, z: f64) -> f64 {
+        if self.cfg.infinite_world {
+            return get_terrain_height(x, z, &self.cfg);
+        }
         self.heightfield.sample_mesh_height(x, z)
     }
 
     pub fn get_entity_ground_height(&self, x: f64, z: f64) -> f64 {
+        if self.cfg.infinite_world {
+            return ChunkCache::sample_entity_ground(x, z, &self.cfg);
+        }
         self.heightfield.sample_entity_ground(x, z, &self.cfg)
+    }
+
+    pub fn sample_biome_id(&self, x: f64, z: f64) -> u8 {
+        biome::sample_biome(x, z, self.cfg.world_seed).id as u8
+    }
+
+    pub fn is_under_water(&self, x: f64, z: f64) -> bool {
+        biome::is_under_water(x, z, self.cfg.world_seed, self.cfg.water_level)
+    }
+
+    pub fn heightfield_segs(&self) -> u32 {
+        self.heightfield.segs as u32
+    }
+
+    /// Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
+    pub fn copy_heightfield(&self) -> Vec<f32> {
+        self.heightfield.heights.clone()
     }
 
     pub fn is_inside_lake(&self, x: f64, z: f64) -> bool {
@@ -126,17 +199,16 @@ impl WorldEngine {
         step_height: f64,
         out_xyz: &mut [f64],
     ) {
-        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
-        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
-            x,
-            z,
-            radius,
-            step_height,
-            base_ground,
-            self.cfg.island_limit,
-        );
-        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
-        let ry = final_ground.max(rock_y);
+        let (rx, ry, rz) = if self.cfg.infinite_world {
+            self.chunk_cache.resolve_collision_3d(x, z, radius, step_height, &self.cfg)
+        } else {
+            let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+            let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+                x, z, radius, step_height, base_ground, self.cfg.island_limit,
+            );
+            let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+            (rx, final_ground.max(rock_y), rz)
+        };
         if out_xyz.len() >= 3 {
             out_xyz[0] = rx;
             out_xyz[1] = ry;
@@ -144,8 +216,6 @@ impl WorldEngine {
         }
     }
 
-    /// Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
-    /// `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
     #[allow(clippy::too_many_arguments)]
     pub fn resolve_entity_pose_3d(
         &self,
@@ -158,27 +228,25 @@ impl WorldEngine {
         half_width: f64,
         out_pose: &mut [f64],
     ) {
-        let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
-        let (rx, rz, rock_y) = self.props.resolve_collision_3d(
-            x,
-            z,
-            radius,
-            step_height,
-            base_ground,
-            self.cfg.island_limit,
-        );
-        let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
-        let ry = final_ground.max(rock_y);
-        let (pitch, roll) = self.props.compute_surface_tilt(
-            rx,
-            rz,
-            rot,
-            half_len,
-            half_width,
-            step_height,
-            &self.heightfield,
-            &self.cfg,
-        );
+        let (rx, ry, rz, pitch, roll) = if self.cfg.infinite_world {
+            let (rx, rz, ry) =
+                self.chunk_cache.resolve_collision_3d(x, z, radius, step_height, &self.cfg);
+            let (pitch, roll) = self.chunk_cache.compute_surface_tilt(
+                rx, rz, rot, half_len, half_width, step_height, &self.cfg,
+            );
+            (rx, ry, rz, pitch, roll)
+        } else {
+            let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
+            let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+                x, z, radius, step_height, base_ground, self.cfg.island_limit,
+            );
+            let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+            let ry = final_ground.max(rock_y);
+            let (pitch, roll) = self.props.compute_surface_tilt(
+                rx, rz, rot, half_len, half_width, step_height, &self.heightfield, &self.cfg,
+            );
+            (rx, ry, rz, pitch, roll)
+        };
         if out_pose.len() >= 5 {
             out_pose[0] = rx;
             out_pose[1] = ry;
@@ -188,7 +256,6 @@ impl WorldEngine {
         }
     }
 
-    /// Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
     #[allow(clippy::too_many_arguments)]
     pub fn sample_surface_tilt(
         &self,
@@ -200,169 +267,129 @@ impl WorldEngine {
         step_height: f64,
         out_tilt: &mut [f32],
     ) {
-        let (pitch, roll) = self.props.compute_surface_tilt(
-            x,
-            z,
-            rot,
-            half_len,
-            half_width,
-            step_height,
-            &self.heightfield,
-            &self.cfg,
-        );
+        let (pitch, roll) = if self.cfg.infinite_world {
+            self.chunk_cache.compute_surface_tilt(
+                x, z, rot, half_len, half_width, step_height, &self.cfg,
+            )
+        } else {
+            self.props.compute_surface_tilt(
+                x, z, rot, half_len, half_width, step_height, &self.heightfield, &self.cfg,
+            )
+        };
         if out_tilt.len() >= 2 {
             out_tilt[0] = pitch;
             out_tilt[1] = roll;
         }
     }
 
+    /// Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrap_grass_field(
+        &self,
+        cx: f32,
+        cz: f32,
+        field_span: f32,
+        active_count: usize,
+        force_all: bool,
+        base_x: &[f32],
+        base_z: &[f32],
+        pos_scale: &mut [f32],
+        meta: &mut [f32],
+    ) -> bool {
+        let count = active_count
+            .min(base_x.len())
+            .min(base_z.len())
+            .min(pos_scale.len() / 4)
+            .min(meta.len() / 3);
+        let inv_span = 1.0 / field_span.max(1.0);
+        let water_cut = self.cfg.water_level + 0.18;
+        let island_lim = self.cfg.island_limit - 6.0;
+        let infinite = self.cfg.infinite_world;
+        let mut changed = false;
+
+        for i in 0..count {
+            let bx = base_x[i];
+            let bz = base_z[i];
+            let wx = bx + ((cx - bx) * inv_span).round() * field_span;
+            let wz = bz + ((cz - bz) * inv_span).round() * field_span;
+            let po = i * 4;
+
+            if !force_all && pos_scale[po] == wx && pos_scale[po + 2] == wz {
+                continue;
+            }
+            changed = true;
+            pos_scale[po] = wx;
+            pos_scale[po + 2] = wz;
+
+            let wx64 = wx as f64;
+            let wz64 = wz as f64;
+            let under_water = if infinite {
+                biome::is_under_water(wx64, wz64, self.cfg.world_seed, self.cfg.water_level)
+            } else {
+                wx64.abs() > island_lim
+                    || wz64.abs() > island_lim
+                    || is_inside_lake(wx64, wz64, &self.cfg)
+            };
+            if under_water {
+                pos_scale[po + 1] = -20.0;
+                meta[i * 3 + 2] = 0.0;
+                continue;
+            }
+            let wy = if infinite {
+                get_terrain_height(wx64, wz64, &self.cfg)
+            } else {
+                self.heightfield.sample_mesh_height(wx64, wz64)
+            };
+            pos_scale[po + 1] = (wy as f32) - 0.04;
+            meta[i * 3 + 2] = if (water_cut..=16.5).contains(&wy) { 1.0 } else { 0.0 };
+        }
+        changed
+    }
+
     pub fn calc_growth_visual_scale(&self, growth: f32) -> f32 {
-        let g = growth.clamp(0.3, 1.35);
-        0.17 + 1.15 * g
+        0.17 + 1.15 * growth.clamp(0.3, 1.35)
     }
 
     pub fn layer_capacity(&self, layer_id: usize) -> u32 {
-        self.props
-            .layers
-            .get(layer_id)
-            .map_or(0, |v| v.len() as u32)
+        self.props.layers.get(layer_id).map_or(0, |v| v.len() as u32)
     }
 
-    pub fn cull_props(
-        &mut self,
-        player_x: f32,
-        player_z: f32,
-        tree_max: f32,
-        rock_max: f32,
-        detail_max: f32,
-        density_limit: f32,
-    ) {
-        self.cull_props_frustum(
-            player_x,
-            player_z,
-            &[],
-            tree_max,
-            tree_max,
-            rock_max,
-            rock_max,
-            detail_max,
-            density_limit,
-        );
-    }
-
-    #[allow(clippy::too_many_arguments)]
-    pub fn cull_props_frustum(
-        &mut self,
-        cam_x: f32,
-        cam_z: f32,
-        frustum_planes: &[f32],
-        tree_near: f32,
-        tree_far: f32,
-        rock_near: f32,
-        rock_far: f32,
-        detail_max: f32,
-        density_limit: f32,
-    ) {
-        let has_frustum = frustum_planes.len() >= 24;
-        let tree_near_sq = tree_near * tree_near;
-        let rock_near_sq = rock_near * rock_near;
-        for layer_idx in 0..LAYER_COUNT {
-            let near_out = &mut self.near_matrices[layer_idx];
-            let far_out = &mut self.far_matrices[layer_idx];
-            near_out.clear();
-            far_out.clear();
-            for item in &self.props.layers[layer_idx] {
-                let within_density = match item.tier {
-                    CullTier::Tree | CullTier::Detail => item.density_rank <= density_limit,
-                    CullTier::Rock => true,
-                };
-                if !within_density {
-                    continue;
-                }
-                let max_d = match item.tier {
-                    CullTier::Tree => tree_far,
-                    CullTier::Rock => rock_far,
-                    CullTier::Detail => detail_max,
-                };
-                if max_d <= 0.0 {
-                    continue;
-                }
-                let dx = item.x - cam_x;
-                let dz = item.z - cam_z;
-                let dist_sq = dx * dx + dz * dz;
-                let limit = max_d + item.extra_radius;
-                if dist_sq > limit * limit {
-                    continue;
-                }
-                if has_frustum {
-                    let neg_r = -item.cull_radius;
-                    let mut inside = true;
-                    for p in 0..6 {
-                        let b = p * 4;
-                        let d = frustum_planes[b] * item.x
-                            + frustum_planes[b + 1] * item.y
-                            + frustum_planes[b + 2] * item.z
-                            + frustum_planes[b + 3];
-                        if d < neg_r {
-                            inside = false;
-                            break;
-                        }
-                    }
-                    if !inside {
-                        continue;
-                    }
-                }
-                match item.tier {
-                    CullTier::Tree => {
-                        if dist_sq <= tree_near_sq {
-                            near_out.extend_from_slice(&item.matrix);
-                        } else {
-                            far_out.extend_from_slice(&item.matrix);
-                        }
-                    }
-                    CullTier::Rock => {
-                        if dist_sq <= rock_near_sq {
-                            near_out.extend_from_slice(&item.matrix);
-                        } else {
-                            far_out.extend_from_slice(&item.matrix);
-                        }
-                    }
-                    CullTier::Detail => {
-                        near_out.extend_from_slice(&item.matrix);
-                    }
-                }
-            }
-        }
-    }
-
-    pub fn write_layer_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        self.write_layer_near_matrices(layer_id, dst)
-    }
-
-    pub fn write_layer_near_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        let Some(buf) = self.near_matrices.get(layer_id) else {
+    /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+    pub fn write_all_layer_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
+        let Some(items) = self.props.layers.get(layer_id) else {
             return 0;
         };
-        let count = buf.len() / 16;
-        if count > 0 {
-            unsafe {
-                let view = Float32Array::view(buf);
-                dst.set(&view, 0);
-            }
+        let count = items.len();
+        if count == 0 || (dst.length() as usize) < count * 16 {
+            return 0;
+        }
+        let mut flat = Vec::with_capacity(count * 16);
+        for item in items {
+            flat.extend_from_slice(&item.matrix);
+        }
+        unsafe {
+            let view = Float32Array::view(&flat);
+            dst.set(&view, 0);
         }
         count as u32
     }
 
-    pub fn write_layer_far_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        let Some(buf) = self.far_matrices.get(layer_id) else {
+    /// Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+    pub fn write_all_layer_bounds(&self, layer_id: usize, dst: &Float32Array) -> u32 {
+        let Some(items) = self.props.layers.get(layer_id) else {
             return 0;
         };
-        let count = buf.len() / 16;
-        if count > 0 {
-            unsafe {
-                let view = Float32Array::view(buf);
-                dst.set(&view, 0);
-            }
+        let count = items.len();
+        if count == 0 || (dst.length() as usize) < count * 4 {
+            return 0;
+        }
+        let mut flat = Vec::with_capacity(count * 4);
+        for item in items {
+            flat.extend_from_slice(&[item.x, item.y, item.z, item.cull_radius]);
+        }
+        unsafe {
+            let view = Float32Array::view(&flat);
+            dst.set(&view, 0);
         }
         count as u32
     }
@@ -387,32 +414,19 @@ impl WorldEngine {
     }
 
     pub fn take_opt_positions(&mut self) -> Vec<f32> {
-        self.opt_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.positions))
-            .unwrap_or_default()
+        self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.positions)).unwrap_or_default()
     }
 
     pub fn take_opt_normals(&mut self) -> Vec<f32> {
-        self.opt_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.normals))
-            .unwrap_or_default()
+        self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.normals)).unwrap_or_default()
     }
 
     pub fn take_opt_uvs(&mut self) -> Vec<f32> {
-        self.opt_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.uvs))
-            .unwrap_or_default()
+        self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.uvs)).unwrap_or_default()
     }
 
     pub fn take_opt_indices(&mut self) -> Vec<u32> {
-        let out = self
-            .opt_mesh
-            .as_mut()
-            .map(|m| std::mem::take(&mut m.indices))
-            .unwrap_or_default();
+        let out = self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.indices)).unwrap_or_default();
         self.opt_mesh = None;
         out
     }
@@ -422,9 +436,7 @@ impl WorldEngine {
     }
 
     pub fn chunk_layer_count(&self, cx: usize, cz: usize, layer_id: usize) -> u32 {
-        self.props
-            .chunk_layer_slice(cx, cz, layer_id)
-            .map_or(0, |s| (s.len() / 16) as u32)
+        self.props.chunk_layer_slice(cx, cz, layer_id).map_or(0, |s| (s.len() / 16) as u32)
     }
 
     pub fn write_chunk_layer_matrices(
@@ -438,7 +450,7 @@ impl WorldEngine {
             return 0;
         };
         let count = buf.len() / 16;
-        if count > 0 {
+        if count > 0 && (dst.length() as usize) >= buf.len() {
             unsafe {
                 let view = Float32Array::view(buf);
                 dst.set(&view, 0);
@@ -462,5 +474,75 @@ impl WorldEngine {
         };
         out_bounds[..6].copy_from_slice(&bounds);
         true
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_terrain_height_5_sync_points() {
+        let eng = WorldEngine::new().expect("WorldEngine::new");
+        let points = [
+            (0.0, 0.0),
+            (123.4, -567.8),
+            (-4096.2, 8192.5),
+            (50000.0, -50000.0),
+            (64.0, 64.0),
+        ];
+
+        assert!((eng.get_terrain_height(0.0, 0.0) - 0.8).abs() < 1e-12);
+        for (x, z) in points {
+            let h = eng.get_terrain_height(x, z);
+            let b = biome::sample_biome(x, z, eng.get_world_seed());
+            let sum = b.weights[0] + b.weights[1] + b.weights[2] + b.weights[3];
+            assert!(h.is_finite(), "height must be finite at ({x}, {z})");
+            assert!((sum - 1.0).abs() < 1e-4, "weights sum={sum} at ({x}, {z})");
+            println!(
+                "RUST POINT ({:.1}, {:.1}) => height={:.15} biome={:?}",
+                x, z, h, b.id
+            );
+        }
+    }
+
+    #[test]
+    fn test_seed_override_infinite_chunks_and_lru() {
+        let mut eng = WorldEngine::new_with_seed(123456789).expect("new_with_seed");
+        assert_eq!(eng.get_world_seed(), 123456789);
+        let h1 = eng.get_terrain_height(500.0, -300.0);
+        eng.set_world_seed(20261130);
+        assert_eq!(eng.get_world_seed(), 20261130);
+        let h2 = eng.get_terrain_height(500.0, -300.0);
+        assert!((h1 - h2).abs() > 1e-4);
+
+        let min_h = eng.build_infinite_terrain_chunk(0, 0, 16, 2.0);
+        assert!(min_h.is_finite());
+        let pos = eng.take_terrain_positions();
+        let weights = eng.take_terrain_biome_weights();
+        let idx = eng.take_terrain_indices();
+        let vert_count = pos.len() / 3;
+        assert_eq!(weights.len(), vert_count * 4);
+        assert!(!idx.is_empty());
+
+        eng.build_chunk_props(2, -3);
+        let mut total_mats = 0usize;
+        for layer_id in 0..LAYER_COUNT {
+            let mats = eng.take_chunk_layer_matrices(layer_id);
+            assert_eq!(mats.len() % 16, 0);
+            total_mats += mats.len() / 16;
+        }
+        assert!(total_mats > 0);
+
+        let mut pose = [0.0f64; 5];
+        for i in 0..160 {
+            let wx = (i as f64) * 64.0 + 12.0;
+            let wz = -(i as f64) * 64.0 - 8.0;
+            eng.resolve_entity_pose_3d(wx, wz, 0.5, 1.1, 0.8, 2.2, 0.9, &mut pose);
+            assert!(pose[1].is_finite());
+        }
+        eng.resolve_entity_pose_3d(50000.0, -50000.0, 0.0, 1.0, 0.8, 2.0, 0.8, &mut pose);
+        assert!((pose[0] - 50000.0).abs() < 25.0);
+        assert!((pose[2] + 50000.0).abs() < 25.0);
     }
 }

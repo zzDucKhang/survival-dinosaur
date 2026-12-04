@@ -4,6 +4,7 @@ import {
   WORLD_CONFIG,
 } from "../../config/world";
 import { getLoadedWorldMathEngine } from "../../engine/wasmBridge";
+import { buildMinimapInWorker } from "../../engine/workers/wasmWorkerClient";
 import {
   bloodTrailsMutable,
   foodsMutable,
@@ -35,12 +36,10 @@ function drawLabelPill(
   const h = 16;
   const rx = Math.max(4, Math.min(MAP_PX - w - 4, cx - w / 2));
   const ry = Math.max(4, Math.min(MAP_PX - h - 4, baselineY - 12));
-
   ctx.fillStyle = "rgba(2, 6, 23, 0.74)";
   ctx.beginPath();
   ctx.roundRect(rx, ry, w, h, 4);
   ctx.fill();
-
   ctx.fillStyle = color;
   ctx.fillText(text, rx + w / 2, ry + 12);
   return { x1: rx - 2, y1: ry - 2, x2: rx + w + 2, y2: ry + h + 2 };
@@ -51,7 +50,6 @@ function rectsOverlap(a: LabelRect, b: LabelRect): boolean {
 }
 
 export const MAP_PX = 600;
-
 let cachedTerrainCanvas: HTMLCanvasElement | null = null;
 let prewarmScheduled = false;
 
@@ -61,7 +59,11 @@ export function scheduleTerrainPrewarm(): void {
   }
   prewarmScheduled = true;
   const run = () => {
-    getOrBuildTerrainCanvas();
+    void buildMinimapInWorker(MAP_PX).then((rgba) => {
+      if (!cachedTerrainCanvas) {
+        getOrBuildTerrainCanvas(rgba);
+      }
+    });
   };
   const win = window as unknown as {
     requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => void;
@@ -88,9 +90,10 @@ export function mapToWorld(mx: number, my: number): [number, number] {
   return [Math.round(wx), Math.round(wz)];
 }
 
-export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
+export function getOrBuildTerrainCanvas(
+  precomputedRgba?: Uint8Array | null,
+): HTMLCanvasElement {
   if (cachedTerrainCanvas) return cachedTerrainCanvas;
-
   const offscreen = document.createElement("canvas");
   offscreen.width = MAP_PX;
   offscreen.height = MAP_PX;
@@ -98,8 +101,10 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
   if (!ctx) return offscreen;
 
   const img = ctx.createImageData(MAP_PX, MAP_PX);
-  const wasmMath = getLoadedWorldMathEngine();
-  const wasmRgba = wasmMath?.build_minimap_rgba(MAP_PX) ?? null;
+  const wasmRgba =
+    precomputedRgba ??
+    getLoadedWorldMathEngine()?.build_minimap_rgba(MAP_PX) ??
+    null;
 
   if (wasmRgba && wasmRgba.length === img.data.length) {
     img.data.set(wasmRgba);
@@ -109,7 +114,6 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
     const limit = WORLD_CONFIG.islandLimit;
     const invScale = limit / half;
     const data = img.data;
-
     for (let py = 0; py < MAP_PX; py += step) {
       const wz = Math.round(
         Math.max(-limit, Math.min(limit, (py + 1 - half) * invScale)),
@@ -119,11 +123,9 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
           Math.max(-limit, Math.min(limit, (px + 1 - half) * invScale)),
         );
         const h = getTerrainHeight(wx, wz);
-
         let r = 61;
         let g = 107;
         let b = 60;
-
         if (isInsideLake(wx, wz) && h < -0.25) {
           r = 14;
           g = 140;
@@ -153,14 +155,12 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
           g = 152;
           b = 166;
         }
-
-        const mod = ((h % 8) + 8) % 8;
-        if (mod < 0.32) {
+        const modVal = ((h % 8) + 8) % 8;
+        if (modVal < 0.32) {
           r = Math.max(0, r - 18);
           g = Math.max(0, g - 18);
           b = Math.max(0, b - 18);
         }
-
         for (let dy = 0; dy < step && py + dy < MAP_PX; dy++) {
           for (let dx = 0; dx < step && px + dx < MAP_PX; dx++) {
             const idx = ((py + dy) * MAP_PX + (px + dx)) * 4;
@@ -173,7 +173,6 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
       }
     }
   }
-
   ctx.putImageData(img, 0, 0);
 
   // Lưới tọa độ 6x6
@@ -203,7 +202,6 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
     ctx.fill();
     ctx.stroke();
   };
-
   drawLakeOutline(
     WORLD_CONFIG.oasisX,
     WORLD_CONFIG.oasisZ,
@@ -233,7 +231,6 @@ export function getOrBuildTerrainCanvas(): HTMLCanvasElement {
     { label: "🌿 Thung Lũng", x: -165, z: -28, color: "#bbf7d0" },
     { label: "⭐ Trung Tâm", x: 0, z: 36, color: "#fef08a" },
   ];
-
   LANDMARK_BOXES.length = 0;
   for (const lm of landmarks) {
     const [lx, ly] = worldToMap(lm.x, lm.z);
@@ -299,7 +296,6 @@ export function renderWorldMapFrame(
     color: string;
     priority: number;
   }> = [];
-
   for (const id in playersMutable) {
     if (id === myId) continue;
     const p = playersMutable[id];
@@ -307,7 +303,6 @@ export function renderWorldMapFrame(
     const [px, py] = worldToMap(p.x, p.z);
     const isPackmate = Boolean(!p.isAi && myPackId && p.packId === myPackId);
     const isHunting = p.aiState === "CHASE" || p.aiState === "ATTACK";
-
     ctx.fillStyle = isPackmate
       ? "#38bdf8"
       : isHunting
@@ -317,7 +312,6 @@ export function renderWorldMapFrame(
           : p.isAi
             ? "#a78bfa"
             : "#ef4444";
-
     const radius = isPackmate
       ? 6.2
       : !p.isAi
@@ -328,13 +322,11 @@ export function renderWorldMapFrame(
     ctx.beginPath();
     ctx.arc(px, py, radius, 0, Math.PI * 2);
     ctx.fill();
-
     if (isPackmate) {
       ctx.strokeStyle = "#ffffff";
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
-
     if (isPackmate || !p.isAi || (p.growth && p.growth >= 1.28)) {
       labelCandidates.push({
         name: p.name,
@@ -393,19 +385,16 @@ export function renderWorldMapFrame(
     ctx.lineTo(wx, wy);
     ctx.stroke();
     ctx.restore();
-
     const pulse = 9 + Math.sin(now * 0.008) * 3.5;
     ctx.strokeStyle = "#fde047";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(wx, wy, pulse, 0, Math.PI * 2);
     ctx.stroke();
-
     ctx.fillStyle = "#facc15";
     ctx.beginPath();
     ctx.arc(wx, wy, 5, 0, Math.PI * 2);
     ctx.fill();
-
     ctx.font = "bold 12px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
     ctx.fillStyle = "#fef08a";
@@ -420,7 +409,6 @@ export function renderWorldMapFrame(
   ctx.moveTo(meX, meY);
   ctx.lineTo(meX + Math.sin(rot) * 20, meY + Math.cos(rot) * 20);
   ctx.stroke();
-
   ctx.fillStyle = "#fde047";
   ctx.strokeStyle = "#0f172a";
   ctx.lineWidth = 2.2;

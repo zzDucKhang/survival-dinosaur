@@ -1,0 +1,278 @@
+import {
+  getLoadedWorldMathEngine,
+  loadWorldMathEngine,
+} from "../wasmBridge";
+import { buildFallbackInfiniteChunk } from "../wasmFallback";
+
+export interface SimplifiedBuffersResult {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+}
+
+export interface BuildInfiniteChunkRequest {
+  cx: number;
+  cz: number;
+  segs: number;
+  skirtDepth: number;
+  includeProps: boolean;
+}
+
+export interface InfiniteChunkBuildResult {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  colors: Float32Array;
+  biomeWeights: Float32Array;
+  indices: Uint32Array;
+  minHeight: number;
+  propLayers?: Float32Array[];
+}
+
+interface WorkerResponse {
+  id: number;
+  ok: boolean;
+  positions?: Float32Array;
+  normals?: Float32Array;
+  uvs?: Float32Array;
+  colors?: Float32Array;
+  biomeWeights?: Float32Array;
+  indices?: Uint32Array;
+  minHeight?: number;
+  propLayers?: Float32Array[];
+  rgba?: Uint8Array;
+}
+
+const LAYER_COUNT = 6;
+let worker: Worker | null = null;
+let workerDisabled = false;
+let nextId = 1;
+let desiredWorldSeed: number | null = null;
+const pending = new Map<number, (res: WorkerResponse | null) => void>();
+
+function ensureWorker(syncInitialSeed = true): Worker | null {
+  if (workerDisabled || typeof Worker === "undefined") return null;
+  if (worker) return worker;
+
+  try {
+    const w = new Worker(new URL("./wasmTaskWorker.ts", import.meta.url), {
+      type: "module",
+    });
+    w.onmessage = (event: MessageEvent<WorkerResponse>) => {
+      const res = event.data;
+      const resolver = pending.get(res.id);
+      if (resolver) {
+        pending.delete(res.id);
+        resolver(res);
+      }
+    };
+    w.onerror = () => {
+      workerDisabled = true;
+      for (const resolve of pending.values()) resolve(null);
+      pending.clear();
+      w.terminate();
+      worker = null;
+    };
+    worker = w;
+    if (syncInitialSeed && desiredWorldSeed !== null) {
+      w.postMessage({ id: 0, type: "setSeed", worldSeed: desiredWorldSeed });
+    }
+    return w;
+  } catch {
+    workerDisabled = true;
+    return null;
+  }
+}
+
+function sendTask(
+  payload: Record<string, unknown>,
+  transfers: Transferable[],
+): Promise<WorkerResponse | null> {
+  const w = ensureWorker(payload.type !== "setSeed");
+  if (!w) return Promise.resolve(null);
+
+  const id = nextId++;
+  return new Promise((resolve) => {
+    pending.set(id, resolve);
+    try {
+      w.postMessage({ ...payload, id }, transfers);
+    } catch {
+      pending.delete(id);
+      resolve(null);
+    }
+  });
+}
+
+async function getMathWithSyncedSeed() {
+  const math = getLoadedWorldMathEngine() ?? (await loadWorldMathEngine());
+  if (desiredWorldSeed !== null && math.get_world_seed() !== desiredWorldSeed) {
+    math.set_world_seed(desiredWorldSeed);
+  }
+  return math;
+}
+
+function collectMainThreadProps(
+  math: { build_chunk_props: (cx: number, cz: number) => void; take_chunk_layer_matrices: (id: number) => Float32Array },
+  cx: number,
+  cz: number,
+): Float32Array[] {
+  math.build_chunk_props(cx, cz);
+  const layers: Float32Array[] = [];
+  for (let i = 0; i < LAYER_COUNT; i++) {
+    layers.push(math.take_chunk_layer_matrices(i));
+  }
+  return layers;
+}
+
+/** Đồng bộ worldSeed cho Web Worker (tự lưu để áp lại nếu Worker khởi tạo sau). */
+export async function setWorkerWorldSeed(seed: number): Promise<boolean> {
+  if (!Number.isFinite(seed)) return false;
+  desiredWorldSeed = seed;
+  const res = await sendTask({ type: "setSeed", worldSeed: seed }, []);
+  return Boolean(res?.ok);
+}
+
+/** Sinh địa hình + props 1 chunk vô hạn trong Web Worker (Zero-Copy Transferables), tự fallback về Main Thread. */
+export async function buildInfiniteChunkInWorker(
+  req: BuildInfiniteChunkRequest,
+): Promise<InfiniteChunkBuildResult | null> {
+  const res = await sendTask(
+    {
+      type: "buildChunk",
+      cx: req.cx,
+      cz: req.cz,
+      segs: req.segs,
+      skirtDepth: req.skirtDepth,
+      includeProps: req.includeProps,
+    },
+    [],
+  );
+
+  if (
+    res &&
+    res.ok &&
+    res.positions &&
+    res.indices &&
+    res.positions.length > 0 &&
+    res.indices.length > 0
+  ) {
+    return {
+      positions: res.positions,
+      normals: res.normals ?? new Float32Array(0),
+      uvs: res.uvs ?? new Float32Array(0),
+      colors: res.colors ?? new Float32Array(0),
+      biomeWeights: res.biomeWeights ?? new Float32Array(0),
+      indices: res.indices,
+      minHeight: res.minHeight ?? 0,
+      propLayers: res.propLayers,
+    };
+  }
+
+  const math = await getMathWithSyncedSeed();
+  if (math.hasInfiniteWorld) {
+    const minHeight = math.build_infinite_terrain_chunk(
+      req.cx,
+      req.cz,
+      req.segs,
+      req.skirtDepth,
+    );
+    const positions = math.take_terrain_positions();
+    const normals = math.take_terrain_normals();
+    const uvs = math.take_terrain_uvs();
+    const colors = math.take_terrain_colors();
+    const biomeWeights = math.take_terrain_biome_weights();
+    const indices = math.take_terrain_indices();
+
+    if (positions.length > 0 && indices.length > 0) {
+      const propLayers = req.includeProps
+        ? collectMainThreadProps(math, req.cx, req.cz)
+        : undefined;
+      return {
+        positions,
+        normals,
+        uvs,
+        colors,
+        biomeWeights,
+        indices,
+        minHeight,
+        propLayers,
+      };
+    }
+  }
+
+  const fb = buildFallbackInfiniteChunk(req.cx, req.cz, req.segs, req.skirtDepth);
+  return {
+    ...fb,
+    propLayers: req.includeProps
+      ? Array.from({ length: LAYER_COUNT }, () => new Float32Array(0))
+      : undefined,
+  };
+}
+
+/** Sinh riêng 6 lớp prop matrices của 1 chunk khi chunk bước vào bán kính prop từ rìa ngoài. */
+export async function buildChunkPropsInWorker(
+  cx: number,
+  cz: number,
+): Promise<Float32Array[] | null> {
+  const res = await sendTask({ type: "buildProps", cx, cz }, []);
+  if (res && res.ok && Array.isArray(res.propLayers)) {
+    return res.propLayers;
+  }
+
+  const math = await getMathWithSyncedSeed();
+  if (!math.hasInfiniteWorld) return null;
+  return collectMainThreadProps(math, cx, cz);
+}
+
+/** Rút gọn lưới .glb trong Web Worker (Zero-Copy Transferables -> 0ms chặn Main Thread). */
+export async function simplifyMeshInWorker(
+  positions: Float32Array,
+  normals: Float32Array,
+  uvs: Float32Array,
+  indices: Uint32Array,
+  targetTris: number,
+  alphaMask: boolean,
+): Promise<SimplifiedBuffersResult | null> {
+  const res = await sendTask(
+    {
+      type: "simplify",
+      positions,
+      normals,
+      uvs,
+      indices,
+      targetTris,
+      alphaMask,
+    },
+    [positions.buffer, normals.buffer, uvs.buffer, indices.buffer],
+  );
+
+  if (
+    !res ||
+    !res.ok ||
+    !res.positions ||
+    !res.indices ||
+    res.positions.length === 0 ||
+    res.indices.length === 0
+  ) {
+    return null;
+  }
+
+  return {
+    positions: res.positions,
+    normals: res.normals ?? new Float32Array(0),
+    uvs: res.uvs ?? new Float32Array(0),
+    indices: res.indices,
+  };
+}
+
+/** Dựng bản đồ toàn đảo RGBA 600×600 trong Web Worker ngoài Main Thread. */
+export async function buildMinimapInWorker(
+  pxSize: number,
+): Promise<Uint8Array | null> {
+  const res = await sendTask({ type: "minimap", pxSize }, []);
+  if (!res || !res.ok || !res.rgba || res.rgba.length === 0) {
+    return null;
+  }
+  return res.rgba;
+}

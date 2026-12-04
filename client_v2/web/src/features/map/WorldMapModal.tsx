@@ -100,8 +100,7 @@ export const WorldMapModal: React.FC = () => {
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(2, 6, 23, 0.76)",
-        backdropFilter: "blur(3px)",
+        background: "rgba(2, 6, 23, 0.86)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",

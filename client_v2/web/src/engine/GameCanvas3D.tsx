@@ -8,6 +8,8 @@ import { PlayerInputController } from "./controller/playerInput";
 import { PlayerMovementController } from "./controller/playerMovement";
 import { DinoEntityManager } from "./entities/dinoEntities";
 import { WorldItemsManager } from "./entities/worldItems";
+import { HighQualityPostPipeline } from "./postProcessing";
+import { prewarmScenePipelines } from "./prewarm";
 import {
   createGameRenderer,
   shadowTypeForQuality,
@@ -64,6 +66,7 @@ export const GameCanvas3D: React.FC = () => {
         scene,
         math,
         loader,
+        assets.ktx2Loader,
         camera,
         renderer,
         appliedQuality,
@@ -73,9 +76,26 @@ export const GameCanvas3D: React.FC = () => {
       const weatherFx = new WeatherFxManager(scene);
       const scentFx = new ScentFxManager(scene, math);
       const combatFx = new CombatFxManager(scene);
+      const postPipeline = new HighQualityPostPipeline(renderer, scene, camera);
       const input = new PlayerInputController(renderer.domElement);
       const movement = new PlayerMovementController(math);
       const orbitCam = new OrbitCameraController(math);
+
+      // Biên dịch sẵn toàn bộ shader TSL/WGSL trước khung hình đầu tiên
+      await prewarmScenePipelines(renderer, scene, camera);
+      if (disposed) {
+        input.detach();
+        postPipeline.dispose();
+        world.dispose();
+        dinoEntities.dispose();
+        worldItems.dispose();
+        weatherFx.dispose();
+        scentFx.dispose();
+        combatFx.dispose();
+        assets.dispose();
+        renderer.dispose();
+        return;
+      }
 
       const onResize = () => {
         const w = window.innerWidth;
@@ -96,6 +116,7 @@ export const GameCanvas3D: React.FC = () => {
       let prevModel = "";
       let frameCount = 0;
       let fpsWindowStart = prevTime;
+      let lastMapRenderMs = 0;
 
       const loop = (now: number) => {
         if (disposed) return;
@@ -154,6 +175,14 @@ export const GameCanvas3D: React.FC = () => {
           orbitCam.updateLobby(dt, camera, input);
         }
 
+        // Khi bản đồ toàn màn hình [M] đang mở, hạ render 3D xuống ~15 FPS để tiết kiệm GPU
+        if (st.isMapOpen) {
+          lowFpsStreak = 0;
+          highFpsStreak = 0;
+          if (now - lastMapRenderMs < 66) return;
+          lastMapRenderMs = now;
+        }
+
         const focusPos = st.isJoined ? movement.pos : camera.position;
         world.update(
           dt,
@@ -182,7 +211,7 @@ export const GameCanvas3D: React.FC = () => {
         scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
 
-        renderer.render(scene, camera);
+        postPipeline.render(st.graphicsQuality);
 
         frameCount++;
         const fpsElapsed = now - fpsWindowStart;
@@ -191,25 +220,27 @@ export const GameCanvas3D: React.FC = () => {
           frameCount = 0;
           fpsWindowStart = now;
 
-          if (nextFps < 45) {
-            lowFpsStreak++;
-            highFpsStreak = 0;
-            if (lowFpsStreak >= 3 && dprScale > 0.85) {
-              dprScale = Math.max(0.85, Math.round((dprScale - 0.05) * 100) / 100);
-              renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+          if (!st.isMapOpen) {
+            if (nextFps < 45) {
+              lowFpsStreak++;
+              highFpsStreak = 0;
+              if (lowFpsStreak >= 3 && dprScale > 0.85) {
+                dprScale = Math.max(0.85, Math.round((dprScale - 0.05) * 100) / 100);
+                renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+                lowFpsStreak = 0;
+              }
+            } else if (nextFps >= 56) {
+              highFpsStreak++;
               lowFpsStreak = 0;
-            }
-          } else if (nextFps >= 56) {
-            highFpsStreak++;
-            lowFpsStreak = 0;
-            if (highFpsStreak >= 4 && dprScale < 1.0) {
-              dprScale = Math.min(1.0, Math.round((dprScale + 0.05) * 100) / 100);
-              renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+              if (highFpsStreak >= 4 && dprScale < 1.0) {
+                dprScale = Math.min(1.0, Math.round((dprScale + 0.05) * 100) / 100);
+                renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+                highFpsStreak = 0;
+              }
+            } else {
+              lowFpsStreak = 0;
               highFpsStreak = 0;
             }
-          } else {
-            lowFpsStreak = 0;
-            highFpsStreak = 0;
           }
 
           if (st.fps !== nextFps) {
@@ -219,7 +250,8 @@ export const GameCanvas3D: React.FC = () => {
             const info = renderer.info.render;
             const kTris = (info.triangles / 1000).toFixed(1);
             const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
-            perfRef.current.textContent = `${backendLabel}+${wasmLabel} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
+            const fxTag = postPipeline.isPostActive ? "+POST" : "";
+            perfRef.current.textContent = `${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };
@@ -230,6 +262,7 @@ export const GameCanvas3D: React.FC = () => {
         cancelAnimationFrame(rafId);
         window.removeEventListener("resize", onResize);
         input.detach();
+        postPipeline.dispose();
         world.dispose();
         dinoEntities.dispose();
         worldItems.dispose();

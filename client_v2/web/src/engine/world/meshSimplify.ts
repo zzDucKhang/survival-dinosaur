@@ -1,11 +1,11 @@
 import * as THREE from "three";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { simplifyMeshInWorker } from "../workers/wasmWorkerClient";
 import {
   getCachedSimplifiedGeometry,
   saveCachedSimplifiedGeometry,
 } from "./meshCacheDb";
 
-/** Giải phóng các texture PBR (normal/roughness/ao) không dùng sau khi chuyển sang MeshLambertMaterial. */
 export function disposeUnusedStandardMaps(
   mat: THREE.Material | THREE.Material[],
 ): void {
@@ -28,24 +28,18 @@ export function getGeometryTriangleCount(geom: THREE.BufferGeometry): number {
   return geom.index ? Math.floor(geom.index.count / 3) : Math.floor(pos.count / 3);
 }
 
-/** Rút gọn BufferGeometry (hỗ trợ cả InterleavedBufferAttribute của GLB) bằng lõi Rust WASM. */
-export function simplifyGeometryWithWasm(
-  math: IWorldMathEngine,
-  srcGeom: THREE.BufferGeometry,
-  targetTris: number,
-  alphaMask: boolean,
-): THREE.BufferGeometry {
-  const origTris = getGeometryTriangleCount(srcGeom);
-  if (!math.hasMeshOpt || origTris <= targetTris || targetTris <= 0) {
-    return srcGeom;
-  }
-
+function extractRawMeshBuffers(srcGeom: THREE.BufferGeometry): {
+  positions: Float32Array;
+  normals: Float32Array;
+  uvs: Float32Array;
+  indices: Uint32Array;
+} | null {
   const posAttr = srcGeom.getAttribute("position");
+  if (!posAttr || posAttr.count === 0) return null;
   const normAttr = srcGeom.getAttribute("normal");
   const uvAttr = srcGeom.getAttribute("uv");
-  if (!posAttr || posAttr.count === 0) return srcGeom;
-
   const vertCount = posAttr.count;
+
   const positions = new Float32Array(vertCount * 3);
   const normals = normAttr ? new Float32Array(vertCount * 3) : new Float32Array(0);
   const uvs = uvAttr ? new Float32Array(vertCount * 2) : new Float32Array(0);
@@ -71,19 +65,52 @@ export function simplifyGeometryWithWasm(
   if (srcGeom.index) {
     const raw = srcGeom.index.array;
     indices = new Uint32Array(raw.length);
-    for (let i = 0; i < raw.length; i++) {
-      indices[i] = raw[i];
-    }
+    for (let i = 0; i < raw.length; i++) indices[i] = raw[i];
   } else {
     indices = new Uint32Array(vertCount);
     for (let i = 0; i < vertCount; i++) indices[i] = i;
   }
+  return { positions, normals, uvs, indices };
+}
+
+function buildGeometryFromBuffers(
+  outPos: Float32Array,
+  outNorm: Float32Array,
+  outUv: Float32Array,
+  outIdx: Uint32Array,
+): THREE.BufferGeometry {
+  const outGeom = new THREE.BufferGeometry();
+  outGeom.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
+  if (outNorm.length > 0) {
+    outGeom.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
+  }
+  if (outUv.length > 0) {
+    outGeom.setAttribute("uv", new THREE.BufferAttribute(outUv, 2));
+  }
+  outGeom.setIndex(new THREE.BufferAttribute(outIdx, 1));
+  outGeom.computeBoundingSphere();
+  outGeom.computeBoundingBox();
+  return outGeom;
+}
+
+export function simplifyGeometryWithWasm(
+  math: IWorldMathEngine,
+  srcGeom: THREE.BufferGeometry,
+  targetTris: number,
+  alphaMask: boolean,
+): THREE.BufferGeometry {
+  const origTris = getGeometryTriangleCount(srcGeom);
+  if (!math.hasMeshOpt || origTris <= targetTris || targetTris <= 0) {
+    return srcGeom;
+  }
+  const raw = extractRawMeshBuffers(srcGeom);
+  if (!raw) return srcGeom;
 
   const outTris = math.simplify_env_mesh(
-    positions,
-    normals,
-    uvs,
-    indices,
+    raw.positions,
+    raw.normals,
+    raw.uvs,
+    raw.indices,
     targetTris,
     alphaMask,
   );
@@ -95,17 +122,10 @@ export function simplifyGeometryWithWasm(
   const outIdx = math.take_opt_indices();
   if (outPos.length === 0 || outIdx.length === 0) return srcGeom;
 
-  const outGeom = new THREE.BufferGeometry();
-  outGeom.setAttribute("position", new THREE.BufferAttribute(outPos, 3));
-  outGeom.setAttribute("normal", new THREE.BufferAttribute(outNorm, 3));
-  outGeom.setAttribute("uv", new THREE.BufferAttribute(outUv, 2));
-  outGeom.setIndex(new THREE.BufferAttribute(outIdx, 1));
-  outGeom.computeBoundingSphere();
-  outGeom.computeBoundingBox();
-  return outGeom;
+  return buildGeometryFromBuffers(outPos, outNorm, outUv, outIdx);
 }
 
-/** Rút gọn hình học qua Rust WASM kèm bộ nhớ đệm IndexedDB (tránh rút gọn lại từ lần tải sau). */
+/** Rút gọn hình học trong Web Worker ngoài Main Thread + lưu đệm IndexedDB. */
 export async function simplifyGeometryCached(
   math: IWorldMathEngine,
   srcGeom: THREE.BufferGeometry,
@@ -119,16 +139,34 @@ export async function simplifyGeometryCached(
   }
 
   const cached = await getCachedSimplifiedGeometry(cacheKey);
-  if (cached) {
-    return cached;
+  if (cached) return cached;
+
+  let simplified: THREE.BufferGeometry | null = null;
+  if (math.hasMeshOpt) {
+    const raw = extractRawMeshBuffers(srcGeom);
+    if (raw) {
+      const workerRes = await simplifyMeshInWorker(
+        raw.positions,
+        raw.normals,
+        raw.uvs,
+        raw.indices,
+        targetTris,
+        alphaMask,
+      );
+      if (workerRes) {
+        simplified = buildGeometryFromBuffers(
+          workerRes.positions,
+          workerRes.normals,
+          workerRes.uvs,
+          workerRes.indices,
+        );
+      }
+    }
   }
 
-  const simplified = simplifyGeometryWithWasm(
-    math,
-    srcGeom,
-    targetTris,
-    alphaMask,
-  );
+  if (!simplified) {
+    simplified = simplifyGeometryWithWasm(math, srcGeom, targetTris, alphaMask);
+  }
   if (simplified !== srcGeom) {
     void saveCachedSimplifiedGeometry(cacheKey, simplified);
   }

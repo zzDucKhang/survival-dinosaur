@@ -680,7 +680,7 @@ fn push_shore_ring(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compose_slope_aligned_mat4(
+pub(crate) fn compose_slope_aligned_mat4(
     tx: f32,
     ty: f32,
     tz: f32,
@@ -718,7 +718,7 @@ fn compose_slope_aligned_mat4(
 }
 
 #[allow(clippy::too_many_arguments)]
-fn compose_mat4(
+pub(crate) fn compose_mat4(
     tx: f32,
     ty: f32,
     tz: f32,

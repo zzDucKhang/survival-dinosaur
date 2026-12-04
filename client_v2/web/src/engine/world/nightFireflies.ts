@@ -55,6 +55,7 @@ export class NightFirefliesSystem {
   private lastWrapX = 99999;
   private lastWrapZ = 99999;
   private lastQuality: GraphicsQuality | null = null;
+  private forceInvalidate = false;
 
   constructor(scene: THREE.Scene, math: IWorldMathEngine) {
     this.scene = scene;
@@ -133,6 +134,7 @@ export class NightFirefliesSystem {
   }
 
   private wrapFieldAround(cx: number, cz: number, count: number, forceAll: boolean): void {
+    const infinite = WORLD_CONFIG.infiniteWorld;
     const islandLim = WORLD_CONFIG.islandLimit - 8;
     let changed = false;
 
@@ -148,7 +150,7 @@ export class NightFirefliesSystem {
       changed = true;
       this.posSize[po] = wx;
       this.posSize[po + 2] = wz;
-      if (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim) {
+      if (!infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim)) {
         this.posSize[po + 1] = -30;
         continue;
       }
@@ -162,6 +164,12 @@ export class NightFirefliesSystem {
       this.posAttr.addUpdateRange(0, count * 4);
       this.posAttr.needsUpdate = true;
     }
+  }
+
+  public invalidate(): void {
+    this.forceInvalidate = true;
+    this.lastWrapX = 99999;
+    this.lastWrapZ = 99999;
   }
 
   public update(
@@ -191,10 +199,12 @@ export class NightFirefliesSystem {
 
     const dx = focusPos.x - this.lastWrapX;
     const dz = focusPos.z - this.lastWrapZ;
-    if (qualityChanged || dx * dx + dz * dz > 16) {
+    const forceAll = this.forceInvalidate || qualityChanged;
+    if (forceAll || dx * dx + dz * dz > 16) {
+      this.forceInvalidate = false;
       this.lastWrapX = focusPos.x;
       this.lastWrapZ = focusPos.z;
-      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, qualityChanged);
+      this.wrapFieldAround(focusPos.x, focusPos.z, activeCount, forceAll);
     }
 
     const e = camera.matrixWorld.elements;

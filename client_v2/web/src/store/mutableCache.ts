@@ -1,3 +1,4 @@
+import { WORLD_CONFIG } from "../config/world";
 import type { BloodTrail, CombatEvent, FoodItem, PlayerData } from "../types";
 
 export const playersMutable: Record<string, PlayerData> = {};
@@ -15,6 +16,7 @@ export const syncGuardsMutable = {
 
 /** Trạng thái nội bộ 60 FPS dùng chung giữa React HUD và bộ dựng hình 3D Three.js */
 export const localEngineMutable = {
+  worldSeed: WORLD_CONFIG.worldSeed ?? 20261130,
   inputBlockedByUi: false,
   scentRemaining: 0,
   foodsVersion: 0,

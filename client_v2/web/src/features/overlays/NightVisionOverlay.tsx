@@ -33,7 +33,6 @@ export const NightVisionOverlay: React.FC = () => {
         background: isDaytime
           ? "radial-gradient(circle, transparent 58%, rgba(6, 78, 59, 0.22) 100%)"
           : "radial-gradient(circle, rgba(16, 185, 129, 0.03) 36%, rgba(2, 18, 14, 0.52) 82%, rgba(0, 6, 5, 0.80) 100%)",
-        boxShadow: "inset 0 0 90px rgba(6, 78, 59, 0.35)",
         zIndex: 45,
       }}
     >

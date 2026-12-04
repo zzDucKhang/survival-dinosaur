@@ -1,8 +1,31 @@
+import { getLoadedWorldMathEngine } from "../engine/wasmBridge";
 import { scheduleTerrainPrewarm } from "../features/map/mapRenderer";
 import type { GraphicsQuality, ServerInboundMsg } from "../types";
 import { localEngineMutable, localTransformMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
 import { soundEngine } from "./soundEngine";
+
+function resolveWebSocketUrl(): string {
+  const envWs = import.meta.env.VITE_WS_URL?.trim();
+  if (typeof window === "undefined") {
+    return envWs || "/ws";
+  }
+
+  const params = new URLSearchParams(window.location.search);
+  const queryWs = (params.get("ws") || params.get("server") || "").trim();
+  if (queryWs) {
+    return queryWs;
+  }
+  if (envWs) {
+    return envWs;
+  }
+
+  const wsProto = window.location.protocol === "https:" ? "wss:" : "ws:";
+  if (window.location.port === "5173") {
+    return `${wsProto}//${window.location.hostname}:8080/ws`;
+  }
+  return `${wsProto}//${window.location.host}/ws`;
+}
 
 class DirectGameSocket {
   private ws: WebSocket | null = null;
@@ -13,19 +36,7 @@ class DirectGameSocket {
   private lastLocalSpecialAt = 0;
 
   constructor() {
-    if (typeof window !== "undefined") {
-      const params = new URLSearchParams(window.location.search);
-      const custom = params.get("server") || params.get("ws");
-      if (custom) {
-        this.url = custom;
-      } else {
-        const proto = window.location.protocol === "https:" ? "wss" : "ws";
-        const host = window.location.hostname || "127.0.0.1";
-        this.url = `${proto}://${host}:8080/ws`;
-      }
-    } else {
-      this.url = "ws://127.0.0.1:8080/ws";
-    }
+    this.url = resolveWebSocketUrl();
   }
 
   public getUrl(): string {
@@ -112,6 +123,10 @@ class DirectGameSocket {
     if (msg.type === "INIT") {
       if (msg.id) {
         store.setMyId(msg.id);
+      }
+      if (typeof msg.worldSeed === "number" && Number.isFinite(msg.worldSeed)) {
+        localEngineMutable.worldSeed = msg.worldSeed;
+        getLoadedWorldMathEngine()?.set_world_seed(msg.worldSeed);
       }
       store.setJoined(true);
       scheduleTerrainPrewarm();

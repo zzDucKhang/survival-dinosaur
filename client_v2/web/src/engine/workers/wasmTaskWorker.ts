@@ -1,0 +1,275 @@
+interface RawWorkerRust {
+  set_world_seed?: (seed: bigint | number) => void;
+  build_infinite_terrain_chunk?: (
+    cx: number,
+    cz: number,
+    segs: number,
+    skirtDepth: number,
+  ) => number;
+  take_terrain_positions?: () => Float32Array;
+  take_terrain_normals?: () => Float32Array;
+  take_terrain_uvs?: () => Float32Array;
+  take_terrain_colors?: () => Float32Array;
+  take_terrain_biome_weights?: () => Float32Array;
+  take_terrain_indices?: () => Uint32Array;
+  build_chunk_props?: (cx: number, cz: number) => void;
+  take_chunk_layer_matrices?: (layerId: number) => Float32Array;
+  simplify_env_mesh?: (
+    pos: Float32Array,
+    norm: Float32Array,
+    uv: Float32Array,
+    idx: Uint32Array,
+    targetTris: number,
+    alphaMask: boolean,
+  ) => number;
+  take_opt_positions?: () => Float32Array;
+  take_opt_normals?: () => Float32Array;
+  take_opt_uvs?: () => Float32Array;
+  take_opt_indices?: () => Uint32Array;
+  build_minimap_rgba?: (pxSize: number) => Uint8Array;
+}
+
+interface WasmPkgShape {
+  default: () => Promise<unknown>;
+  WorldEngine: new () => RawWorkerRust;
+}
+
+type WorkerRequest =
+  | { id: number; type: "setSeed"; worldSeed: number | string | bigint }
+  | {
+      id: number;
+      type: "buildChunk";
+      cx: number;
+      cz: number;
+      segs: number;
+      skirtDepth: number;
+      includeProps: boolean;
+    }
+  | { id: number; type: "buildProps"; cx: number; cz: number }
+  | {
+      id: number;
+      type: "simplify";
+      positions: Float32Array;
+      normals: Float32Array;
+      uvs: Float32Array;
+      indices: Uint32Array;
+      targetTris: number;
+      alphaMask: boolean;
+    }
+  | { id: number; type: "minimap"; pxSize: number };
+
+const LAYER_COUNT = 6;
+const wasmLoaders = import.meta.glob("../../wasm-pkg/dino_wasm_core.js");
+let enginePromise: Promise<RawWorkerRust | null> | null = null;
+let pendingWorldSeed: number | string | bigint | null = null;
+
+function applySeedToEngine(
+  eng: RawWorkerRust,
+  seed: number | string | bigint,
+): boolean {
+  if (typeof eng.set_world_seed !== "function") return false;
+  try {
+    const big =
+      typeof seed === "bigint"
+        ? seed
+        : typeof seed === "string"
+          ? BigInt(seed)
+          : BigInt(Math.trunc(seed));
+    eng.set_world_seed(big);
+    return true;
+  } catch {
+    try {
+      eng.set_world_seed(Number(seed));
+      return true;
+    } catch {
+      return false;
+    }
+  }
+}
+
+function collectTransfers(arrays: ArrayBufferView[]): Transferable[] {
+  const seen = new Set<ArrayBuffer>();
+  const out: Transferable[] = [];
+  for (const view of arrays) {
+    const buf = view.buffer;
+    if (view.byteLength > 0 && buf instanceof ArrayBuffer && !seen.has(buf)) {
+      seen.add(buf);
+      out.push(buf);
+    }
+  }
+  return out;
+}
+
+function takeChunkProps(
+  eng: RawWorkerRust,
+  cx: number,
+  cz: number,
+): Float32Array[] {
+  if (!eng.build_chunk_props || !eng.take_chunk_layer_matrices) return [];
+  eng.build_chunk_props(cx, cz);
+  const layers: Float32Array[] = [];
+  for (let i = 0; i < LAYER_COUNT; i++) {
+    layers.push(eng.take_chunk_layer_matrices(i));
+  }
+  return layers;
+}
+
+function getWorkerEngine(): Promise<RawWorkerRust | null> {
+  if (!enginePromise) {
+    enginePromise = (async () => {
+      const loader = wasmLoaders["../../wasm-pkg/dino_wasm_core.js"];
+      if (!loader) return null;
+      try {
+        const mod = (await loader()) as WasmPkgShape;
+        await mod.default();
+        const eng = new mod.WorldEngine();
+        if (pendingWorldSeed !== null) {
+          applySeedToEngine(eng, pendingWorldSeed);
+        }
+        return eng;
+      } catch {
+        return null;
+      }
+    })();
+  }
+  return enginePromise;
+}
+
+self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
+  const req = event.data;
+  if (req.type === "setSeed") {
+    pendingWorldSeed = req.worldSeed;
+  }
+
+  const eng = await getWorkerEngine();
+  if (!eng) {
+    self.postMessage({ id: req.id, ok: false });
+    return;
+  }
+
+  try {
+    if (req.type === "setSeed") {
+      const ok = applySeedToEngine(eng, req.worldSeed);
+      self.postMessage({ id: req.id, ok });
+      return;
+    }
+
+    if (req.type === "buildChunk") {
+      if (
+        !eng.build_infinite_terrain_chunk ||
+        !eng.take_terrain_positions ||
+        !eng.take_terrain_normals ||
+        !eng.take_terrain_uvs ||
+        !eng.take_terrain_colors ||
+        !eng.take_terrain_indices
+      ) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      const minHeight = eng.build_infinite_terrain_chunk(
+        req.cx,
+        req.cz,
+        req.segs,
+        req.skirtDepth,
+      );
+      const positions = eng.take_terrain_positions();
+      const normals = eng.take_terrain_normals();
+      const uvs = eng.take_terrain_uvs();
+      const colors = eng.take_terrain_colors();
+      const biomeWeights =
+        eng.take_terrain_biome_weights?.() ?? new Float32Array(0);
+      const indices = eng.take_terrain_indices();
+
+      if (positions.length === 0 || indices.length === 0) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+
+      const propLayers = req.includeProps
+        ? takeChunkProps(eng, req.cx, req.cz)
+        : undefined;
+      const transfers = collectTransfers([
+        positions,
+        normals,
+        uvs,
+        colors,
+        biomeWeights,
+        indices,
+        ...(propLayers ?? []),
+      ]);
+      self.postMessage(
+        {
+          id: req.id,
+          ok: true,
+          positions,
+          normals,
+          uvs,
+          colors,
+          biomeWeights,
+          indices,
+          minHeight,
+          propLayers,
+        },
+        { transfer: transfers },
+      );
+      return;
+    }
+
+    if (req.type === "buildProps") {
+      if (!eng.build_chunk_props || !eng.take_chunk_layer_matrices) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      const propLayers = takeChunkProps(eng, req.cx, req.cz);
+      const transfers = collectTransfers(propLayers);
+      self.postMessage(
+        { id: req.id, ok: true, propLayers },
+        { transfer: transfers },
+      );
+      return;
+    }
+
+    if (req.type === "simplify") {
+      if (!eng.simplify_env_mesh) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      const outTris = eng.simplify_env_mesh(
+        req.positions,
+        req.normals,
+        req.uvs,
+        req.indices,
+        req.targetTris,
+        req.alphaMask,
+      );
+      if (outTris <= 0) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      const positions = eng.take_opt_positions?.() ?? new Float32Array(0);
+      const normals = eng.take_opt_normals?.() ?? new Float32Array(0);
+      const uvs = eng.take_opt_uvs?.() ?? new Float32Array(0);
+      const indices = eng.take_opt_indices?.() ?? new Uint32Array(0);
+      const transfers = collectTransfers([positions, normals, uvs, indices]);
+      self.postMessage(
+        { id: req.id, ok: true, positions, normals, uvs, indices },
+        { transfer: transfers },
+      );
+      return;
+    }
+
+    if (req.type === "minimap") {
+      const rgba = eng.build_minimap_rgba?.(req.pxSize);
+      if (!rgba || rgba.length === 0) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      self.postMessage(
+        { id: req.id, ok: true, rgba },
+        { transfer: [rgba.buffer] },
+      );
+    }
+  } catch {
+    self.postMessage({ id: req.id, ok: false });
+  }
+};

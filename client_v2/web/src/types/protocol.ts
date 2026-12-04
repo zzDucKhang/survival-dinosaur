@@ -11,6 +11,7 @@ import type {
 export interface ServerInboundMsg {
   type: "INIT" | "SYNC";
   id?: string;
+  worldSeed?: number;
   players?: Record<string, PlayerData>;
   foods?: Record<string, FoodItem>;
   bloodTrails?: BloodTrail[];

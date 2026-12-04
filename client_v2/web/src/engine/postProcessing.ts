@@ -1,0 +1,110 @@
+import * as THREE from "three";
+import {
+  directionToColor,
+  float,
+  mix,
+  mrt,
+  normalView,
+  output,
+  pass,
+  vec4,
+} from "three/tsl";
+import { RenderPipeline } from "three/webgpu";
+import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
+import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
+import type { GraphicsQuality } from "../types";
+import type { GameRenderer } from "./rendererFactory";
+
+export class HighQualityPostPipeline {
+  private readonly renderer: GameRenderer;
+  private readonly scene: THREE.Scene;
+  private readonly camera: THREE.PerspectiveCamera;
+  private pipeline: RenderPipeline | null = null;
+  private failed = false;
+  private active = false;
+
+  constructor(
+    renderer: GameRenderer,
+    scene: THREE.Scene,
+    camera: THREE.PerspectiveCamera,
+  ) {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+  }
+
+  public get isPostActive(): boolean {
+    return this.active;
+  }
+
+  private ensureInitialized(): boolean {
+    if (this.pipeline) return true;
+    if (this.failed) return false;
+
+    try {
+      const scenePass = pass(this.scene, this.camera);
+      scenePass.setMRT(
+        mrt({
+          output,
+          normal: directionToColor(normalView),
+        }),
+      );
+
+      const normalTex = scenePass.getTexture("normal");
+      if (normalTex) {
+        normalTex.type = THREE.UnsignedByteType;
+      }
+
+      const scenePassColor = scenePass.getTextureNode("output");
+      const scenePassDepth = scenePass.getTextureNode("depth");
+      const scenePassNormal = scenePass.getTextureNode("normal");
+
+      // GTAO 1/2 độ phân giải: tạo bóng tiếp xúc sâu dưới chân khủng long & khe đá
+      const aoPass = ao(scenePassDepth, scenePassNormal, this.camera);
+      aoPass.resolutionScale = 0.5;
+      aoPass.radius.value = 0.48;
+      aoPass.scale.value = 1.15;
+
+      // Selective Bloom ngưỡng cao (0.92): chỉ phát sáng đom đóm, mặt trời & tia chớp
+      const bloomPass = bloom(scenePassColor, 0.22, 0.35, 0.92);
+
+      const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, float(0.58));
+      const finalRgb = scenePassColor.rgb.mul(aoFactor).add(bloomPass.rgb);
+
+      const pipeline = new RenderPipeline(this.renderer);
+      pipeline.outputNode = vec4(finalRgb, float(1.0));
+      this.pipeline = pipeline;
+      console.log("[PostFX] Đã bật TSL RenderPipeline (GTAO 0.5x + Selective Bloom) cho mức HIGH.");
+      return true;
+    } catch (err) {
+      this.failed = true;
+      console.warn("[PostFX] Driver không hỗ trợ MRT/GTAO, quay về render trực tiếp:", err);
+      return false;
+    }
+  }
+
+  public render(quality: GraphicsQuality): void {
+    if (quality === "high" && this.ensureInitialized() && this.pipeline) {
+      try {
+        this.active = true;
+        this.pipeline.render();
+        return;
+      } catch (err) {
+        this.failed = true;
+        this.pipeline = null;
+        console.warn("[PostFX] Lỗi runtime RenderPipeline, tự chuyển về render trực tiếp:", err);
+      }
+    }
+    this.active = false;
+    this.renderer.render(this.scene, this.camera);
+  }
+
+  public dispose(): void {
+    this.active = false;
+    if (this.pipeline) {
+      const disposable = this.pipeline as unknown as { dispose?: () => void };
+      disposable.dispose?.();
+      this.pipeline = null;
+    }
+  }
+}

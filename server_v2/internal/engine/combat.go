@@ -16,6 +16,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	if !exists || attacker.IsDead || attacker.IsResting {
 		return
 	}
+
 	now := time.Now()
 	if attackType != "tail" {
 		attackType = "bite"
@@ -34,7 +35,6 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	baseDamage := float64(spec.BiteDamage)
 	attackRange := 7.2 + attacker.Growth*1.5
 	bleedSec := spec.BleedSec
-
 	if attackType == "tail" {
 		baseDamage *= spec.TailMult
 		attackRange += 1.5
@@ -106,7 +106,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	}
 }
 
-// ProcessPlayerSpecial xử lý chiêu đặc trưng [V] hoàn toàn data-driven từ species.json.
+// ProcessPlayerSpecial xử lý chiêu đặc trưng [V] hoàn toàn data-driven từ species.json (va chạm đá 3D).
 func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	e.store.Lock()
 	defer e.store.Unlock()
@@ -122,22 +122,24 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	if !attacker.Timers.LastSpecial.IsZero() && now.Sub(attacker.Timers.LastSpecial).Seconds() < sp.Cooldown {
 		return
 	}
-
 	attacker.Timers.LastSpecial = now
 	attacker.SpecialCDLeft = sp.Cooldown
 
 	forwardX := math.Sin(attacker.Rotation)
 	forwardZ := math.Cos(attacker.Rotation)
 	if sp.DashDist > 0 {
-		dashX, dashZ := e.world.ResolveObstacleCollision(
+		aRad, aStepH := domain.CalcEntityBody(spec.Client.TargetSize, attacker.Growth)
+		dashX, dashZ, dashY := e.world.ResolveObstacleCollision3D(
 			attacker.X+forwardX*sp.DashDist,
 			attacker.Z+forwardZ*sp.DashDist,
-			1.4,
+			aRad,
+			aStepH,
 		)
 		attacker.X = dashX
 		attacker.Z = dashZ
-		attacker.Y = e.world.GetEntityGroundHeight(dashX, dashZ)
+		attacker.Y = dashY
 	}
+
 	if sp.Anim != "" {
 		attacker.AnimState = sp.Anim
 	} else {
@@ -187,14 +189,17 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 			target.BoneBreakTimer = math.Max(target.BoneBreakTimer, sp.BoneBreakSec)
 		}
 		if sp.Knockback > 0 {
-			kx, kz := e.world.ResolveObstacleCollision(
+			targetSpec := e.reg.GetSpecies(target.Model)
+			tRad, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
+			kx, kz, ky := e.world.ResolveObstacleCollision3D(
 				target.X+(dx/dist)*sp.Knockback,
 				target.Z+(dz/dist)*sp.Knockback,
-				1.6,
+				tRad,
+				tStepH,
 			)
 			target.X = kx
 			target.Z = kz
-			target.Y = e.world.GetEntityGroundHeight(kx, kz)
+			target.Y = ky
 		}
 		if target.IsAI && target.Diet == domain.DietHerbivore {
 			target.AI.ProvokedByID = attacker.ID

@@ -113,6 +113,7 @@ type PackPayload struct {
 type OutboundMessage struct {
 	Type        string                   `json:"type"`
 	ID          string                   `json:"id,omitempty"`
+	WorldSeed   uint64                   `json:"worldSeed,omitempty"`
 	Players     map[string]*PlayerDTO    `json:"players,omitempty"`
 	Foods       map[string]*WorldFoodDTO `json:"foods,omitempty"`
 	BloodTrails []BloodTrailDTO          `json:"bloodTrails,omitempty"`
