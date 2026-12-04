@@ -9,6 +9,7 @@ export class WorldEngine {
      * Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
      */
     build_infinite_terrain_chunk(cx: number, cz: number, segs: number, skirt_depth: number): number;
+    build_minimap_region_rgba(center_x: number, center_z: number, span: number, px_size: number): Uint8Array;
     build_minimap_rgba(px_size: number): Uint8Array;
     build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
@@ -23,6 +24,7 @@ export class WorldEngine {
     get_mesh_terrain_height(x: number, z: number): number;
     get_terrain_height(x: number, z: number): number;
     get_world_seed(): bigint;
+    has_chunk_local_coords(): boolean;
     heightfield_segs(): number;
     is_inside_lake(x: number, z: number): boolean;
     is_near_water(x: number, z: number): boolean;
@@ -72,6 +74,7 @@ export interface InitOutput {
     readonly __wbg_worldengine_free: (a: number, b: number) => void;
     readonly worldengine_build_chunk_props: (a: number, b: number, c: number) => void;
     readonly worldengine_build_infinite_terrain_chunk: (a: number, b: number, c: number, d: number, e: number) => number;
+    readonly worldengine_build_minimap_region_rgba: (a: number, b: number, c: number, d: number, e: number) => [number, number];
     readonly worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
     readonly worldengine_build_terrain: (a: number) => void;
     readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
@@ -83,6 +86,7 @@ export interface InitOutput {
     readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_world_seed: (a: number) => bigint;
+    readonly worldengine_has_chunk_local_coords: (a: number) => number;
     readonly worldengine_heightfield_segs: (a: number) => number;
     readonly worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
     readonly worldengine_is_near_water: (a: number, b: number, c: number) => number;

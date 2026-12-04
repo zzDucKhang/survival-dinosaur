@@ -4,6 +4,7 @@ export const memory: WebAssembly.Memory;
 export const __wbg_worldengine_free: (a: number, b: number) => void;
 export const worldengine_build_chunk_props: (a: number, b: number, c: number) => void;
 export const worldengine_build_infinite_terrain_chunk: (a: number, b: number, c: number, d: number, e: number) => number;
+export const worldengine_build_minimap_region_rgba: (a: number, b: number, c: number, d: number, e: number) => [number, number];
 export const worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
 export const worldengine_build_terrain: (a: number) => void;
 export const worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
@@ -15,6 +16,7 @@ export const worldengine_get_entity_ground_height: (a: number, b: number, c: num
 export const worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
 export const worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
 export const worldengine_get_world_seed: (a: number) => bigint;
+export const worldengine_has_chunk_local_coords: (a: number) => number;
 export const worldengine_heightfield_segs: (a: number) => number;
 export const worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
 export const worldengine_is_near_water: (a: number, b: number, c: number) => number;

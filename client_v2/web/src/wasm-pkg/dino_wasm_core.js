@@ -37,6 +37,19 @@ export class WorldEngine {
         return ret;
     }
     /**
+     * @param {number} center_x
+     * @param {number} center_z
+     * @param {number} span
+     * @param {number} px_size
+     * @returns {Uint8Array}
+     */
+    build_minimap_region_rgba(center_x, center_z, span, px_size) {
+        const ret = wasm.worldengine_build_minimap_region_rgba(this.__wbg_ptr, center_x, center_z, span, px_size);
+        var v1 = getArrayU8FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 1, 1);
+        return v1;
+    }
+    /**
      * @param {number} px_size
      * @returns {Uint8Array}
      */
@@ -134,6 +147,13 @@ export class WorldEngine {
     get_world_seed() {
         const ret = wasm.worldengine_get_world_seed(this.__wbg_ptr);
         return BigInt.asUintN(64, ret);
+    }
+    /**
+     * @returns {boolean}
+     */
+    has_chunk_local_coords() {
+        const ret = wasm.worldengine_has_chunk_local_coords(this.__wbg_ptr);
+        return ret !== 0;
     }
     /**
      * @returns {number}
