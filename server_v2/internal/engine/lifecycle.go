@@ -5,6 +5,7 @@ import (
 	"time"
 
 	"dino-server-v2/internal/domain"
+	"dino-server-v2/internal/protocol"
 )
 
 func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth float64) {
@@ -37,6 +38,17 @@ func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth fl
 func (e *GameEngine) AddPlayer(id, name, model string) {
 	e.store.Lock()
 	defer e.store.Unlock()
+	e.addPlayerLocked(id, name, model)
+}
+
+func (e *GameEngine) AddPlayerAndBuildInit(id, name, model string) protocol.OutboundMessage {
+	e.store.Lock()
+	defer e.store.Unlock()
+	e.addPlayerLocked(id, name, model)
+	return e.buildClientInitLocked(id)
+}
+
+func (e *GameEngine) addPlayerLocked(id, name, model string) {
 	spec := e.reg.GetSpecies(model)
 	const startGrowth = 0.45
 	maxHP := domain.ScaleMaxHP(spec.BaseMaxHP, startGrowth)
@@ -59,6 +71,9 @@ func (e *GameEngine) AddPlayer(id, name, model string) {
 		Growth:    startGrowth,
 	}
 	e.store.Entities[p.ID] = p
+	if e.world.Cfg.InfiniteWorld {
+		e.maintainDynamicPlantsLocked()
+	}
 	e.store.AppendChatLocked(domain.ChatMessage{
 		ID:        fmt.Sprintf("join-%d-%s", time.Now().UnixNano(), p.ID),
 		Sender:    "ISLE",
@@ -72,6 +87,7 @@ func (e *GameEngine) RemovePlayer(id string) {
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, ok := e.store.Entities[id]
+	e.store.DeleteViewerStateLocked(id)
 	if !ok {
 		return
 	}
@@ -140,9 +156,13 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 		})
 	}
 	if target.IsAI {
-		target.HP = target.MaxHP
-		target.ResetCombatAndStatus()
-		target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
+		if e.world.Cfg.InfiniteWorld {
+			delete(e.store.Entities, target.ID)
+		} else {
+			target.HP = target.MaxHP
+			target.ResetCombatAndStatus()
+			target.X, target.Y, target.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
+		}
 	} else {
 		// Người chơi chờ bấm "Tiếp tục sinh tồn" mới hồi sinh
 		target.IsDead = true
@@ -169,5 +189,12 @@ func (e *GameEngine) RespawnPlayer(id string) {
 	p.Thirst = 85.0
 	p.RespawnSeq++
 	p.ResetCombatAndStatus()
-	p.X, p.Y, p.Z = e.world.PickSafeRespawn(55.0, 195.0, 2.0)
+	spec := e.reg.GetSpecies(p.Model)
+	radius, _ := domain.CalcEntityBody(spec.Client.TargetSize, p.Growth)
+	if e.world.Cfg.InfiniteWorld {
+		p.X, p.Y, p.Z = e.world.PickSafeRespawnAround(p.X, p.Z, 45.0, 130.0, radius)
+		e.maintainDynamicPlantsLocked()
+	} else {
+		p.X, p.Y, p.Z = e.world.PickSafeRespawn(55.0, 195.0, radius)
+	}
 }

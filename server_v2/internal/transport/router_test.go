@@ -41,9 +41,19 @@ func TestRouterJoinInitIncludesWorldSeed(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	router.HandleMessage("cli-1", &clientName, func(b []byte) {
-		sent = append([]byte(nil), b...)
-	}, joinMsg)
+	router.HandleMessage(
+		"cli-1",
+		func(n string) { clientName = n },
+		func() string { return clientName },
+		func(b []byte) bool {
+			sent = append([]byte(nil), b...)
+			return true
+		},
+		joinMsg,
+	)
+	if clientName != "Tester" {
+		t.Fatalf("expected setName Tester, got %q", clientName)
+	}
 
 	var out protocol.OutboundMessage
 	if err := json.Unmarshal(sent, &out); err != nil {

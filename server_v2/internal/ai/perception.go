@@ -27,13 +27,15 @@ func findNearestHuman(bot *domain.Entity, humans []*domain.Entity) (*domain.Enti
 	return closest, math.Sqrt(minDistSq)
 }
 
+const maxFoodSenseDistSq = 180.0 * 180.0
+
 func findNearestFood(
 	bot *domain.Entity,
 	foods map[string]*domain.WorldFood,
 	foodType string,
 ) *domain.WorldFood {
 	var closest *domain.WorldFood
-	minDistSq := math.MaxFloat64
+	minDistSq := maxFoodSenseDistSq
 	for _, f := range foods {
 		if f.Type != foodType || f.Amount <= 0 {
 			continue

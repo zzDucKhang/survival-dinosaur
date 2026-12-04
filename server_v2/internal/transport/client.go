@@ -21,8 +21,22 @@ type Client struct {
 	Send   chan []byte
 	ID     string
 	Name   string
+	nameMu sync.RWMutex
 	sendMu sync.Mutex
 	closed bool
+}
+
+func (c *Client) SetName(name string) {
+	c.nameMu.Lock()
+	c.Name = name
+	c.nameMu.Unlock()
+}
+
+func (c *Client) GetName() string {
+	c.nameMu.RLock()
+	name := c.Name
+	c.nameMu.RUnlock()
+	return name
 }
 
 func (c *Client) TrySend(msg []byte) bool {
@@ -37,6 +51,13 @@ func (c *Client) TrySend(msg []byte) bool {
 	default:
 		return false
 	}
+}
+
+func (c *Client) IsClosed() bool {
+	c.sendMu.Lock()
+	closed := c.closed
+	c.sendMu.Unlock()
+	return closed
 }
 
 func (c *Client) CloseSend() {
@@ -61,8 +82,8 @@ func (c *Client) ReadPump() {
 		return nil
 	})
 
-	sendFn := func(b []byte) {
-		c.TrySend(b)
+	sendFn := func(b []byte) bool {
+		return c.TrySend(b)
 	}
 
 	for {
@@ -73,7 +94,7 @@ func (c *Client) ReadPump() {
 			}
 			break
 		}
-		c.Hub.handler.HandleMessage(c.ID, &c.Name, sendFn, message)
+		c.Hub.handler.HandleMessage(c.ID, c.SetName, c.GetName, sendFn, message)
 	}
 }
 

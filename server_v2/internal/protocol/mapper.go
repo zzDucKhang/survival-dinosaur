@@ -53,19 +53,31 @@ func MapPlayersToDTO(entities map[string]*domain.Entity) map[string]*PlayerDTO {
 	return out
 }
 
+func FoodToDTO(f *domain.WorldFood) *WorldFoodDTO {
+	return &WorldFoodDTO{
+		ID:        f.ID,
+		Type:      f.Type,
+		X:         round2(f.X),
+		Z:         round2(f.Z),
+		Amount:    f.Amount,
+		MaxAmount: f.MaxAmount,
+	}
+}
+
 func MapFoodsToDTO(foods map[string]*domain.WorldFood) map[string]*WorldFoodDTO {
 	out := make(map[string]*WorldFoodDTO, len(foods))
 	for id, f := range foods {
-		out[id] = &WorldFoodDTO{
-			ID:        f.ID,
-			Type:      f.Type,
-			X:         round2(f.X),
-			Z:         round2(f.Z),
-			Amount:    f.Amount,
-			MaxAmount: f.MaxAmount,
-		}
+		out[id] = FoodToDTO(f)
 	}
 	return out
+}
+
+func BloodTrailToDTO(bt domain.BloodTrail) BloodTrailDTO {
+	return BloodTrailDTO{
+		ID: bt.ID,
+		X:  round2(bt.X),
+		Z:  round2(bt.Z),
+	}
 }
 
 func MapBloodTrailsToDTO(trails []domain.BloodTrail) []BloodTrailDTO {
@@ -74,13 +86,24 @@ func MapBloodTrailsToDTO(trails []domain.BloodTrail) []BloodTrailDTO {
 	}
 	out := make([]BloodTrailDTO, len(trails))
 	for i, bt := range trails {
-		out[i] = BloodTrailDTO{
-			ID: bt.ID,
-			X:  round2(bt.X),
-			Z:  round2(bt.Z),
-		}
+		out[i] = BloodTrailToDTO(bt)
 	}
 	return out
+}
+
+func CombatEventToDTO(ev domain.CombatEvent) CombatEventDTO {
+	return CombatEventDTO{
+		ID:         ev.ID,
+		AttackerID: ev.AttackerID,
+		TargetID:   ev.TargetID,
+		Damage:     ev.Damage,
+		TargetHP:   ev.TargetHP,
+		IsKill:     ev.IsKill,
+		AttackType: ev.AttackType,
+		X:          round2(ev.X),
+		Y:          round2(ev.Y),
+		Z:          round2(ev.Z),
+	}
 }
 
 func MapCombatEventsToDTO(events []domain.CombatEvent) []CombatEventDTO {
@@ -89,18 +112,7 @@ func MapCombatEventsToDTO(events []domain.CombatEvent) []CombatEventDTO {
 	}
 	out := make([]CombatEventDTO, len(events))
 	for i, ev := range events {
-		out[i] = CombatEventDTO{
-			ID:         ev.ID,
-			AttackerID: ev.AttackerID,
-			TargetID:   ev.TargetID,
-			Damage:     ev.Damage,
-			TargetHP:   ev.TargetHP,
-			IsKill:     ev.IsKill,
-			AttackType: ev.AttackType,
-			X:          round2(ev.X),
-			Y:          round2(ev.Y),
-			Z:          round2(ev.Z),
-		}
+		out[i] = CombatEventToDTO(ev)
 	}
 	return out
 }

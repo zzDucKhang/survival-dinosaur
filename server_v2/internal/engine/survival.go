@@ -70,7 +70,7 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 		e.store.BloodTrails = kept
 	}
 
-	// 2. Hồi phục bụi quả & dọn xác thịt hết hạn
+	// 2. Hồi phục bụi quả, dọn xác thịt hết hạn & duy trì bụi quả động quanh người chơi
 	e.plantRegenAccum += dt
 	shouldRegenPlants := false
 	if e.plantRegenAccum >= 0.5 {
@@ -84,6 +84,14 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 		} else if food.Type == "plant" && shouldRegenPlants && food.Amount < food.MaxAmount {
 			food.Amount++
 			e.store.FoodsDirty = true
+		}
+	}
+
+	if e.world.Cfg.InfiniteWorld {
+		e.plantSpawnAccum += dt
+		if e.plantSpawnAccum >= 3.0 {
+			e.plantSpawnAccum = 0
+			e.maintainDynamicPlantsLocked()
 		}
 	}
 
@@ -294,5 +302,25 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		}
 	} else {
 		p.Timers.RegenTickAccum = 0
+	}
+}
+
+func (e *GameEngine) maintainDynamicPlantsLocked() {
+	if !e.world.Cfg.InfiniteWorld {
+		return
+	}
+	humans := make([]*domain.Entity, 0, 8)
+	livingHumans := make([]*domain.Entity, 0, 8)
+	for _, ent := range e.store.Entities {
+		if ent.IsAI {
+			continue
+		}
+		humans = append(humans, ent)
+		if !ent.IsDead {
+			livingHumans = append(livingHumans, ent)
+		}
+	}
+	if e.world.MaintainDynamicPlants(e.store.Foods, humans, livingHumans, &e.plantSeq) {
+		e.store.FoodsDirty = true
 	}
 }

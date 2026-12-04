@@ -19,8 +19,9 @@ func NewWSRouter(eng *engine.GameEngine) *WSRouter {
 
 func (r *WSRouter) HandleMessage(
 	clientID string,
-	clientName *string,
-	sendFn func([]byte),
+	setName func(string),
+	getName func() string,
+	sendFn func([]byte) bool,
 	rawMsg []byte,
 ) {
 	var inbound protocol.InboundMessage
@@ -38,26 +39,20 @@ func (r *WSRouter) HandleMessage(
 		if name == "" {
 			name = "Wild Raptor"
 		}
-		*clientName = name
+		if setName != nil {
+			setName(name)
+		}
 		modelType := strings.TrimSpace(payload.Model)
 		if modelType == "" {
 			modelType = "trex"
 		}
 
-		r.engine.AddPlayer(clientID, name, modelType)
-		playersSnap, foodsSnap, bloodSnap, worldTime, weather := r.engine.GetFullSnapshot()
-		initResp := protocol.OutboundMessage{
-			Type:        "INIT",
-			ID:          clientID,
-			WorldSeed:   r.engine.WorldSeed(),
-			Players:     playersSnap,
-			Foods:       foodsSnap,
-			BloodTrails: bloodSnap,
-			WorldTime:   worldTime,
-			Weather:     weather,
-		}
+		initResp := r.engine.AddPlayerAndBuildInit(clientID, name, modelType)
 		if respBytes, err := json.Marshal(initResp); err == nil {
-			sendFn(respBytes)
+			if !sendFn(respBytes) {
+				r.engine.RemovePlayer(clientID)
+				return
+			}
 		}
 		log.Printf("[Router] Player joined: %s (%s) model=%s", name, clientID, modelType)
 
@@ -88,7 +83,10 @@ func (r *WSRouter) HandleMessage(
 	case "CHAT":
 		var payload protocol.ChatPayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err == nil {
-			sender := *clientName
+			sender := ""
+			if getName != nil {
+				sender = getName()
+			}
 			if sender == "" {
 				sender = "Dino"
 			}

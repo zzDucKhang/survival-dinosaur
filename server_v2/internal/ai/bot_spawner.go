@@ -29,6 +29,9 @@ var initialBotRoster = []botSpawnDef{
 }
 
 func (c *Controller) SpawnInitial(spawnFn func(id, name, model string, x, z, rot, growth float64)) {
+	if c.world != nil && c.world.Cfg.InfiniteWorld {
+		return
+	}
 	for _, b := range initialBotRoster {
 		spawnFn(b.id, b.name, b.model, b.x, b.z, b.rot, b.growth)
 	}

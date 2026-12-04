@@ -123,3 +123,25 @@ type OutboundMessage struct {
 	Weather     string                   `json:"weather,omitempty"`
 	Message     string                   `json:"message,omitempty"`
 }
+
+// MarshalJSON giữ nguyên field type trên Go struct nhưng vẫn phát `{}` / `[]` khi non-nil rỗng
+// để client dọn trạng thái Foods / BloodTrails ngoài vùng AOI, còn nil vẫn được omit như cũ.
+func (m OutboundMessage) MarshalJSON() ([]byte, error) {
+	type outboundAlias OutboundMessage
+	wire := struct {
+		outboundAlias
+		Foods       *map[string]*WorldFoodDTO `json:"foods,omitempty"`
+		BloodTrails *[]BloodTrailDTO          `json:"bloodTrails,omitempty"`
+	}{
+		outboundAlias: outboundAlias(m),
+	}
+	if m.Foods != nil {
+		foods := m.Foods
+		wire.Foods = &foods
+	}
+	if m.BloodTrails != nil {
+		trails := m.BloodTrails
+		wire.BloodTrails = &trails
+	}
+	return json.Marshal(wire)
+}

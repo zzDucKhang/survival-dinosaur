@@ -17,6 +17,7 @@ import (
 
 type Broadcaster interface {
 	Broadcast(msg []byte)
+	ForEachClient(fn func(clientID string, send func([]byte)))
 	ClientCount() int
 }
 
@@ -39,6 +40,8 @@ type GameEngine struct {
 	store           *store.MemoryStore
 	bots            BotController
 	plantRegenAccum float64
+	plantSpawnAccum float64
+	plantSeq        uint64
 	tickCount       uint64
 }
 
@@ -62,6 +65,22 @@ func NewGameEngine(
 		st.Unlock()
 	}
 	return eng
+}
+
+func (e *GameEngine) BuildClientInit(viewerID string) protocol.OutboundMessage {
+	e.store.Lock()
+	defer e.store.Unlock()
+	return e.buildClientInitLocked(viewerID)
+}
+
+func (e *GameEngine) buildClientInitLocked(viewerID string) protocol.OutboundMessage {
+	msg := e.store.BuildClientSyncLocked(viewerID, true)
+	msg.Type = "INIT"
+	msg.ID = viewerID
+	msg.WorldSeed = e.world.WorldSeed()
+	msg.Events = nil
+	msg.Chats = nil
+	return msg
 }
 
 func (e *GameEngine) GetFullSnapshot() (
@@ -130,9 +149,26 @@ func (e *GameEngine) Start(ctx context.Context, hub Broadcaster) {
 	}()
 }
 
+type clientSyncTarget struct {
+	id   string
+	send func([]byte)
+}
+
+type queuedClientSync struct {
+	send func([]byte)
+	msg  protocol.OutboundMessage
+}
+
 func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
-	hasClients := hub.ClientCount() > 0
 	e.tickCount++
+
+	var targets []clientSyncTarget
+	if hub.ClientCount() > 0 {
+		targets = make([]clientSyncTarget, 0, hub.ClientCount())
+		hub.ForEachClient(func(clientID string, send func([]byte)) {
+			targets = append(targets, clientSyncTarget{id: clientID, send: send})
+		})
+	}
 
 	e.store.Lock()
 	e.store.WorldTime += dt / 600.0
@@ -150,31 +186,29 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 		}
 	}
 
-	if !hasClients {
-		e.store.PendingCombatEvents = e.store.PendingCombatEvents[:0]
-		e.store.PendingChats = e.store.PendingChats[:0]
+	if len(targets) == 0 {
+		e.store.ClearPendingTickBuffersLocked()
 		e.store.Unlock()
 		return
 	}
 
-	forceAux := e.tickCount%100 == 0
-	playersSnap, foodsSnap, bloodSnap, events, chats, worldTime, weather :=
-		e.store.FlushTickSnapshotLocked(forceAux)
+	forceAux := e.tickCount%20 == 0
+	e.store.CommitAuxVersionsLocked()
+	outbound := make([]queuedClientSync, 0, len(targets))
+	for _, t := range targets {
+		outbound = append(outbound, queuedClientSync{
+			send: t.send,
+			msg:  e.store.BuildClientSyncLocked(t.id, forceAux),
+		})
+	}
+	e.store.ClearPendingTickBuffersLocked()
 	e.store.Unlock()
 
-	syncMsg := protocol.OutboundMessage{
-		Type:        "SYNC",
-		Players:     playersSnap,
-		Foods:       foodsSnap,
-		BloodTrails: bloodSnap,
-		Events:      events,
-		Chats:       chats,
-		WorldTime:   worldTime,
-		Weather:     weather,
+	for i := range outbound {
+		payload, err := json.Marshal(outbound[i].msg)
+		if err != nil {
+			continue
+		}
+		outbound[i].send(payload)
 	}
-	payload, err := json.Marshal(syncMsg)
-	if err != nil {
-		return
-	}
-	hub.Broadcast(payload)
 }

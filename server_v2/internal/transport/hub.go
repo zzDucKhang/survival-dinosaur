@@ -21,7 +21,7 @@ var upgrader = websocket.Upgrader{
 }
 
 type MessageHandler interface {
-	HandleMessage(clientID string, clientName *string, sendFn func([]byte), rawMsg []byte)
+	HandleMessage(clientID string, setName func(string), getName func() string, sendFn func([]byte) bool, rawMsg []byte)
 	HandleDisconnect(clientID string)
 }
 
@@ -67,6 +67,29 @@ func (h *Hub) Broadcast(msg []byte) {
 	}
 }
 
+// ForEachClient duyệt qua snapshot các client đang kết nối mà không giữ khóa Hub lúc gọi callback.
+func (h *Hub) ForEachClient(fn func(clientID string, send func([]byte))) {
+	h.mu.Lock()
+	if len(h.clients) == 0 {
+		h.mu.Unlock()
+		return
+	}
+	snapshot := make([]*Client, 0, len(h.clients))
+	for client := range h.clients {
+		snapshot = append(snapshot, client)
+	}
+	h.mu.Unlock()
+
+	for _, client := range snapshot {
+		c := client
+		fn(c.ID, func(msg []byte) {
+			if !c.TrySend(msg) && !c.IsClosed() {
+				h.Unregister(c)
+			}
+		})
+	}
+}
+
 func (h *Hub) Unregister(c *Client) {
 	select {
 	case h.unregister <- c:
@@ -100,7 +123,7 @@ func (h *Hub) Run(ctx context.Context) {
 			if removed {
 				client.CloseSend()
 				h.handler.HandleDisconnect(client.ID)
-				log.Printf("[Hub] Client disconnected: %s (%s)", client.Name, client.ID)
+				log.Printf("[Hub] Client disconnected: %s (%s)", client.GetName(), client.ID)
 			}
 
 		case message := <-h.broadcast:
@@ -118,6 +141,7 @@ func (h *Hub) Run(ctx context.Context) {
 			h.mu.Unlock()
 			for _, client := range dropped {
 				client.CloseSend()
+				_ = client.Conn.Close()
 				h.handler.HandleDisconnect(client.ID)
 				log.Printf("[Hub] Dropped slow client: %s", client.ID)
 			}

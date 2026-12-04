@@ -22,8 +22,10 @@ const (
 )
 
 type Controller struct {
-	reg   *config.Registry
-	world *world.World
+	reg          *config.Registry
+	world        *world.World
+	spawnerAccum float64
+	spawnSeq     uint64
 }
 
 func NewController(reg *config.Registry, wld *world.World) *Controller {
@@ -45,6 +47,13 @@ func (c *Controller) Step(
 	for _, e := range entities {
 		if !e.IsAI {
 			humans = append(humans, e)
+		}
+	}
+	if c.world != nil && c.world.Cfg.InfiniteWorld {
+		c.spawnerAccum += dt
+		if c.spawnerAccum >= dynamicSpawnerInterval {
+			c.spawnerAccum = 0
+			c.stepDynamicSpawner(entities, humans, now)
 		}
 	}
 	for _, bot := range entities {
