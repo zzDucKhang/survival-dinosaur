@@ -69,6 +69,10 @@ export class ShadowCascadeSystem {
     this.lastAspect = camera.aspect;
   }
 
+  public get maxFar(): number {
+    return this.csm.maxFar;
+  }
+
   public onCameraProjectionChanged(): void {
     if (this.csm.camera) {
       this.csm.updateFrustums();

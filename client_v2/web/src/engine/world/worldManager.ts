@@ -136,7 +136,7 @@ export class WorldManager {
       this.fireflies.invalidate();
     }
 
-    this.terrain.update(worldFocusPos, quality);
+    this.terrain.update(worldFocusPos, quality, this.shadows.maxFar);
     this.renderFocusBuf.set(
       worldFocusPos.x - floatingOrigin.originX,
       worldFocusPos.y,
@@ -172,6 +172,9 @@ export class WorldManager {
       this.atmosphere.sunLightColor,
       this.atmosphere.sunDirection,
       this.terrain.getActiveChunkMeta(),
+      this.terrain.activeVersion,
+      this.atmosphere.effectiveFogEnd,
+      worldFocusPos,
     );
     this.ibl.update(
       quality,
@@ -194,6 +197,7 @@ export class WorldManager {
     this.grass.update(
       elapsed,
       worldFocusPos,
+      camera,
       weather,
       quality,
       this.atmosphere.impostorLightTint,

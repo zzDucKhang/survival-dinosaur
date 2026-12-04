@@ -107,6 +107,7 @@ export class TerrainChunkSystem {
   private lastPcz = Number.NaN;
   private lastRadius = -1;
   private needsRefresh = true;
+  public activeVersion = 0;
 
   private readonly activeChunks = new Map<string, ActiveChunkEntry>();
   private readonly inFlight = new Set<string>();
@@ -228,6 +229,7 @@ export class TerrainChunkSystem {
       this.pool.release(entry.mesh, entry.segs);
     }
     this.activeChunks.clear();
+    this.activeVersion++;
     this.needsRefresh = true;
   }
 
@@ -266,7 +268,11 @@ export class TerrainChunkSystem {
     }
   }
 
-  public update(focusPos: THREE.Vector3, quality: GraphicsQuality): void {
+  public update(
+    focusPos: THREE.Vector3,
+    quality: GraphicsQuality,
+    csmMaxFar = 195,
+  ): void {
     this.setQuality(quality);
     if (!WORLD_CONFIG.infiniteWorld || this.disposed) return;
 
@@ -289,6 +295,17 @@ export class TerrainChunkSystem {
 
     this.dispatchWorkerTasks();
     this.mountReadyChunks(pcx, pcz, radius);
+
+    const shadowCutoff = csmMaxFar + this.chunkSize;
+    for (const entry of this.activeChunks.values()) {
+      const cxW = (entry.cx + 0.5) * this.chunkSize;
+      const czW = (entry.cz + 0.5) * this.chunkSize;
+      const wantShadow =
+        Math.hypot(cxW - focusPos.x, czW - focusPos.z) <= shadowCutoff;
+      if (entry.mesh.receiveShadow !== wantShadow) {
+        entry.mesh.receiveShadow = wantShadow;
+      }
+    }
   }
 
   private scheduleRingAround(pcx: number, pcz: number, radius: number): void {
@@ -297,6 +314,7 @@ export class TerrainChunkSystem {
       if (dist > radius) {
         this.pool.release(entry.mesh, entry.segs);
         this.activeChunks.delete(key);
+        this.activeVersion++;
       }
     }
 
@@ -410,6 +428,7 @@ export class TerrainChunkSystem {
         waterDepths: item.data.waterDepths,
         mesh,
       });
+      this.activeVersion++;
 
       if (item.data.propLayers && this.callbacks?.onChunkPropsReady) {
         this.callbacks.onChunkPropsReady(

@@ -12,6 +12,7 @@ import {
   smoothstep,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
 } from "three/tsl";
@@ -177,7 +178,7 @@ export function createInteractiveGrassMaterial(
   const tipLow = mix(vec3(0.26, 0.46, 0.17), vec3(0.36, 0.52, 0.20), aMeta.y);
   const tipHigh = mix(vec3(0.36, 0.49, 0.18), vec3(0.49, 0.57, 0.23), aMeta.y);
   const tipColor = mix(tipLow, tipHigh, elevT);
-  const cloudShadow = computeCloudShadowFactor(worldXZ, cloudUniforms);
+  const cloudShadow = varying(computeCloudShadowFactor(worldXZ, cloudUniforms));
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
@@ -195,5 +196,149 @@ export function createInteractiveGrassMaterial(
     uFocusPos,
     uLightTint,
     uTramplers,
+  };
+}
+
+export interface FarGrassMaterialBundle {
+  readonly material: MeshBasicNodeMaterial;
+  readonly uTime: { value: number };
+  readonly uWindStrength: { value: number };
+  readonly uWindSpeed: { value: number };
+  readonly uFocusPos: { value: THREE.Vector3 };
+  readonly uOuterCenter: { value: THREE.Vector3 };
+  readonly uInnerFadeStart: { value: number };
+  readonly uInnerFadeEnd: { value: number };
+  readonly uOuterFadeStart: { value: number };
+  readonly uOuterFadeEnd: { value: number };
+  readonly uLightTint: { value: THREE.Color };
+}
+
+/** Tạo cụm cỏ vành ngoài siêu nhẹ chỉ 2 tam giác (2 lá đặt chéo ~65°, không cần alphaTest). */
+export function createFarGrassTuftGeometry(): THREE.BufferGeometry {
+  const positions: number[] = [];
+  const uvs: number[] = [];
+  const indices: number[] = [];
+
+  const blades = [
+    { angle: 0, height: 1.0, lean: 0.12, width: 0.38 },
+    { angle: 1.1345, height: 0.92, lean: -0.1, width: 0.38 },
+  ];
+
+  let baseVert = 0;
+  for (const b of blades) {
+    const c = Math.cos(b.angle);
+    const s = Math.sin(b.angle);
+    const hw = b.width * 0.5;
+    const pts: Array<[number, number, number, number]> = [
+      [-hw, 0, 0, 0],
+      [hw, 0, 0, 0],
+      [0, b.height, b.lean, 1.0],
+    ];
+    for (const [lx, ly, lz, v] of pts) {
+      positions.push(lx * c - lz * s, ly, lx * s + lz * c);
+      uvs.push(0.5, v);
+    }
+    indices.push(baseVert, baseVert + 1, baseVert + 2);
+    baseVert += 3;
+  }
+
+  const geom = new THREE.BufferGeometry();
+  geom.setAttribute("position", new THREE.Float32BufferAttribute(positions, 3));
+  geom.setAttribute("uv", new THREE.Float32BufferAttribute(uvs, 2));
+  geom.setIndex(indices);
+  return geom;
+}
+
+/** Tạo NodeMaterial TSL cho vành cỏ xa: bỏ vòng lặp uTramplers, hỗ trợ 2 đầu smoothstep fade & hòa màu mặt đất. */
+export function createFarGrassMaterial(
+  cloudUniforms: CloudShadowUniforms = createCloudShadowUniforms(),
+): FarGrassMaterialBundle {
+  const uTime = uniform(0);
+  const uWindStrength = uniform(0.24);
+  const uWindSpeed = uniform(2.1);
+  const uFocusPos = uniform(new THREE.Vector3());
+  const uOuterCenter = uniform(new THREE.Vector3());
+  const uInnerFadeStart = uniform(19.0);
+  const uInnerFadeEnd = uniform(27.0);
+  const uOuterFadeStart = uniform(38.0);
+  const uOuterFadeEnd = uniform(58.0);
+  const uLightTint = uniform(new THREE.Color(1, 1, 1));
+
+  const aPos = attribute("aGrassPos", "vec4");
+  const aMeta = attribute("aGrassMeta", "vec3");
+  const instPos = aPos.xyz;
+  const h = uv().y;
+  const bend = h.mul(h);
+
+  const distToFocus = length(
+    vec2(instPos.x.sub(uFocusPos.x), instPos.z.sub(uFocusPos.z)),
+  );
+  const distToOuterCenter = length(
+    vec2(instPos.x.sub(uOuterCenter.x), instPos.z.sub(uOuterCenter.z)),
+  );
+  const innerFade = smoothstep(uInnerFadeStart, uInnerFadeEnd, distToFocus);
+  const outerFade = float(1.0).sub(
+    smoothstep(uOuterFadeStart, uOuterFadeEnd, distToOuterCenter),
+  );
+  const finalScale = aPos.w.mul(aMeta.z).mul(innerFade).mul(outerFade);
+
+  const cosY = cos(aMeta.x);
+  const sinY = sin(aMeta.x);
+  const rotX = positionLocal.x.mul(cosY).sub(positionLocal.z.mul(sinY));
+  const rotZ = positionLocal.x.mul(sinY).add(positionLocal.z.mul(cosY));
+
+  const worldXZ = vec2(instPos.x, instPos.z).add(cloudUniforms.uOriginOffset);
+  const windPhase = uTime
+    .mul(uWindSpeed)
+    .add(worldXZ.x.mul(0.22))
+    .add(worldXZ.y.mul(0.18))
+    .add(aMeta.y.mul(6.283));
+  const windWave = sin(windPhase);
+  const windX = windWave.mul(uWindStrength).mul(bend);
+  const windZ = windWave.mul(uWindStrength.mul(0.45)).mul(bend);
+
+  const worldPos = instPos.add(
+    vec3(
+      rotX.mul(finalScale).add(windX),
+      positionLocal.y.mul(finalScale),
+      rotZ.mul(finalScale).add(windZ),
+    ),
+  );
+
+  const elevT = smoothstep(2.0, 14.0, instPos.y);
+  const rootColor = mix(
+    vec3(0.09, 0.19, 0.08),
+    vec3(0.14, 0.22, 0.10),
+    elevT,
+  );
+  const tipLow = mix(vec3(0.26, 0.46, 0.17), vec3(0.36, 0.52, 0.20), aMeta.y);
+  const tipHigh = mix(vec3(0.36, 0.49, 0.18), vec3(0.49, 0.57, 0.23), aMeta.y);
+  const tipColor = mix(tipLow, tipHigh, elevT);
+  const baseGrassColor = mix(rootColor, tipColor, h);
+  const terrainGrassTint = vec3(0.36, 0.54, 0.25);
+  const farBlendT = smoothstep(float(45.0), float(110.0), distToFocus).mul(0.75);
+  const blendedColor = mix(baseGrassColor, terrainGrassTint, farBlendT);
+  const cloudShadow = varying(computeCloudShadowFactor(worldXZ, cloudUniforms));
+
+  const material = new MeshBasicNodeMaterial({
+    side: THREE.DoubleSide,
+    fog: true,
+    toneMapped: true,
+  });
+  material.positionNode = worldPos;
+  material.colorNode = blendedColor.mul(uLightTint).mul(cloudShadow);
+
+  return {
+    material,
+    uTime,
+    uWindStrength,
+    uWindSpeed,
+    uFocusPos,
+    uOuterCenter,
+    uInnerFadeStart,
+    uInnerFadeEnd,
+    uOuterFadeStart,
+    uOuterFadeEnd,
+    uLightTint,
   };
 }

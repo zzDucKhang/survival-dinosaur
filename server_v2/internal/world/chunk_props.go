@@ -9,12 +9,13 @@ import (
 const chunkSubGrid = 8
 
 type RockObstacle struct {
-	X      float64
-	Z      float64
-	Radius float64
-	BaseY  float64
-	TopY   float64
-	IsTree bool
+	X       float64
+	Z       float64
+	Radius  float64
+	BaseY   float64
+	TopY    float64
+	GroundY float64
+	IsTree  bool
 }
 
 type chunkFootprint struct {
@@ -56,12 +57,13 @@ func appendTreeTrunks(obstacles []RockObstacle, x, z, baseY, scale float64, r2, 
 			r = 0.22
 		}
 		obstacles = append(obstacles, RockObstacle{
-			X:      x + t[0]*m0 + t[1]*m8,
-			Z:      z + t[0]*m2 + t[1]*m10,
-			Radius: r,
-			BaseY:  baseY,
-			TopY:   baseY + 25.0,
-			IsTree: true,
+			X:       x + t[0]*m0 + t[1]*m8,
+			Z:       z + t[0]*m2 + t[1]*m10,
+			Radius:  r,
+			BaseY:   baseY,
+			TopY:    baseY + 25.0,
+			GroundY: baseY,
+			IsTree:  true,
 		})
 	}
 	return obstacles
@@ -191,12 +193,13 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 					continue
 				}
 				obstacles = append(obstacles, RockObstacle{
-					X:      x,
-					Z:      z,
-					Radius: maxXZ * 0.86,
-					BaseY:  baseY,
-					TopY:   topY,
-					IsTree: false,
+					X:       x,
+					Z:       z,
+					Radius:  maxXZ * 0.86,
+					BaseY:   baseY,
+					TopY:    topY,
+					GroundY: fp.hCenter,
+					IsTree:  false,
 				})
 				continue
 			}

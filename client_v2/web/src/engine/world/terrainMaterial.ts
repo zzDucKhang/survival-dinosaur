@@ -12,6 +12,7 @@ import {
   sin,
   smoothstep,
   texture,
+  varying,
   vec2,
   vec3,
 } from "three/tsl";
@@ -60,12 +61,12 @@ export function createTslTerrainMaterial(
   const texNode1 = texture(fallbackTex, uv1);
   const texNode2 = texture(fallbackTex, uv2);
 
-  const antiTileWave = sin(
-    worldXZ.x.mul(0.025).add(cos(worldXZ.y.mul(0.025)).mul(1.1)),
-  )
-    .mul(cos(worldXZ.y.mul(0.025).sub(sin(worldXZ.x.mul(0.021)).mul(0.9))))
-    .mul(0.5)
-    .add(0.5);
+  const antiTileWave = varying(
+    sin(worldXZ.x.mul(0.025).add(cos(worldXZ.y.mul(0.025)).mul(1.1)))
+      .mul(cos(worldXZ.y.mul(0.025).sub(sin(worldXZ.x.mul(0.021)).mul(0.9))))
+      .mul(0.5)
+      .add(0.5),
+  );
   const texDetail = mix(
     texNode1.rgb,
     texNode2.rgb,
@@ -149,7 +150,7 @@ export function createTslTerrainMaterial(
   ).mul(mix(vec3(0.86), texDetail.mul(1.16), float(0.72)));
   surface = mix(surface, cliffShade, cliffT.mul(0.88));
 
-  const cloudShadow = computeCloudShadowFactor(worldXZ, cloudUniforms);
+  const cloudShadow = varying(computeCloudShadowFactor(worldXZ, cloudUniforms));
 
   // Tắt vertexColors tích hợp vì shader đã tự đọc attribute("color") để tránh nhân tối 2 lần
   const material = new MeshLambertNodeMaterial({

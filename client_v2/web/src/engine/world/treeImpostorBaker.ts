@@ -19,6 +19,7 @@ import {
   texture,
   uniform,
   uv,
+  varying,
   vec2,
   vec3,
 } from "three/tsl";
@@ -269,7 +270,7 @@ export function bakeTreeImpostor(
   const safeU = clamp(baseUv.x, 0.004, 0.996);
   const safeV = clamp(baseUv.y, 0.004, 0.996);
   const atlasV = float(1.0).sub(row.add(safeV).mul(0.5));
-  const atlasUv = vec2(col.add(safeU).mul(0.25), atlasV);
+  const atlasUv = varying(vec2(col.add(safeU).mul(0.25), atlasV));
 
   const texSample = texture(rt.texture, atlasUv);
   const maxRgb = max(texSample.r, max(texSample.g, texSample.b));

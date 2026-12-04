@@ -41,6 +41,7 @@ fn push_tree_trunks(
             radius: (lr * scale).max(0.22),
             base_y,
             top_y: base_y + 25.0,
+            ground_y: base_y,
             is_tree: true,
         });
     }
@@ -55,6 +56,7 @@ pub struct RockObstacle {
     pub radius: f64,
     pub base_y: f64,
     pub top_y: f64,
+    pub ground_y: f64,
     pub is_tree: bool,
 }
 
@@ -185,6 +187,7 @@ pub fn generate_chunk_props(
                                     radius: max_xz * 0.86,
                                     base_y,
                                     top_y,
+                                    ground_y: fp.h_center,
                                     is_tree: false,
                                 });
                                 if build_matrices {

@@ -95,6 +95,7 @@ export class WaterSystem {
   private readonly activeChunks = new Map<string, WaterChunkSlot>();
   private readonly freePool: WaterChunkSlot[] = [];
   private readonly neededKeys = new Set<string>();
+  private lastTerrainVersion = -1;
 
   constructor(scene: THREE.Scene, math: IWorldMathEngine | null = null) {
     this.math = math;
@@ -123,7 +124,7 @@ export class WaterSystem {
         );
         mesh.matrixAutoUpdate = false;
         mesh.updateMatrix();
-        mesh.renderOrder = 2;
+        mesh.renderOrder = 5;
         this.group.add(mesh);
         this.lakes.push({ mesh, x: sp.x, z: sp.z });
       }
@@ -160,7 +161,7 @@ export class WaterSystem {
       const mesh = new THREE.Mesh(geom, this.bundle.material);
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
-      mesh.renderOrder = 2;
+      mesh.renderOrder = 5;
       mesh.visible = false;
       this.group.add(mesh);
       slot = { cx, cz, mesh, depthAttr };
@@ -232,6 +233,7 @@ export class WaterSystem {
       this.freePool.push(slot);
     }
     this.activeChunks.clear();
+    this.lastTerrainVersion = -1;
   }
 
   public updateOriginOffset(): void {
@@ -257,9 +259,29 @@ export class WaterSystem {
     sunColor: THREE.Color,
     sunDir: THREE.Vector3,
     terrainChunks?: ActiveChunkMeta[],
+    terrainVersion?: number,
+    effectiveFogEnd?: number,
+    focusPos?: THREE.Vector3,
   ): void {
     if (WORLD_CONFIG.infiniteWorld && terrainChunks) {
-      this.syncWaterChunks(terrainChunks);
+      if (terrainVersion === undefined || terrainVersion !== this.lastTerrainVersion) {
+        if (terrainVersion !== undefined) {
+          this.lastTerrainVersion = terrainVersion;
+        }
+        this.syncWaterChunks(terrainChunks);
+      }
+      if (focusPos && effectiveFogEnd !== undefined) {
+        const fogCullDist = effectiveFogEnd + 40;
+        const half = this.chunkSize * 0.5;
+        for (const slot of this.activeChunks.values()) {
+          const cxW = slot.cx * this.chunkSize + half;
+          const czW = slot.cz * this.chunkSize + half;
+          const visible = Math.hypot(cxW - focusPos.x, czW - focusPos.z) <= fogCullDist;
+          if (slot.mesh.visible !== visible) {
+            slot.mesh.visible = visible;
+          }
+        }
+      }
     }
 
     const b = this.bundle;

@@ -97,6 +97,7 @@ export class TerrainChunkPool {
       mesh.castShadow = false;
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
+      mesh.renderOrder = 0;
       this.group.add(mesh);
       this.allMeshes.add(mesh);
     }

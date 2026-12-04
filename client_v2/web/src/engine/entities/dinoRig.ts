@@ -177,23 +177,34 @@ export class DinoRig {
     if (force || this.activeAnim !== state) {
       const prev = this.activeAnim ? this.actions.get(this.activeAnim)?.action ?? null : null;
       this.activeAnim = state;
-      if (isOneShotAnim(state)) {
+      const oneShot = isOneShotAnim(state);
+      if (oneShot) {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
       } else {
         nextAction.setLoop(THREE.LoopRepeat, Infinity);
         nextAction.clampWhenFinished = false;
       }
-      if (prev === nextAction && !isOneShotAnim(state) && !force) {
+      if (prev === nextAction && !oneShot && !force) {
         nextAction.timeScale = finalSpeed;
         if (!nextAction.isRunning()) nextAction.play();
         return;
       }
-      nextAction.reset();
+      if (oneShot || force) {
+        nextAction.reset();
+      } else if (prev && prev !== nextAction) {
+        const prevDur = prev.getClip().duration;
+        const nextDur = nextAction.getClip().duration;
+        if (prevDur > 0 && nextDur > 0) {
+          nextAction.time = (prev.time / prevDur) * nextDur;
+        }
+      }
+      nextAction.enabled = true;
+      nextAction.setEffectiveWeight(1);
       nextAction.timeScale = finalSpeed;
       nextAction.play();
       if (prev && prev !== nextAction) {
-        prev.crossFadeTo(nextAction, 0.14, false);
+        prev.crossFadeTo(nextAction, 0.16, true);
       }
     } else if (Math.abs(nextAction.timeScale - finalSpeed) > 0.01) {
       nextAction.timeScale = finalSpeed;

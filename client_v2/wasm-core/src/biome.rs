@@ -145,8 +145,13 @@ pub fn sample_biome(x: f64, z: f64, seed: u64) -> BiomeSample {
     evaluate_biome(x, z, seed).sample
 }
 
-/// Sinh độ cao địa hình vô hạn đồng bộ tuyệt đối Rust <-> Go Server.
-pub fn get_terrain_height(x: f64, z: f64, seed: u64, water_level: f64) -> f64 {
+/// Sinh độ cao địa hình vô hạn + BiomeSample trong 1 lần đánh giá duy nhất, đồng bộ tuyệt đối Rust <-> Go Server.
+pub fn get_terrain_height_and_biome(
+    x: f64,
+    z: f64,
+    seed: u64,
+    water_level: f64,
+) -> (f64, BiomeSample) {
     let ev = evaluate_biome(x, z, seed);
     let c = ev.continentalness;
     let bw = ev.raw_weights;
@@ -200,7 +205,12 @@ pub fn get_terrain_height(x: f64, z: f64, seed: u64, water_level: f64) -> f64 {
         h = 0.8 * (1.0 - s_spawn) + h * s_spawn;
     }
 
-    h
+    (h, ev.sample)
+}
+
+/// Sinh độ cao địa hình vô hạn đồng bộ tuyệt đối Rust <-> Go Server.
+pub fn get_terrain_height(x: f64, z: f64, seed: u64, water_level: f64) -> f64 {
+    get_terrain_height_and_biome(x, z, seed, water_level).0
 }
 
 pub fn is_under_water(x: f64, z: f64, seed: u64, water_level: f64) -> bool {

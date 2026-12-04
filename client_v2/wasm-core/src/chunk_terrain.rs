@@ -1,4 +1,4 @@
-use crate::biome::{get_terrain_height, sample_biome};
+use crate::biome::{get_terrain_height, get_terrain_height_and_biome, BiomeSample};
 use crate::terrain::{lerp_rgb, TerrainMeshBuffers, WorldConfig};
 
 struct SkirtBuffers<'a> {
@@ -67,12 +67,32 @@ pub fn build_infinite_terrain_chunk(
     let origin_x = (cx as f64) * chunk_size;
     let origin_z = (cz as f64) * chunk_size;
     let step = chunk_size / (segs as f64);
-    let eps = step.min(1.0) * 0.5;
     let verts_row = segs + 1;
+    let grid_w = segs + 3;
     let main_verts = verts_row * verts_row;
     let has_skirt = skirt_depth > 0.0;
     let skirt_verts = if has_skirt { verts_row * 4 } else { 0 };
     let total_verts = main_verts + skirt_verts;
+
+    let mut heights = vec![0.0f64; grid_w * grid_w];
+    let mut biomes: Vec<BiomeSample> = Vec::with_capacity(main_verts);
+    for gz in 0..grid_w {
+        let iz = (gz as isize) - 1;
+        let z = origin_z + (iz as f64) * step;
+        let is_core_z = iz >= 0 && iz <= (segs as isize);
+        for gx in 0..grid_w {
+            let ix = (gx as isize) - 1;
+            let x = origin_x + (ix as f64) * step;
+            if is_core_z && ix >= 0 && ix <= (segs as isize) {
+                let (h, b) = get_terrain_height_and_biome(x, z, wcfg.world_seed, wcfg.water_level);
+                heights[gz * grid_w + gx] = h;
+                biomes.push(b);
+            } else {
+                heights[gz * grid_w + gx] =
+                    get_terrain_height(x, z, wcfg.world_seed, wcfg.water_level);
+            }
+        }
+    }
 
     let mut positions = Vec::with_capacity(total_verts * 3);
     let mut normals = Vec::with_capacity(total_verts * 3);
@@ -80,14 +100,18 @@ pub fn build_infinite_terrain_chunk(
     let mut colors = Vec::with_capacity(total_verts * 3);
     let mut biome_weights = Vec::with_capacity(total_verts * 4);
     let mut min_height = f32::INFINITY;
+    let ny = (2.0 * step) as f32;
 
     for iz in 0..=segs {
         let z = origin_z + (iz as f64) * step;
         let v = (iz as f32) / (segs as f32);
+        let gz = iz + 1;
         for ix in 0..=segs {
             let x = origin_x + (ix as f64) * step;
             let u = (ix as f32) / (segs as f32);
-            let y = get_terrain_height(x, z, wcfg.world_seed, wcfg.water_level);
+            let gx = ix + 1;
+            let core_idx = iz * verts_row + ix;
+            let y = heights[gz * grid_w + gx];
             let y32 = y as f32;
             if y32 < min_height {
                 min_height = y32;
@@ -96,12 +120,11 @@ pub fn build_infinite_terrain_chunk(
             positions.extend_from_slice(&[(x - origin_x) as f32, y32, (z - origin_z) as f32]);
             uvs.extend_from_slice(&[u, v]);
 
-            let hl = get_terrain_height(x - eps, z, wcfg.world_seed, wcfg.water_level);
-            let hr = get_terrain_height(x + eps, z, wcfg.world_seed, wcfg.water_level);
-            let hd = get_terrain_height(x, z - eps, wcfg.world_seed, wcfg.water_level);
-            let hu = get_terrain_height(x, z + eps, wcfg.world_seed, wcfg.water_level);
+            let hl = heights[gz * grid_w + gx - 1];
+            let hr = heights[gz * grid_w + gx + 1];
+            let hd = heights[(gz - 1) * grid_w + gx];
+            let hu = heights[(gz + 1) * grid_w + gx];
             let nx = (hl - hr) as f32;
-            let ny = (2.0 * eps) as f32;
             let nz = (hd - hu) as f32;
             let inv = 1.0 / (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);
             let nnx = nx * inv;
@@ -109,7 +132,7 @@ pub fn build_infinite_terrain_chunk(
             let nnz = nz * inv;
             normals.extend_from_slice(&[nnx, nny, nnz]);
 
-            let b = sample_biome(x, z, wcfg.world_seed);
+            let b = biomes[core_idx];
             biome_weights.extend_from_slice(&b.weights);
 
             let mut col = b.color;

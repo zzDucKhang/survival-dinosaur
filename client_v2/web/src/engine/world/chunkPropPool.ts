@@ -1,368 +1,373 @@
 import * as THREE from "three";
-import { floatingOrigin } from "../floatingOrigin";
 import type { PreparedLayerAssets } from "./propLayerBuilder";
 import type { BakedTreeImpostor } from "./treeImpostorBaker";
 
-export const MAX_INSTANCES_PER_CHUNK = 96;
-const BOUNDS_PADDING_M = 12;
-const TREE_BOUNDS_PADDING_XZ_M = 26;
+const INITIAL_BATCH_CAP = 512;
 
-export type PropLodKind = "near" | "far" | "impostor";
-
-const _tempPoint = new THREE.Vector3();
-
-function poolKey(
-  layerId: number,
-  subMeshIdx: number,
-  lodKind: PropLodKind,
-): string {
-  return `${layerId}:${subMeshIdx}:${lodKind}`;
-}
-
-function pushToFreeList<T>(map: Map<string, T[]>, key: string, item: T): void {
-  let list = map.get(key);
-  if (!list) {
-    list = [];
-    map.set(key, list);
-  }
-  list.push(item);
-}
-
-function computeLocalBoundsFromMatrices(
-  matrices: Float32Array,
-  count: number,
-  box: THREE.Box3,
-  sphere: THREE.Sphere,
-  extraTopY = 0,
-  paddingXZ = BOUNDS_PADDING_M,
-): void {
-  box.makeEmpty();
-  for (let i = 0; i < count; i++) {
-    const o = i * 16;
-    _tempPoint.set(matrices[o + 12], matrices[o + 13], matrices[o + 14]);
-    box.expandByPoint(_tempPoint);
-  }
-  box.min.x -= paddingXZ;
-  box.max.x += paddingXZ;
-  box.min.z -= paddingXZ;
-  box.max.z += paddingXZ;
-  box.min.y -= BOUNDS_PADDING_M;
-  box.max.y += BOUNDS_PADDING_M + extraTopY;
-  box.getBoundingSphere(sphere);
-}
-
-function computeLocalBoundsFromPositions(
-  posScale: Float32Array,
-  count: number,
-  box: THREE.Box3,
-  sphere: THREE.Sphere,
-  extraTopY = 0,
-  paddingXZ = BOUNDS_PADDING_M,
-): void {
-  box.makeEmpty();
-  for (let i = 0; i < count; i++) {
-    const p = i * 4;
-    _tempPoint.set(posScale[p], posScale[p + 1], posScale[p + 2]);
-    box.expandByPoint(_tempPoint);
-  }
-  box.min.x -= paddingXZ;
-  box.max.x += paddingXZ;
-  box.min.z -= paddingXZ;
-  box.max.z += paddingXZ;
-  box.min.y -= BOUNDS_PADDING_M;
-  box.max.y += BOUNDS_PADDING_M + extraTopY;
-  box.getBoundingSphere(sphere);
-}
-
-function writeImpostorAttributes(
-  geom: THREE.InstancedBufferGeometry,
-  matrices: Float32Array,
-  count: number,
-  offsetX: number,
-  offsetZ: number,
-): Float32Array {
-  const posAttr = geom.getAttribute("aInstPosScale") as THREE.InstancedBufferAttribute;
-  const fwdAttr = geom.getAttribute("aInstFwdScaleY") as THREE.InstancedBufferAttribute;
-  const posArr = posAttr.array as Float32Array;
-  const fwdArr = fwdAttr.array as Float32Array;
-
-  for (let i = 0; i < count; i++) {
-    const o = i * 16;
-    const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
-    const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
-    const fx = matrices[o + 8];
-    const fz = matrices[o + 10];
-    const fLen = Math.hypot(fx, fz) || 1;
-
-    const p4 = i * 4;
-    posArr[p4] = matrices[o + 12] - offsetX;
-    posArr[p4 + 1] = matrices[o + 13];
-    posArr[p4 + 2] = matrices[o + 14] - offsetZ;
-    posArr[p4 + 3] = sx;
-
-    const f3 = i * 3;
-    fwdArr[f3] = fx / fLen;
-    fwdArr[f3 + 1] = fz / fLen;
-    fwdArr[f3 + 2] = sy;
-  }
-
-  posAttr.clearUpdateRanges();
-  posAttr.addUpdateRange(0, count * 4);
-  posAttr.needsUpdate = true;
-
-  fwdAttr.clearUpdateRanges();
-  fwdAttr.addUpdateRange(0, count * 3);
-  fwdAttr.needsUpdate = true;
-  geom.instanceCount = count;
-  return posArr;
-}
-
-export interface ChunkLayerMount {
+interface InstancedBatch {
   layerId: number;
-  near: Array<{ subMeshIdx: number; mesh: THREE.InstancedMesh }>;
-  far: Array<{ subMeshIdx: number; mesh: THREE.InstancedMesh }>;
-  impostor: THREE.Mesh | null;
+  subMeshIdx: number;
+  lodKind: "near" | "far";
+  geometry: THREE.BufferGeometry;
+  material: THREE.Material;
+  mesh: THREE.InstancedMesh;
+  capacity: number;
+  count: number;
+}
+
+interface ImpostorBatch {
+  layerId: number;
+  impostor: BakedTreeImpostor;
+  mesh: THREE.Mesh;
+  geom: THREE.InstancedBufferGeometry;
+  posAttr: THREE.InstancedBufferAttribute;
+  fwdAttr: THREE.InstancedBufferAttribute;
+  capacity: number;
+  count: number;
+}
+
+interface LayerBatchGroup {
+  layerId: number;
+  near: InstancedBatch[];
+  far: InstancedBatch[];
+  impostor: ImpostorBatch | null;
 }
 
 /**
- * Pool free-list cho toàn bộ prop chunk-local `(0..chunkSize)` và vị trí mesh trong Render Space.
+ * Pool batch toàn cục theo từng (layerId, subMeshIdx, lodKind) cho Infinite Props:
+ * - Gom toàn bộ cây/đá đang nhìn thấy về đúng 1 Draw Call mỗi submesh/LOD.
+ * - Tự mở rộng dung lượng khi số instance vượt capacity hiện tại.
  */
 export class ChunkPropPool {
   private readonly scene: THREE.Scene;
-  private readonly freeInstanced = new Map<string, THREE.InstancedMesh[]>();
-  private readonly freeImpostors = new Map<string, THREE.Mesh[]>();
-  private readonly allInstanced = new Set<THREE.InstancedMesh>();
-  private readonly allImpostors = new Set<THREE.Mesh>();
+  private readonly layers = new Map<number, LayerBatchGroup>();
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
   }
 
-  public acquireInstanced(
-    layerId: number,
-    subMeshIdx: number,
-    lodKind: "near" | "far",
+  private createInstancedMesh(
     geometry: THREE.BufferGeometry,
     material: THREE.Material,
-    matrices: Float32Array,
-    rawCount: number,
+    capacity: number,
     castShadow: boolean,
     receiveShadow: boolean,
-    cx: number,
-    cz: number,
-    chunkSize: number,
-    isChunkLocal: boolean,
+    renderOrder: number,
   ): THREE.InstancedMesh {
-    const count = Math.min(rawCount, MAX_INSTANCES_PER_CHUNK);
-    const key = poolKey(layerId, subMeshIdx, lodKind);
-    let mesh = this.freeInstanced.get(key)?.pop();
-
-    if (!mesh) {
-      mesh = new THREE.InstancedMesh(geometry, material, MAX_INSTANCES_PER_CHUNK);
-      mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-      mesh.frustumCulled = true;
-      mesh.matrixAutoUpdate = false;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.allInstanced.add(mesh);
-    }
-
-    const dst = mesh.instanceMatrix.array as Float32Array;
-    dst.set(matrices.subarray(0, count * 16));
-    if (!isChunkLocal) {
-      const offsetX = cx * chunkSize;
-      const offsetZ = cz * chunkSize;
-      for (let i = 0; i < count; i++) {
-        const o = i * 16;
-        dst[o + 12] -= offsetX;
-        dst[o + 14] -= offsetZ;
-      }
-    }
-    mesh.instanceMatrix.clearUpdateRanges();
-    mesh.instanceMatrix.addUpdateRange(0, count * 16);
-    mesh.instanceMatrix.needsUpdate = true;
-    mesh.count = count;
+    const mesh = new THREE.InstancedMesh(geometry, material, capacity);
+    mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    mesh.frustumCulled = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.position.set(0, 0, 0);
+    mesh.updateMatrix();
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
-
-    mesh.position.set(
-      cx * chunkSize - floatingOrigin.originX,
-      0,
-      cz * chunkSize - floatingOrigin.originZ,
-    );
-    mesh.updateMatrix();
-
-    const isTreeLayer = layerId === 2 || layerId === 3;
-    if (!mesh.boundingBox) mesh.boundingBox = new THREE.Box3();
-    if (!mesh.boundingSphere) mesh.boundingSphere = new THREE.Sphere();
-    computeLocalBoundsFromMatrices(
-      dst,
-      count,
-      mesh.boundingBox,
-      mesh.boundingSphere,
-      isTreeLayer ? 12 : 0,
-      isTreeLayer ? TREE_BOUNDS_PADDING_XZ_M : BOUNDS_PADDING_M,
-    );
+    mesh.renderOrder = renderOrder;
+    mesh.count = 0;
+    mesh.visible = false;
+    this.scene.add(mesh);
     return mesh;
   }
 
-  public acquireImpostor(
-    layerId: number,
+  private createImpostorMesh(
     impostor: BakedTreeImpostor,
-    matrices: Float32Array,
-    rawCount: number,
-    cx: number,
-    cz: number,
-    chunkSize: number,
-    isChunkLocal: boolean,
-  ): THREE.Mesh {
-    const count = Math.min(rawCount, MAX_INSTANCES_PER_CHUNK);
-    const key = poolKey(layerId, 0, "impostor");
-    let mesh = this.freeImpostors.get(key)?.pop();
+    capacity: number,
+  ): Omit<ImpostorBatch, "layerId" | "impostor" | "count"> {
+    const geom = new THREE.InstancedBufferGeometry();
+    geom.index = impostor.baseQuad.index;
+    geom.setAttribute("position", impostor.baseQuad.getAttribute("position"));
+    geom.setAttribute("uv", impostor.baseQuad.getAttribute("uv"));
 
-    if (!mesh) {
-      const geom = new THREE.InstancedBufferGeometry();
-      geom.index = impostor.baseQuad.index;
-      geom.setAttribute("position", impostor.baseQuad.getAttribute("position"));
-      geom.setAttribute("uv", impostor.baseQuad.getAttribute("uv"));
-
-      const posAttr = new THREE.InstancedBufferAttribute(
-        new Float32Array(MAX_INSTANCES_PER_CHUNK * 4),
-        4,
-      );
-      posAttr.setUsage(THREE.DynamicDrawUsage);
-      const fwdAttr = new THREE.InstancedBufferAttribute(
-        new Float32Array(MAX_INSTANCES_PER_CHUNK * 3),
-        3,
-      );
-      fwdAttr.setUsage(THREE.DynamicDrawUsage);
-      geom.setAttribute("aInstPosScale", posAttr);
-      geom.setAttribute("aInstFwdScaleY", fwdAttr);
-      geom.instanceCount = 0;
-
-      mesh = new THREE.Mesh(geom, impostor.material);
-      mesh.frustumCulled = true;
-      mesh.castShadow = false;
-      mesh.receiveShadow = false;
-      mesh.matrixAutoUpdate = false;
-      mesh.visible = false;
-      this.scene.add(mesh);
-      this.allImpostors.add(mesh);
-    }
-
-    const offsetX = isChunkLocal ? 0 : cx * chunkSize;
-    const offsetZ = isChunkLocal ? 0 : cz * chunkSize;
-    const geom = mesh.geometry as THREE.InstancedBufferGeometry;
-    const posArr = writeImpostorAttributes(geom, matrices, count, offsetX, offsetZ);
-
-    mesh.position.set(
-      cx * chunkSize - floatingOrigin.originX,
-      0,
-      cz * chunkSize - floatingOrigin.originZ,
+    const posAttr = new THREE.InstancedBufferAttribute(
+      new Float32Array(capacity * 4),
+      4,
     );
+    posAttr.setUsage(THREE.DynamicDrawUsage);
+    const fwdAttr = new THREE.InstancedBufferAttribute(
+      new Float32Array(capacity * 3),
+      3,
+    );
+    fwdAttr.setUsage(THREE.DynamicDrawUsage);
+    geom.setAttribute("aInstPosScale", posAttr);
+    geom.setAttribute("aInstFwdScaleY", fwdAttr);
+    geom.instanceCount = 0;
+
+    const mesh = new THREE.Mesh(geom, impostor.material);
+    mesh.frustumCulled = false;
+    mesh.castShadow = false;
+    mesh.receiveShadow = false;
+    mesh.matrixAutoUpdate = false;
+    mesh.position.set(0, 0, 0);
     mesh.updateMatrix();
-
-    const isTreeLayer = layerId === 2 || layerId === 3;
-    if (!geom.boundingBox) geom.boundingBox = new THREE.Box3();
-    if (!geom.boundingSphere) geom.boundingSphere = new THREE.Sphere();
-    computeLocalBoundsFromPositions(
-      posArr,
-      count,
-      geom.boundingBox,
-      geom.boundingSphere,
-      12,
-      isTreeLayer ? TREE_BOUNDS_PADDING_XZ_M : BOUNDS_PADDING_M,
-    );
-    return mesh;
+    mesh.renderOrder = 3;
+    mesh.visible = false;
+    this.scene.add(mesh);
+    return { mesh, geom, posAttr, fwdAttr, capacity };
   }
 
-  public mountLayerOnChunk(
+  public registerLayer(
     layerId: number,
     assets: PreparedLayerAssets,
-    matrices: Float32Array,
     allowShadow: boolean,
-    cx: number,
-    cz: number,
-    chunkSize: number,
-    isChunkLocal: boolean,
-  ): ChunkLayerMount | null {
-    const rawCount = Math.floor(matrices.length / 16);
-    if (rawCount <= 0 || assets.subMeshes.length === 0) return null;
+  ): void {
+    const prev = this.layers.get(layerId);
+    if (prev) {
+      this.disposeGroup(prev);
+    }
 
     const isRock = layerId === 0 || layerId === 1;
     const isDetail = layerId >= 4;
     const castShadow = allowShadow && !isDetail;
     const receiveShadow = allowShadow && isRock;
+    const renderOrder = isRock ? 1 : 3;
 
-    const near: Array<{ subMeshIdx: number; mesh: THREE.InstancedMesh }> = [];
-    const far: Array<{ subMeshIdx: number; mesh: THREE.InstancedMesh }> = [];
+    const near: InstancedBatch[] = [];
+    const far: InstancedBatch[] = [];
 
     for (let i = 0; i < assets.subMeshes.length; i++) {
       const sub = assets.subMeshes[i];
       near.push({
+        layerId,
         subMeshIdx: i,
-        mesh: this.acquireInstanced(
-          layerId, i, "near", sub.nearGeom, sub.material, matrices, rawCount,
-          castShadow, receiveShadow, cx, cz, chunkSize, isChunkLocal,
+        lodKind: "near",
+        geometry: sub.nearGeom,
+        material: sub.material,
+        mesh: this.createInstancedMesh(
+          sub.nearGeom,
+          sub.material,
+          INITIAL_BATCH_CAP,
+          castShadow,
+          receiveShadow,
+          renderOrder,
         ),
+        capacity: INITIAL_BATCH_CAP,
+        count: 0,
       });
+
       if (!assets.impostor && sub.farGeom) {
+        const farMat = sub.farMaterial ?? sub.material;
         far.push({
+          layerId,
           subMeshIdx: i,
-          mesh: this.acquireInstanced(
-            layerId, i, "far", sub.farGeom, sub.farMaterial ?? sub.material, matrices, rawCount,
-            false, false, cx, cz, chunkSize, isChunkLocal,
+          lodKind: "far",
+          geometry: sub.farGeom,
+          material: farMat,
+          mesh: this.createInstancedMesh(
+            sub.farGeom,
+            farMat,
+            INITIAL_BATCH_CAP,
+            false,
+            false,
+            renderOrder,
           ),
+          capacity: INITIAL_BATCH_CAP,
+          count: 0,
         });
       }
     }
 
-    const impostor = assets.impostor
-      ? this.acquireImpostor(
-          layerId, assets.impostor, matrices, rawCount, cx, cz, chunkSize, isChunkLocal,
-        )
+    const impostor: ImpostorBatch | null = assets.impostor
+      ? {
+          layerId,
+          impostor: assets.impostor,
+          count: 0,
+          ...this.createImpostorMesh(assets.impostor, INITIAL_BATCH_CAP),
+        }
       : null;
 
-    return { layerId, near, far, impostor };
+    this.layers.set(layerId, { layerId, near, far, impostor });
   }
 
-  private releaseInstancedGroup(
-    layerId: number,
-    lodKind: "near" | "far",
-    items: Array<{ subMeshIdx: number; mesh: THREE.InstancedMesh }>,
-  ): void {
-    for (const item of items) {
-      item.mesh.visible = false;
-      item.mesh.count = 0;
-      pushToFreeList(this.freeInstanced, poolKey(layerId, item.subMeshIdx, lodKind), item.mesh);
+  private ensureInstancedCapacity(batch: InstancedBatch, needed: number): void {
+    if (needed <= batch.capacity) return;
+    const nextCap = Math.max(needed, batch.capacity * 2);
+    const oldMesh = batch.mesh;
+    const nextMesh = this.createInstancedMesh(
+      batch.geometry,
+      batch.material,
+      nextCap,
+      oldMesh.castShadow,
+      oldMesh.receiveShadow,
+      oldMesh.renderOrder,
+    );
+    if (batch.count > 0) {
+      const oldArr = oldMesh.instanceMatrix.array as Float32Array;
+      const nextArr = nextMesh.instanceMatrix.array as Float32Array;
+      nextArr.set(oldArr.subarray(0, batch.count * 16));
+    }
+    this.scene.remove(oldMesh);
+    oldMesh.dispose();
+    batch.mesh = nextMesh;
+    batch.capacity = nextCap;
+  }
+
+  private ensureImpostorCapacity(batch: ImpostorBatch, needed: number): void {
+    if (needed <= batch.capacity) return;
+    const nextCap = Math.max(needed, batch.capacity * 2);
+    const oldMesh = batch.mesh;
+    const oldGeom = batch.geom;
+    const oldPos = batch.posAttr;
+    const oldFwd = batch.fwdAttr;
+
+    const created = this.createImpostorMesh(batch.impostor, nextCap);
+    if (batch.count > 0) {
+      (created.posAttr.array as Float32Array).set(
+        (oldPos.array as Float32Array).subarray(0, batch.count * 4),
+      );
+      (created.fwdAttr.array as Float32Array).set(
+        (oldFwd.array as Float32Array).subarray(0, batch.count * 3),
+      );
+    }
+
+    this.scene.remove(oldMesh);
+    oldPos.dispose?.();
+    oldFwd.dispose?.();
+    oldGeom.dispose();
+
+    batch.mesh = created.mesh;
+    batch.geom = created.geom;
+    batch.posAttr = created.posAttr;
+    batch.fwdAttr = created.fwdAttr;
+    batch.capacity = created.capacity;
+  }
+
+  public beginBatch(): void {
+    for (const group of this.layers.values()) {
+      for (const b of group.near) b.count = 0;
+      for (const b of group.far) b.count = 0;
+      if (group.impostor) group.impostor.count = 0;
     }
   }
 
-  public releaseChunkMount(mount: ChunkLayerMount): void {
-    this.releaseInstancedGroup(mount.layerId, "near", mount.near);
-    this.releaseInstancedGroup(mount.layerId, "far", mount.far);
-    if (mount.impostor) {
-      mount.impostor.visible = false;
-      (mount.impostor.geometry as THREE.InstancedBufferGeometry).instanceCount = 0;
-      pushToFreeList(this.freeImpostors, poolKey(mount.layerId, 0, "impostor"), mount.impostor);
+  public hasFarLod(layerId: number): boolean {
+    const group = this.layers.get(layerId);
+    return Boolean(group && (group.far.length > 0 || group.impostor !== null));
+  }
+
+  public pushChunkLayer(
+    layerId: number,
+    lodKind: "near" | "far",
+    matrices: Float32Array,
+    instCount: number,
+    offsetX: number,
+    offsetZ: number,
+  ): void {
+    const group = this.layers.get(layerId);
+    if (!group || instCount <= 0) return;
+
+    if (lodKind === "far" && group.impostor) {
+      const imp = group.impostor;
+      const start = imp.count;
+      const needed = start + instCount;
+      this.ensureImpostorCapacity(imp, needed);
+      const posArr = imp.posAttr.array as Float32Array;
+      const fwdArr = imp.fwdAttr.array as Float32Array;
+
+      for (let i = 0; i < instCount; i++) {
+        const o = i * 16;
+        const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
+        const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
+        const fx = matrices[o + 8];
+        const fz = matrices[o + 10];
+        const fLen = Math.hypot(fx, fz) || 1;
+
+        const p4 = (start + i) * 4;
+        posArr[p4] = matrices[o + 12] + offsetX;
+        posArr[p4 + 1] = matrices[o + 13];
+        posArr[p4 + 2] = matrices[o + 14] + offsetZ;
+        posArr[p4 + 3] = sx;
+
+        const f3 = (start + i) * 3;
+        fwdArr[f3] = fx / fLen;
+        fwdArr[f3 + 1] = fz / fLen;
+        fwdArr[f3 + 2] = sy;
+      }
+      imp.count = needed;
+      return;
+    }
+
+    const targets = lodKind === "near" ? group.near : group.far;
+    for (const batch of targets) {
+      const start = batch.count;
+      const needed = start + instCount;
+      this.ensureInstancedCapacity(batch, needed);
+      const dst = batch.mesh.instanceMatrix.array as Float32Array;
+      dst.set(matrices.subarray(0, instCount * 16), start * 16);
+      for (let i = 0; i < instCount; i++) {
+        const o = (start + i) * 16;
+        dst[o + 12] += offsetX;
+        dst[o + 14] += offsetZ;
+      }
+      batch.count = needed;
+    }
+  }
+
+  public commitBatches(allowShadow: boolean, qualityChanged: boolean): void {
+    for (const group of this.layers.values()) {
+      const isRock = group.layerId === 0 || group.layerId === 1;
+      const isDetail = group.layerId >= 4;
+
+      for (const b of group.near) {
+        if (qualityChanged) {
+          b.mesh.castShadow = allowShadow && !isDetail;
+          b.mesh.receiveShadow = allowShadow && isRock;
+        }
+        b.mesh.count = b.count;
+        b.mesh.visible = b.count > 0;
+        if (b.count > 0) {
+          b.mesh.instanceMatrix.clearUpdateRanges();
+          b.mesh.instanceMatrix.addUpdateRange(0, b.count * 16);
+          b.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+
+      for (const b of group.far) {
+        b.mesh.count = b.count;
+        b.mesh.visible = b.count > 0;
+        if (b.count > 0) {
+          b.mesh.instanceMatrix.clearUpdateRanges();
+          b.mesh.instanceMatrix.addUpdateRange(0, b.count * 16);
+          b.mesh.instanceMatrix.needsUpdate = true;
+        }
+      }
+
+      if (group.impostor) {
+        const imp = group.impostor;
+        imp.geom.instanceCount = imp.count;
+        imp.mesh.visible = imp.count > 0;
+        if (imp.count > 0) {
+          imp.posAttr.clearUpdateRanges();
+          imp.posAttr.addUpdateRange(0, imp.count * 4);
+          imp.posAttr.needsUpdate = true;
+          imp.fwdAttr.clearUpdateRanges();
+          imp.fwdAttr.addUpdateRange(0, imp.count * 3);
+          imp.fwdAttr.needsUpdate = true;
+        }
+      }
+    }
+  }
+
+  private disposeGroup(group: LayerBatchGroup): void {
+    for (const b of group.near) {
+      this.scene.remove(b.mesh);
+      b.mesh.dispose();
+    }
+    for (const b of group.far) {
+      this.scene.remove(b.mesh);
+      b.mesh.dispose();
+    }
+    if (group.impostor) {
+      this.scene.remove(group.impostor.mesh);
+      group.impostor.posAttr.dispose?.();
+      group.impostor.fwdAttr.dispose?.();
+      group.impostor.geom.dispose();
     }
   }
 
   public dispose(): void {
-    for (const mesh of this.allInstanced) {
-      this.scene.remove(mesh);
-      mesh.dispose();
+    for (const group of this.layers.values()) {
+      this.disposeGroup(group);
     }
-    for (const mesh of this.allImpostors) {
-      this.scene.remove(mesh);
-      const geom = mesh.geometry as THREE.InstancedBufferGeometry;
-      (geom.getAttribute("aInstPosScale") as THREE.InstancedBufferAttribute | undefined)?.dispose?.();
-      (geom.getAttribute("aInstFwdScaleY") as THREE.InstancedBufferAttribute | undefined)?.dispose?.();
-      geom.dispose();
-    }
-    this.allInstanced.clear();
-    this.allImpostors.clear();
-    this.freeInstanced.clear();
-    this.freeImpostors.clear();
+    this.layers.clear();
   }
 }

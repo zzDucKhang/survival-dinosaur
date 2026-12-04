@@ -44,6 +44,8 @@ export class PlayerMovementController {
   public restBlend = 0;
   public crouchBlend = 0;
   public desiredAnim: AnimState = "idle";
+  private sprintExhausted = false;
+  private blockedAnimHold = 0;
   private oneShotLeft = 0;
   private animSpeed = 1;
   private lastRespawnSeq = 0;
@@ -70,6 +72,8 @@ export class PlayerMovementController {
     this.restBlend = 0;
     this.crouchBlend = 0;
     this.desiredAnim = "idle";
+    this.sprintExhausted = false;
+    this.blockedAnimHold = 0;
     this.oneShotLeft = 0;
     this.lastRespawnSeq = 0;
     localTransformMutable.x = 0;
@@ -172,6 +176,16 @@ export class PlayerMovementController {
     const turnRight = !blocked && !isResting && input.right && !input.left;
     const isTurning = turnLeft || turnRight;
     const isMoving = movingFwd || movingBack;
+
+    if (this.stamina <= 0.5) {
+      this.sprintExhausted = true;
+    } else if (
+      this.sprintExhausted &&
+      (this.stamina >= 15 || (!input.sprint && this.stamina >= 6))
+    ) {
+      this.sprintExhausted = false;
+    }
+
     const isSprinting =
       !blocked &&
       !isResting &&
@@ -179,18 +193,11 @@ export class PlayerMovementController {
       !hasBoneBreak &&
       input.sprint &&
       (movingFwd || isTurning) &&
-      this.stamina > 5;
+      !this.sprintExhausted &&
+      this.stamina > 0.5;
 
-    const nearWater = this.math.is_near_water(this.pos.x, this.pos.z);
-    const regenRate = isResting ? 40 : nearWater ? 28 : 16;
-    this.stamina = isSprinting
-      ? Math.max(0, this.stamina - dt * 8.0)
-      : Math.min(100, this.stamina + dt * regenRate);
-
-    const roundedStamina = Math.round(this.stamina);
-    if (st.stamina !== roundedStamina) {
-      useGameStore.setState({ stamina: roundedStamina });
-    }
+    const prevX = this.pos.x;
+    const prevZ = this.pos.z;
 
     if (!isResting && !blocked) {
       const boneMult = hasBoneBreak ? 0.45 : 1.0;
@@ -226,10 +233,14 @@ export class PlayerMovementController {
       }
     }
 
-    // 5. Giải va chạm 3D + lấy góc nghiêng bám dốc 4 điểm chân trong 1 lần gọi Rust WASM
+    const targetX = this.pos.x;
+    const targetZ = this.pos.z;
+    const intendedStep = Math.hypot(targetX - prevX, targetZ - prevZ);
+
+    // 5. Giải va chạm 3D + trượt tiếp tuyến + lấy góc nghiêng bám dốc 4 điểm chân
     this.math.resolve_entity_pose_3d(
-      this.pos.x,
-      this.pos.z,
+      targetX,
+      targetZ,
       this.rot,
       body.radius,
       body.stepHeight,
@@ -237,11 +248,79 @@ export class PlayerMovementController {
       body.halfWidth,
       this.poseBuffer,
     );
-    const rx = this.poseBuffer[0];
-    const targetY = this.poseBuffer[1];
-    const rz = this.poseBuffer[2];
-    const targetPitch = this.poseBuffer[3];
-    const targetRoll = this.poseBuffer[4];
+    let rx = this.poseBuffer[0];
+    let targetY = this.poseBuffer[1];
+    let rz = this.poseBuffer[2];
+    let targetPitch = this.poseBuffer[3];
+    let targetRoll = this.poseBuffer[4];
+
+    const fwdX = Math.sin(this.rot);
+    const fwdZ = Math.cos(this.rot);
+    if (movingFwd && intendedStep > 1e-4) {
+      const actualDx = rx - prevX;
+      const actualDz = rz - prevZ;
+      const forwardAdvance = actualDx * fwdX + actualDz * fwdZ;
+      if (forwardAdvance < intendedStep * 0.25) {
+        const pushX = rx - targetX;
+        const pushZ = rz - targetZ;
+        const pushLen = Math.hypot(pushX, pushZ);
+        if (pushLen > 1e-4) {
+          let tx = -pushZ / pushLen;
+          let tz = pushX / pushLen;
+          if (tx * fwdX + tz * fwdZ < 0) {
+            tx = -tx;
+            tz = -tz;
+          }
+          const slideX = prevX + tx * intendedStep;
+          const slideZ = prevZ + tz * intendedStep;
+          this.math.resolve_entity_pose_3d(
+            slideX,
+            slideZ,
+            this.rot,
+            body.radius,
+            body.stepHeight,
+            body.halfLen,
+            body.halfWidth,
+            this.poseBuffer,
+          );
+          const slideStep = Math.hypot(
+            this.poseBuffer[0] - prevX,
+            this.poseBuffer[2] - prevZ,
+          );
+          if (slideStep > Math.hypot(actualDx, actualDz) + 1e-4) {
+            rx = this.poseBuffer[0];
+            targetY = this.poseBuffer[1];
+            rz = this.poseBuffer[2];
+            targetPitch = this.poseBuffer[3];
+            targetRoll = this.poseBuffer[4];
+          }
+        }
+      }
+    }
+
+    const finalStep = Math.hypot(rx - prevX, rz - prevZ);
+    const isHeadOnStuck =
+      (movingFwd || isTurning) &&
+      intendedStep > 1e-4 &&
+      finalStep < intendedStep * 0.15;
+    if (isHeadOnStuck) {
+      this.blockedAnimHold += dt;
+    } else {
+      this.blockedAnimHold = 0;
+    }
+
+    const nearWater = this.math.is_near_water(rx, rz);
+    const regenRate = isResting ? 40 : nearWater ? 28 : 16;
+    if (isSprinting && !isHeadOnStuck) {
+      this.stamina = Math.max(0, this.stamina - dt * 8.0);
+    } else if (!isSprinting) {
+      this.stamina = Math.min(100, this.stamina + dt * regenRate);
+    }
+
+    const roundedStamina = Math.round(this.stamina);
+    if (st.stamina !== roundedStamina) {
+      useGameStore.setState({ stamina: roundedStamina });
+    }
 
     const ry =
       Math.abs(targetY - this.pos.y) > 4.0
@@ -276,8 +355,16 @@ export class PlayerMovementController {
     } else if (this.oneShotLeft > 0) {
       this.oneShotLeft = Math.max(0, this.oneShotLeft - dt);
     } else {
-      this.desiredAnim =
-        isMoving || isTurning ? (isSprinting ? "run" : "walk") : "idle";
+      const suppressRun = isHeadOnStuck && this.blockedAnimHold >= 0.12;
+      this.desiredAnim = suppressRun
+        ? finalStep > 1e-4
+          ? "walk"
+          : "idle"
+        : isMoving || isTurning
+          ? isSprinting
+            ? "run"
+            : "walk"
+          : "idle";
       this.animSpeed =
         this.desiredAnim === "walk" || this.desiredAnim === "run"
           ? hasBoneBreak

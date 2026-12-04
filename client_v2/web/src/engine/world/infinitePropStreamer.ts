@@ -3,12 +3,15 @@ import { WORLD_CONFIG } from "../../config/world";
 import type { GraphicsQuality } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import { buildChunkPropsInWorker } from "../workers/wasmWorkerClient";
-import { type ChunkLayerMount, ChunkPropPool } from "./chunkPropPool";
+import { ChunkPropPool } from "./chunkPropPool";
 import {
   disposePreparedLayerAssets,
   type PreparedLayerAssets,
 } from "./propLayerBuilder";
 import { QUALITY_LOD_SETTINGS } from "./propLayerConfig";
+
+const MAX_CONCURRENT_PROP_WORKERS = 3;
+const FRUSTUM_PAD_M = 36;
 
 interface InfinitePropChunkRecord {
   cx: number;
@@ -19,40 +22,35 @@ interface InfinitePropChunkRecord {
   maxZ: number;
   layers: Float32Array[];
   isChunkLocal: boolean;
-  mounted: ChunkLayerMount[];
-  mountedMask: number;
 }
 
-function setEntryLodVisible(
-  entry: ChunkLayerMount,
-  showNear: boolean,
-  showFar: boolean,
-): void {
-  for (const n of entry.near) {
-    if (n.mesh.visible !== showNear) n.mesh.visible = showNear;
-  }
-  for (const f of entry.far) {
-    if (f.mesh.visible !== showFar) f.mesh.visible = showFar;
-  }
-  if (entry.impostor && entry.impostor.visible !== showFar) {
-    entry.impostor.visible = showFar;
-  }
-}
-
-/** Bộ stream & phân tầng LOD prop vô hạn theo từng chunk, dùng ChunkPropPool tái sử dụng VRAM. */
+/**
+ * Bộ stream & phân tầng LOD prop vô hạn theo từng chunk,
+ * gom toàn bộ chunk đang hiển thị về Global Per-Layer Instancing qua ChunkPropPool.
+ */
 export class InfinitePropStreamer {
   private readonly pool: ChunkPropPool;
   private readonly chunkSize: number;
   private readonly loadedLayers = new Map<number, PreparedLayerAssets>();
   private readonly chunkRecords = new Map<string, InfinitePropChunkRecord>();
   private readonly inFlightChunks = new Set<string>();
+  private readonly missingQueue: Array<{ cx: number; cz: number; distSq: number }> = [];
   private readonly hasActiveTerrainChunk?: (cx: number, cz: number) => boolean;
+
+  private readonly frustum = new THREE.Frustum();
+  private readonly projScreenMat = new THREE.Matrix4();
+  private readonly testBox = new THREE.Box3();
+  private readonly camDirBuf = new THREE.Vector3();
+  private readonly lastCamPos = new THREE.Vector3(99999, 0, 99999);
+  private readonly lastCamDir = new THREE.Vector3(0, 0, 1);
 
   private epoch = 0;
   private disposed = false;
+  private originDirty = true;
   private lastPcx = 0;
   private lastPcz = 0;
   private lastEvictRadius = 6;
+  private lastFogEnd = -9999;
   public dirty = true;
 
   constructor(
@@ -79,55 +77,22 @@ export class InfinitePropStreamer {
     allowShadow: boolean,
   ): void {
     this.loadedLayers.set(layerId, assets);
-    for (const rec of this.chunkRecords.values()) {
-      this.attachLayerToRecord(rec, layerId, assets, allowShadow);
-    }
+    this.pool.registerLayer(layerId, assets, allowShadow);
     this.dirty = true;
-  }
-
-  private attachLayerToRecord(
-    rec: InfinitePropChunkRecord,
-    layerId: number,
-    assets: PreparedLayerAssets,
-    allowShadow: boolean,
-  ): void {
-    const bit = 1 << layerId;
-    if ((rec.mountedMask & bit) !== 0) return;
-    rec.mountedMask |= bit;
-
-    const matrices = rec.layers[layerId];
-    if (!matrices || matrices.length < 16) return;
-    const mount = this.pool.mountLayerOnChunk(
-      layerId,
-      assets,
-      matrices,
-      allowShadow,
-      rec.cx,
-      rec.cz,
-      this.chunkSize,
-      rec.isChunkLocal,
-    );
-    if (mount) rec.mounted.push(mount);
   }
 
   public ingestChunkProps(
     cx: number,
     cz: number,
     layers: Float32Array[],
-    allowShadow: boolean,
+    _allowShadow: boolean,
     isChunkLocal: boolean,
   ): void {
     if (this.disposed) return;
     const key = `${cx},${cz}`;
-    const prev = this.chunkRecords.get(key);
-    if (prev) {
-      for (const m of prev.mounted) this.pool.releaseChunkMount(m);
-      this.chunkRecords.delete(key);
-    }
-
     const minX = cx * this.chunkSize;
     const minZ = cz * this.chunkSize;
-    const rec: InfinitePropChunkRecord = {
+    this.chunkRecords.set(key, {
       cx,
       cz,
       minX,
@@ -136,47 +101,21 @@ export class InfinitePropStreamer {
       maxZ: minZ + this.chunkSize,
       layers,
       isChunkLocal,
-      mounted: [],
-      mountedMask: 0,
-    };
-    this.chunkRecords.set(key, rec);
-
-    for (const [layerId, assets] of this.loadedLayers) {
-      this.attachLayerToRecord(rec, layerId, assets, allowShadow);
-    }
+    });
     this.dirty = true;
   }
 
   public updateOriginOffset(): void {
-    const ox = floatingOrigin.originX;
-    const oz = floatingOrigin.originZ;
-    for (const rec of this.chunkRecords.values()) {
-      const rx = rec.cx * this.chunkSize - ox;
-      const rz = rec.cz * this.chunkSize - oz;
-      for (const entry of rec.mounted) {
-        for (const n of entry.near) {
-          n.mesh.position.set(rx, 0, rz);
-          n.mesh.updateMatrix();
-        }
-        for (const f of entry.far) {
-          f.mesh.position.set(rx, 0, rz);
-          f.mesh.updateMatrix();
-        }
-        if (entry.impostor) {
-          entry.impostor.position.set(rx, 0, rz);
-          entry.impostor.updateMatrix();
-        }
-      }
-    }
+    this.originDirty = true;
+    this.dirty = true;
   }
 
   public resetForSeed(): void {
     this.epoch++;
     this.inFlightChunks.clear();
-    for (const rec of this.chunkRecords.values()) {
-      for (const m of rec.mounted) this.pool.releaseChunkMount(m);
-    }
     this.chunkRecords.clear();
+    this.pool.beginBatch();
+    this.pool.commitBatches(true, false);
     this.dirty = true;
   }
 
@@ -197,7 +136,30 @@ export class InfinitePropStreamer {
     this.lastPcz = Math.floor(focusPos.z / this.chunkSize);
     this.lastEvictRadius = this.getPropRadius(quality) + 2;
     this.evictAndFill(focusPos, quality);
-    this.updateLod(camera, quality, effectiveFogEnd, qualityChanged);
+
+    camera.getWorldDirection(this.camDirBuf);
+    const camMovedSq = camera.position.distanceToSquared(this.lastCamPos);
+    const camRotated = this.camDirBuf.dot(this.lastCamDir) < 0.994;
+    const fogChanged = Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;
+
+    if (
+      !this.dirty &&
+      !this.originDirty &&
+      !qualityChanged &&
+      !fogChanged &&
+      camMovedSq <= 16 &&
+      !camRotated
+    ) {
+      return;
+    }
+
+    this.dirty = false;
+    this.originDirty = false;
+    this.lastFogEnd = effectiveFogEnd;
+    this.lastCamPos.copy(camera.position);
+    this.lastCamDir.copy(this.camDirBuf);
+
+    this.rebuildGlobalBatches(camera, quality, effectiveFogEnd, qualityChanged);
   }
 
   private evictAndFill(focusPos: THREE.Vector3, quality: GraphicsQuality): void {
@@ -209,12 +171,15 @@ export class InfinitePropStreamer {
     for (const [key, rec] of this.chunkRecords) {
       const dist = Math.max(Math.abs(rec.cx - pcx), Math.abs(rec.cz - pcz));
       if (dist > evictRadius) {
-        for (const m of rec.mounted) this.pool.releaseChunkMount(m);
         this.chunkRecords.delete(key);
+        this.dirty = true;
       }
     }
 
     if (!this.hasActiveTerrainChunk) return;
+    if (this.inFlightChunks.size >= MAX_CONCURRENT_PROP_WORKERS) return;
+
+    this.missingQueue.length = 0;
     for (let dz = -propRadius; dz <= propRadius; dz++) {
       for (let dx = -propRadius; dx <= propRadius; dx++) {
         const cx = pcx + dx;
@@ -222,46 +187,52 @@ export class InfinitePropStreamer {
         const key = `${cx},${cz}`;
         if (this.chunkRecords.has(key) || this.inFlightChunks.has(key)) continue;
         if (!this.hasActiveTerrainChunk(cx, cz)) continue;
-
-        const taskEpoch = this.epoch;
-        this.inFlightChunks.add(key);
-        void buildChunkPropsInWorker(cx, cz).then((res) => {
-          if (this.disposed || taskEpoch !== this.epoch) return;
-          this.inFlightChunks.delete(key);
-          if (!res) return;
-          const dist = Math.max(Math.abs(cx - this.lastPcx), Math.abs(cz - this.lastPcz));
-          if (dist > this.lastEvictRadius) return;
-          this.ingestChunkProps(
-            cx,
-            cz,
-            res.layers,
-            quality !== "low",
-            res.isChunkLocal,
-          );
-        });
+        this.missingQueue.push({ cx, cz, distSq: dx * dx + dz * dz });
       }
+    }
+
+    if (this.missingQueue.length === 0) return;
+    this.missingQueue.sort((a, b) => a.distSq - b.distSq);
+
+    for (let i = 0; i < this.missingQueue.length; i++) {
+      if (this.inFlightChunks.size >= MAX_CONCURRENT_PROP_WORKERS) break;
+      const { cx, cz } = this.missingQueue[i];
+      const key = `${cx},${cz}`;
+      const taskEpoch = this.epoch;
+      this.inFlightChunks.add(key);
+
+      void buildChunkPropsInWorker(cx, cz).then((res) => {
+        if (this.disposed || taskEpoch !== this.epoch) return;
+        this.inFlightChunks.delete(key);
+        if (!res) return;
+        const dist = Math.max(
+          Math.abs(cx - this.lastPcx),
+          Math.abs(cz - this.lastPcz),
+        );
+        if (dist > this.lastEvictRadius) return;
+        this.ingestChunkProps(
+          cx,
+          cz,
+          res.layers,
+          quality !== "low",
+          res.isChunkLocal,
+        );
+      });
     }
   }
 
-  private updateLod(
+  private rebuildGlobalBatches(
     camera: THREE.PerspectiveCamera,
     quality: GraphicsQuality,
     effectiveFogEnd: number,
     qualityChanged: boolean,
   ): void {
-    if (qualityChanged) {
-      const allowShadow = quality !== "low";
-      for (const rec of this.chunkRecords.values()) {
-        for (const entry of rec.mounted) {
-          const isRock = entry.layerId === 0 || entry.layerId === 1;
-          const isDetail = entry.layerId >= 4;
-          for (const n of entry.near) {
-            n.mesh.castShadow = allowShadow && !isDetail;
-            n.mesh.receiveShadow = allowShadow && isRock;
-          }
-        }
-      }
-    }
+    camera.updateMatrixWorld();
+    this.projScreenMat.multiplyMatrices(
+      camera.projectionMatrix,
+      camera.matrixWorldInverse,
+    );
+    this.frustum.setFromProjectionMatrix(this.projScreenMat);
 
     const qs = QUALITY_LOD_SETTINGS[quality];
     const fogCap = Math.max(70, effectiveFogEnd + 22);
@@ -269,32 +240,63 @@ export class InfinitePropStreamer {
     const rockFar = Math.min(qs.rockFar, fogCap);
     const treeNear = Math.min(qs.treeNear, treeFar);
     const rockNear = Math.min(qs.rockNear, rockFar);
-    const detailDist = qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
+    const detailDist =
+      qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
 
-    const camX = camera.position.x + floatingOrigin.originX;
-    const camZ = camera.position.z + floatingOrigin.originZ;
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
+    const camX = camera.position.x + ox;
+    const camZ = camera.position.z + oz;
+
+    this.pool.beginBatch();
 
     for (const rec of this.chunkRecords.values()) {
-      const dx = camX < rec.minX ? rec.minX - camX : camX > rec.maxX ? camX - rec.maxX : 0;
-      const dz = camZ < rec.minZ ? rec.minZ - camZ : camZ > rec.maxZ ? camZ - rec.maxZ : 0;
+      this.testBox.min.set(
+        rec.minX - ox - FRUSTUM_PAD_M,
+        -60,
+        rec.minZ - oz - FRUSTUM_PAD_M,
+      );
+      this.testBox.max.set(
+        rec.maxX - ox + FRUSTUM_PAD_M,
+        120,
+        rec.maxZ - oz + FRUSTUM_PAD_M,
+      );
+      if (!this.frustum.intersectsBox(this.testBox)) continue;
+
+      const dx =
+        camX < rec.minX ? rec.minX - camX : camX > rec.maxX ? camX - rec.maxX : 0;
+      const dz =
+        camZ < rec.minZ ? rec.minZ - camZ : camZ > rec.maxZ ? camZ - rec.maxZ : 0;
       const minDist = Math.hypot(dx, dz);
 
-      for (const entry of rec.mounted) {
-        const isRock = entry.layerId === 0 || entry.layerId === 1;
-        const isDetail = entry.layerId >= 4;
+      const offsetX = (rec.isChunkLocal ? rec.minX : 0) - ox;
+      const offsetZ = (rec.isChunkLocal ? rec.minZ : 0) - oz;
+
+      for (const layerId of this.loadedLayers.keys()) {
+        const matrices = rec.layers[layerId];
+        if (!matrices || matrices.length < 16) continue;
+        const count = Math.floor(matrices.length / 16);
+
+        const isRock = layerId === 0 || layerId === 1;
+        const isDetail = layerId >= 4;
         const nearDist = isDetail ? detailDist : isRock ? rockNear : treeNear;
         const farDist = isDetail ? detailDist : isRock ? rockFar : treeFar;
-        const hasFar = entry.far.length > 0 || entry.impostor !== null;
+        if (minDist > farDist) continue;
 
-        if (minDist > farDist) {
-          setEntryLodVisible(entry, false, false);
-        } else if (minDist <= nearDist || !hasFar) {
-          setEntryLodVisible(entry, true, false);
-        } else {
-          setEntryLodVisible(entry, false, true);
-        }
+        const lodKind =
+          minDist <= nearDist || !this.pool.hasFarLod(layerId) ? "near" : "far";
+        this.pool.pushChunkLayer(
+          layerId,
+          lodKind,
+          matrices,
+          count,
+          offsetX,
+          offsetZ,
+        );
       }
     }
+
+    this.pool.commitBatches(quality !== "low", qualityChanged);
   }
 
   public dispose(): void {

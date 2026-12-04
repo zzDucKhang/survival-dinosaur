@@ -177,17 +177,27 @@ export class PropInstancer {
       return;
     }
 
+    const qualityChanged = quality !== this.lastQuality;
+    this.lastQuality = quality;
+    if (this.infiniteStreamer) {
+      this.infiniteStreamer.update(
+        camera,
+        focusPos,
+        quality,
+        effectiveFogEnd,
+        qualityChanged,
+      );
+      return;
+    }
+
     const pcx = Math.floor(focusPos.x / this.chunkSize);
     const pcz = Math.floor(focusPos.z / this.chunkSize);
     const chunkChanged = pcx !== this.lastFocusCx || pcz !== this.lastFocusCz;
-    const qualityChanged = quality !== this.lastQuality;
     const fogChanged = Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;
     const camMovedSq = camera.position.distanceToSquared(this.lastCamPos);
     const focusMovedSq = focusPos.distanceToSquared(this.lastFocusPos);
-    const streamDirty = this.infiniteStreamer?.dirty ?? false;
     if (
       !this.dirty &&
-      !streamDirty &&
       !chunkChanged &&
       !qualityChanged &&
       !fogChanged &&
@@ -198,28 +208,15 @@ export class PropInstancer {
     }
 
     this.dirty = false;
-    if (this.infiniteStreamer) this.infiniteStreamer.dirty = false;
-    this.lastQuality = quality;
     this.lastFogEnd = effectiveFogEnd;
     this.lastCamPos.copy(camera.position);
     this.lastFocusPos.copy(focusPos);
     this.lastFocusCx = pcx;
     this.lastFocusCz = pcz;
 
-    if (this.legacyGrid) {
-      if (this.legacyGrid.hasCells) {
-        this.legacyGrid.updateLod(camera, quality, effectiveFogEnd, qualityChanged);
-      }
-      return;
+    if (this.legacyGrid?.hasCells) {
+      this.legacyGrid.updateLod(camera, quality, effectiveFogEnd, qualityChanged);
     }
-
-    this.infiniteStreamer?.update(
-      camera,
-      focusPos,
-      quality,
-      effectiveFogEnd,
-      qualityChanged,
-    );
   }
 
   public dispose(): void {

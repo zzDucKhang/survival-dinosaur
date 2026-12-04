@@ -22,6 +22,12 @@ interface RemoteEntry {
   y: number;
   z: number;
   rot: number;
+  lastSampleX: number;
+  lastSampleZ: number;
+  lastSampleRot: number;
+  cachedGroundY: number;
+  cachedPitch: number;
+  cachedRoll: number;
   restBlend: number;
   crouchBlend: number;
   animAccum: number;
@@ -181,6 +187,12 @@ export class DinoEntityManager {
         y: startY,
         z: p.z,
         rot: p.rot,
+        lastSampleX: p.x,
+        lastSampleZ: p.z,
+        lastSampleRot: p.rot,
+        cachedGroundY: groundY,
+        cachedPitch: 0,
+        cachedRoll: 0,
         restBlend: 0,
         crouchBlend: 0,
         animAccum: 0,
@@ -226,25 +238,39 @@ export class DinoEntityManager {
         continue;
       }
 
-      if (entry.wasCulled) {
+      const wasCulled = entry.wasCulled;
+      if (wasCulled) {
         entry.wasCulled = false;
         entry.x = p.x;
         entry.z = p.z;
         entry.rot = p.rot;
-        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
-        entry.y =
-          typeof p.y === "number" && Number.isFinite(p.y)
-            ? Math.max(gy, p.y)
-            : gy;
       } else {
         entry.x += (p.x - entry.x) * posLerp;
         entry.z += (p.z - entry.z) * posLerp;
         entry.rot = lerpAngle(entry.rot, p.rot, rotLerp);
-        const gy = this.math.get_entity_ground_height(entry.x, entry.z);
-        const targetY =
-          typeof p.y === "number" && Number.isFinite(p.y)
-            ? Math.max(gy, p.y)
-            : gy;
+      }
+
+      const moved =
+        wasCulled ||
+        Math.hypot(entry.x - entry.lastSampleX, entry.z - entry.lastSampleZ) > 0.08;
+      const rotated =
+        wasCulled || Math.abs(entry.rot - entry.lastSampleRot) > 0.02;
+
+      if (moved) {
+        entry.cachedGroundY = this.math.get_entity_ground_height(entry.x, entry.z);
+        if (distSq > 55 * 55) {
+          entry.lastSampleX = entry.x;
+          entry.lastSampleZ = entry.z;
+        }
+      }
+
+      const targetY =
+        typeof p.y === "number" && Number.isFinite(p.y)
+          ? Math.max(entry.cachedGroundY, p.y)
+          : entry.cachedGroundY;
+      if (wasCulled) {
+        entry.y = targetY;
+      } else {
         entry.y =
           Math.abs(targetY - entry.y) > 5.0
             ? targetY
@@ -311,17 +337,24 @@ export class DinoEntityManager {
       let pitch = 0;
       let roll = 0;
       if (distSq <= 55 * 55) {
-        this.math.sample_surface_tilt(
-          entry.x,
-          entry.z,
-          entry.rot,
-          body.halfLen,
-          body.halfWidth,
-          body.stepHeight,
-          this.tiltBuffer,
-        );
-        pitch = this.tiltBuffer[0];
-        roll = this.tiltBuffer[1];
+        if (moved || rotated) {
+          this.math.sample_surface_tilt(
+            entry.x,
+            entry.z,
+            entry.rot,
+            body.halfLen,
+            body.halfWidth,
+            body.stepHeight,
+            this.tiltBuffer,
+          );
+          entry.cachedPitch = this.tiltBuffer[0];
+          entry.cachedRoll = this.tiltBuffer[1];
+          entry.lastSampleX = entry.x;
+          entry.lastSampleZ = entry.z;
+          entry.lastSampleRot = entry.rot;
+        }
+        pitch = entry.cachedPitch;
+        roll = entry.cachedRoll;
       }
 
       rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
