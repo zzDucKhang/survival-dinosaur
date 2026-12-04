@@ -15,6 +15,7 @@ import {
 } from "./cloudShadows";
 import { InteractiveGrassSystem } from "./grassSystem";
 import { NightFirefliesSystem } from "./nightFireflies";
+import { ProceduralSkyIbl } from "./proceduralIbl";
 import { PropInstancer } from "./propInstancer";
 import { ShadowCascadeSystem } from "./shadowCascades";
 import { TerrainChunkSystem } from "./terrainChunks";
@@ -30,6 +31,7 @@ export class WorldManager {
   private readonly props: PropInstancer;
   private readonly grass: InteractiveGrassSystem;
   private readonly fireflies: NightFirefliesSystem;
+  private readonly ibl: ProceduralSkyIbl;
   private readonly cloudUniforms: CloudShadowUniforms;
   private readonly renderFocusBuf = new THREE.Vector3();
   private lastWorldSeed: number;
@@ -76,8 +78,9 @@ export class WorldManager {
       },
       this.cloudUniforms,
     );
-    this.water = new WaterSystem(scene);
+    this.water = new WaterSystem(scene, math);
     this.atmosphere = new AtmosphereSystem(scene);
+    this.ibl = new ProceduralSkyIbl(scene, renderer);
     this.grass = new InteractiveGrassSystem(scene, math, this.cloudUniforms);
     this.fireflies = new NightFirefliesSystem(scene, math);
   }
@@ -127,6 +130,7 @@ export class WorldManager {
       void setWorkerWorldSeed(this.lastWorldSeed);
       this.terrain.resetForSeed();
       this.props.resetForSeed();
+      this.water.resetForSeed();
       this.water.updateOriginOffset();
       this.grass.invalidate();
       this.fireflies.invalidate();
@@ -167,6 +171,18 @@ export class WorldManager {
       this.atmosphere.skyHorizonColor,
       this.atmosphere.sunLightColor,
       this.atmosphere.sunDirection,
+      this.terrain.getActiveChunkMeta(),
+    );
+    this.ibl.update(
+      quality,
+      this.atmosphere.dayFactor,
+      this.atmosphere.stormBlend,
+      nightVision,
+      this.atmosphere.skyHorizonColor,
+      this.atmosphere.skyZenithColor,
+      this.atmosphere.sunLightColor,
+      this.atmosphere.sunDirection,
+      elapsed,
     );
     this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);
     this.props.update(
@@ -195,6 +211,7 @@ export class WorldManager {
   public dispose(): void {
     this.terrain.dispose(this.scene);
     this.water.dispose(this.scene);
+    this.ibl.dispose();
     this.atmosphere.dispose();
     this.props.dispose();
     this.grass.dispose();

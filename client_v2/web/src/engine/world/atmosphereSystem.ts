@@ -43,6 +43,7 @@ export class AtmosphereSystem {
   public nvStrength = 0;
   public readonly impostorLightTint = new THREE.Color(1, 1, 1);
   public readonly skyHorizonColor = new THREE.Color(0x739cb3);
+  public readonly skyZenithColor = new THREE.Color(0x2e6bb8);
   public readonly sunLightColor = new THREE.Color(0xfff0db);
   public readonly sunDirection = new THREE.Vector3(0.4, 0.85, 0.3);
 
@@ -214,6 +215,7 @@ export class AtmosphereSystem {
 
     this.fog.color.setRGB(horizon[0], horizon[1], horizon[2]);
     this.skyHorizonColor.setRGB(horizon[0], horizon[1], horizon[2]);
+    this.skyZenithColor.setRGB(zenith[0], zenith[1], zenith[2]);
     if (this.scene.background instanceof THREE.Color) {
       this.scene.background.setRGB(horizon[0], horizon[1], horizon[2]);
     }

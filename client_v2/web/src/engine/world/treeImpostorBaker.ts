@@ -24,10 +24,18 @@ import {
 } from "three/tsl";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import type { GameRenderer } from "../rendererFactory";
+import { createLodFadeMask, type DitherFadeUniforms } from "./ditherLod";
+
+export interface PropMaterialSource {
+  readonly color: THREE.Color;
+  readonly map: THREE.Texture | null;
+  readonly side: THREE.Side;
+  readonly alphaTest: number;
+}
 
 export interface ImpostorSourcePart {
   geometry: THREE.BufferGeometry;
-  material: THREE.MeshLambertMaterial;
+  material: PropMaterialSource;
 }
 
 export interface BakedTreeImpostor {
@@ -37,6 +45,7 @@ export interface BakedTreeImpostor {
   readonly centerY: number;
   readonly material: MeshBasicNodeMaterial;
   readonly lightTintUniform: { value: THREE.Color };
+  readonly ditherUniforms: DitherFadeUniforms | null;
   readonly renderTarget: THREE.RenderTarget;
 }
 
@@ -104,7 +113,7 @@ export function createImpostorChunkMesh(
 
 /** Tạo vật liệu TSL trung tính cho bước nướng Atlas (kẹp RGB >= 0.03 để tách tuyệt đối khỏi nền đen). */
 function createBakePartMaterial(
-  srcMat: THREE.MeshLambertMaterial,
+  srcMat: PropMaterialSource,
 ): MeshBasicNodeMaterial {
   const mat = new MeshBasicNodeMaterial({
     side: srcMat.side,
@@ -137,6 +146,7 @@ function createBakePartMaterial(
 export function bakeTreeImpostor(
   renderer: GameRenderer,
   parts: ImpostorSourcePart[],
+  ditherUniforms: DitherFadeUniforms | null = null,
 ): BakedTreeImpostor | null {
   if (parts.length === 0) return null;
 
@@ -241,11 +251,13 @@ export function bakeTreeImpostor(
   const scaleY = aFwdScaleY.z;
   const worldInstPos = modelPosition.add(instPos);
 
+  const camSource = ditherUniforms ? ditherUniforms.uCamPos : cameraPosition;
   const toCamRaw = vec2(
-    cameraPosition.x.sub(worldInstPos.x),
-    cameraPosition.z.sub(worldInstPos.z),
+    camSource.x.sub(worldInstPos.x),
+    camSource.z.sub(worldInstPos.z),
   );
-  const toCam = toCamRaw.div(max(length(toCamRaw), float(0.001)));
+  const distToCam = length(toCamRaw);
+  const toCam = toCamRaw.div(max(distToCam, float(0.001)));
   const billRight = vec3(toCam.y, float(0.0), toCam.x.negate());
 
   const instRight = vec2(instFwd.y, instFwd.x.negate());
@@ -264,7 +276,22 @@ export function bakeTreeImpostor(
   const texSample = texture(rt.texture, atlasUv);
   const maxRgb = max(texSample.r, max(texSample.g, texSample.b));
   const hasTree = maxRgb.greaterThan(0.015);
-  const maskAlpha = select(hasTree, texSample.a, float(0.0));
+  let maskAlpha = select(hasTree, texSample.a, float(0.0));
+  if (ditherUniforms) {
+    const nearFadeIn = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uNearFadeStart,
+      ditherUniforms.uNearFadeEnd,
+      true,
+    );
+    const farFadeOut = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uFarFadeStart,
+      ditherUniforms.uFarFadeEnd,
+      false,
+    );
+    maskAlpha = maskAlpha.mul(nearFadeIn).mul(farFadeOut);
+  }
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
@@ -286,6 +313,7 @@ export function bakeTreeImpostor(
     centerY,
     material,
     lightTintUniform: uLightTint,
+    ditherUniforms,
     renderTarget: rt,
     baseQuad
   };

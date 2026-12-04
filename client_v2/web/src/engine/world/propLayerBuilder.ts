@@ -1,6 +1,14 @@
 import * as THREE from "three";
+import { length, positionWorld, vec2 } from "three/tsl";
+import { MeshLambertNodeMaterial } from "three/webgpu";
+import { WORLD_CONFIG } from "../../config/world";
 import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
+import {
+  createDitherFadeUniforms,
+  createLodFadeMask,
+  type DitherFadeUniforms,
+} from "./ditherLod";
 import {
   disposeUnusedStandardMaps,
   getGeometryTriangleCount,
@@ -8,17 +16,27 @@ import {
 } from "./meshSimplify";
 import type { LayerConfig } from "./propLayerConfig";
 import { bindShadowMaterial } from "./shadowCascades";
-import { type BakedTreeImpostor, bakeTreeImpostor } from "./treeImpostorBaker";
+import {
+  type BakedTreeImpostor,
+  bakeTreeImpostor,
+  type PropMaterialSource,
+} from "./treeImpostorBaker";
+
+export type PropRenderMaterial =
+  | THREE.MeshLambertMaterial
+  | MeshLambertNodeMaterial;
 
 export interface PreparedSubMesh {
   nearGeom: THREE.BufferGeometry;
   farGeom: THREE.BufferGeometry | null;
-  material: THREE.MeshLambertMaterial;
+  material: PropRenderMaterial;
+  farMaterial: PropRenderMaterial | null;
 }
 
 export interface PreparedLayerAssets {
   subMeshes: PreparedSubMesh[];
   impostor: BakedTreeImpostor | null;
+  ditherUniforms: DitherFadeUniforms | null;
 }
 
 const EXCLUDED_KEYWORDS = [
@@ -30,16 +48,83 @@ function isExcludedMesh(name: string): boolean {
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
 
+function createDitheredPropMaterial(
+  color: THREE.Color,
+  map: THREE.Texture | null,
+  side: THREE.Side,
+  alphaCutoff: number,
+  useLeafMask: boolean,
+  ditherUniforms: DitherFadeUniforms,
+  mode: "nearFadeOut" | "detailFadeOut" | "farCrossFade",
+): MeshLambertNodeMaterial {
+  const mat = new MeshLambertNodeMaterial({
+    color: color.clone(),
+    map,
+    side,
+    alphaTest: useLeafMask && map ? alphaCutoff : 0.42,
+    transparent: false,
+    fog: true,
+    toneMapped: true,
+  });
+
+  const distToCam = length(
+    vec2(
+      ditherUniforms.uCamPos.x.sub(positionWorld.x),
+      ditherUniforms.uCamPos.z.sub(positionWorld.z),
+    ),
+  );
+
+  if (mode === "nearFadeOut") {
+    mat.opacityNode = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uNearFadeStart,
+      ditherUniforms.uNearFadeEnd,
+      false,
+    );
+  } else if (mode === "detailFadeOut") {
+    mat.opacityNode = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uFarFadeStart,
+      ditherUniforms.uFarFadeEnd,
+      false,
+    );
+  } else {
+    const nearIn = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uNearFadeStart,
+      ditherUniforms.uNearFadeEnd,
+      true,
+    );
+    const farOut = createLodFadeMask(
+      distToCam,
+      ditherUniforms.uFarFadeStart,
+      ditherUniforms.uFarFadeEnd,
+      false,
+    );
+    mat.opacityNode = nearIn.mul(farOut);
+  }
+
+  return mat;
+}
+
 export function disposePreparedLayerAssets(assets: PreparedLayerAssets): void {
   const mats = new Set<THREE.Material>();
+  const maps = new Set<THREE.Texture>();
+  const collectDispose = (mat: PropRenderMaterial | null | undefined) => {
+    if (!mat || mats.has(mat)) return;
+    mats.add(mat);
+    if ("map" in mat && mat.map && !maps.has(mat.map)) {
+      maps.add(mat.map);
+      mat.map.dispose();
+    }
+    mat.dispose();
+  };
+
   for (const item of assets.subMeshes) {
     item.nearGeom.dispose();
     item.farGeom?.dispose();
-    if (!mats.has(item.material)) {
-      mats.add(item.material);
-      item.material.map?.dispose();
-      item.material.dispose();
-    }
+    collectDispose(item.material);
+    collectDispose(item.farMaterial);
   }
   if (assets.impostor) {
     assets.impostor.material.dispose();
@@ -120,8 +205,10 @@ export async function prepareLayerSubMeshes(
     offsetY = -refBox.min.y;
   }
 
+  const isInfinite = WORLD_CONFIG.infiniteWorld;
   const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
   const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3;
+  const ditherUniforms = isInfinite ? createDitherFadeUniforms() : null;
   const subMeshes: PreparedSubMesh[] = [];
 
   for (let meshIdx = 0; meshIdx < keptMeshes.length; meshIdx++) {
@@ -147,17 +234,12 @@ export async function prepareLayerSubMeshes(
 
     const map = std.map ?? null;
     if (map) map.anisotropy = 1;
+    const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
+    const side =
+      (cfg.alphaMask && (std.alphaTest > 0 || std.transparent)) || isRockLayer
+        ? THREE.DoubleSide
+        : THREE.FrontSide;
     const useLeafMask = cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
-    const material = new THREE.MeshLambertMaterial({
-      color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
-      map,
-      side: useLeafMask || isRockLayer ? THREE.DoubleSide : THREE.FrontSide,
-    });
-    if (useLeafMask && map) {
-      material.alphaTest = cfg.alphaCutoff;
-      material.transparent = false;
-    }
-    bindShadowMaterial(material);
 
     const nearGeom = await simplifyGeometryCached(
       math,
@@ -190,25 +272,70 @@ export async function prepareLayerSubMeshes(
     disposeUnusedStandardMaps(obj.material);
     obj.geometry.dispose();
 
+    let material: PropRenderMaterial;
+    let farMaterial: PropRenderMaterial | null = null;
+
+    if (ditherUniforms) {
+      const hasFar = isTreeLayer || farGeom !== null;
+      material = createDitheredPropMaterial(
+        baseColor,
+        map,
+        side,
+        cfg.alphaCutoff,
+        useLeafMask,
+        ditherUniforms,
+        hasFar ? "nearFadeOut" : "detailFadeOut",
+      );
+      if (!isTreeLayer && farGeom) {
+        farMaterial = createDitheredPropMaterial(
+          baseColor,
+          map,
+          side,
+          cfg.alphaCutoff,
+          useLeafMask,
+          ditherUniforms,
+          "farCrossFade",
+        );
+      }
+    } else {
+      const lambert = new THREE.MeshLambertMaterial({
+        color: baseColor,
+        map,
+        side,
+      });
+      if (useLeafMask && map) {
+        lambert.alphaTest = cfg.alphaCutoff;
+        lambert.transparent = false;
+      }
+      bindShadowMaterial(lambert);
+      material = lambert;
+    }
+
     if (isDisposed()) {
       nearGeom.dispose();
       farGeom?.dispose();
-      material.map?.dispose();
       material.dispose();
-      disposePreparedLayerAssets({ subMeshes, impostor: null });
-      return { subMeshes: [], impostor: null };
+      farMaterial?.dispose();
+      map?.dispose();
+      disposePreparedLayerAssets({
+        subMeshes,
+        impostor: null,
+        ditherUniforms: null,
+      });
+      return { subMeshes: [], impostor: null, ditherUniforms: null };
     }
 
-    subMeshes.push({ nearGeom, farGeom, material });
+    subMeshes.push({ nearGeom, farGeom, material, farMaterial });
   }
 
   let impostor: BakedTreeImpostor | null = null;
   if (isTreeLayer && subMeshes.length > 0 && !isDisposed()) {
-    impostor = bakeTreeImpostor(
-      renderer,
-      subMeshes.map((s) => ({ geometry: s.nearGeom, material: s.material })),
-    );
+    const parts = subMeshes.map((s) => ({
+      geometry: s.nearGeom,
+      material: s.material as unknown as PropMaterialSource,
+    }));
+    impostor = bakeTreeImpostor(renderer, parts, ditherUniforms);
   }
 
-  return { subMeshes, impostor };
+  return { subMeshes, impostor, ditherUniforms };
 }

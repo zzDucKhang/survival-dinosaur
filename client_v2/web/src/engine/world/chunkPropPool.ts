@@ -290,7 +290,7 @@ export class ChunkPropPool {
         far.push({
           subMeshIdx: i,
           mesh: this.acquireInstanced(
-            layerId, i, "far", sub.farGeom, sub.material, matrices, rawCount,
+            layerId, i, "far", sub.farGeom, sub.farMaterial ?? sub.material, matrices, rawCount,
             false, false, cx, cz, chunkSize, isChunkLocal,
           ),
         });

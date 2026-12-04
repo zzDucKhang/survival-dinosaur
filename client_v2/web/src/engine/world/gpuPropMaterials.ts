@@ -29,11 +29,11 @@ import {
   MeshLambertNodeMaterial,
   type StorageBufferAttribute,
 } from "three/webgpu";
-import type { BakedTreeImpostor } from "./treeImpostorBaker";
+import type { BakedTreeImpostor, PropMaterialSource } from "./treeImpostorBaker";
 
 /** Tạo MeshLambertNodeMaterial cho vật thể GPU-Driven (Near đá/cây/bụi, Far đá). */
 export function createGpuPropLambertMaterial(
-  srcMat: THREE.MeshLambertMaterial,
+  srcMat: PropMaterialSource,
   matricesAttr: StorageBufferAttribute,
   matrixVec4Count: number,
   visibleIndicesAttr: StorageBufferAttribute,

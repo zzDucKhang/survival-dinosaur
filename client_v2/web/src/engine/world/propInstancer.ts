@@ -95,7 +95,7 @@ export class PropInstancer {
     if (!WORLD_CONFIG.infiniteWorld && this.math.layer_capacity(cfg.layerId) <= 0) {
       return;
     }
-    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null };
+    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null, ditherUniforms: null };
     try {
       const gltf = await this.loader.loadAsync(cfg.url);
       if (this.disposed) return;
@@ -176,6 +176,8 @@ export class PropInstancer {
       this.gpuCuller.update(camera, quality, effectiveFogEnd);
       return;
     }
+
+    this.infiniteStreamer?.syncDitherCameraPos(camera);
 
     const pcx = Math.floor(focusPos.x / this.chunkSize);
     const pcz = Math.floor(focusPos.z / this.chunkSize);
