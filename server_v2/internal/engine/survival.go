@@ -187,7 +187,7 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		thirstWeatherMult = 0.45
 	}
 	// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
-	const baseDrainPerSec = 0.01 / 60.0
+	const baseDrainPerSec = 1.0 / 60.0
 	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult)
 	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
 

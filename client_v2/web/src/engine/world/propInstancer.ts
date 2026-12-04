@@ -177,8 +177,6 @@ export class PropInstancer {
       return;
     }
 
-    this.infiniteStreamer?.syncDitherCameraPos(camera);
-
     const pcx = Math.floor(focusPos.x / this.chunkSize);
     const pcz = Math.floor(focusPos.z / this.chunkSize);
     const chunkChanged = pcx !== this.lastFocusCx || pcz !== this.lastFocusCz;

@@ -77,7 +77,7 @@ func (c *Controller) stepDynamicSpawner(
 		if !bot.IsAI {
 			continue
 		}
-		if isBotProtectedInCombat(bot, now) || isWithinRadiusOfAny(bot.X, bot.Z, livingHumans, dynDespawnRadiusSq) {
+		if isBotProtectedInCombat(bot, now) || isWithinRadiusOfAny(bot.X, bot.Z, humans, dynDespawnRadiusSq) {
 			totalBots++
 			continue
 		}

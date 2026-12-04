@@ -1,5 +1,8 @@
+import { WORLD_CONFIG } from "../../config/world";
+
 interface RawWorkerRust {
   set_world_seed?: (seed: bigint | number) => void;
+  get_terrain_height?: (x: number, z: number) => number;
   build_infinite_terrain_chunk?: (
     cx: number,
     cz: number,
@@ -74,6 +77,9 @@ type WorkerRequest =
   | { id: number; type: "minimap"; pxSize: number };
 
 const LAYER_COUNT = 6;
+const WATER_SEGS = 16;
+const WATER_ROW = WATER_SEGS + 1;
+const WATER_VERTS = WATER_ROW * WATER_ROW;
 const wasmLoaders = import.meta.glob("../../wasm-pkg/dino_wasm_core.js");
 let enginePromise: Promise<RawWorkerRust | null> | null = null;
 let pendingWorldSeed: number | string | bigint | null = null;
@@ -203,6 +209,26 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const isChunkLocal =
         typeof eng.has_chunk_local_coords === "function" &&
         Boolean(eng.has_chunk_local_coords());
+      let waterDepths: Float32Array | undefined;
+      if (
+        minHeight < WORLD_CONFIG.waterLevel + 0.15 &&
+        typeof eng.get_terrain_height === "function"
+      ) {
+        waterDepths = new Float32Array(WATER_VERTS);
+        const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
+        const step = chunkSize / WATER_SEGS;
+        const originX = req.cx * chunkSize;
+        const originZ = req.cz * chunkSize;
+        const wl = WORLD_CONFIG.waterLevel;
+        let vi = 0;
+        for (let iz = 0; iz <= WATER_SEGS; iz++) {
+          const wz = originZ + iz * step;
+          for (let ix = 0; ix <= WATER_SEGS; ix++) {
+            const wx = originX + ix * step;
+            waterDepths[vi++] = wl - eng.get_terrain_height(wx, wz);
+          }
+        }
+      }
       const propLayers = req.includeProps
         ? takeChunkProps(eng, req.cx, req.cz)
         : undefined;
@@ -213,6 +239,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         colors,
         biomeWeights,
         indices,
+        ...(waterDepths ? [waterDepths] : []),
         ...(propLayers ?? []),
       ]);
       self.postMessage(
@@ -226,6 +253,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           biomeWeights,
           indices,
           minHeight,
+          waterDepths,
           propLayers,
           isChunkLocal,
         },

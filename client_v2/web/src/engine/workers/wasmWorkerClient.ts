@@ -30,6 +30,7 @@ export interface InfiniteChunkBuildResult {
   biomeWeights: Float32Array;
   indices: Uint32Array;
   minHeight: number;
+  waterDepths?: Float32Array;
   propLayers?: Float32Array[];
   isChunkLocal: boolean;
 }
@@ -49,6 +50,7 @@ interface WorkerResponse {
   biomeWeights?: Float32Array;
   indices?: Uint32Array;
   minHeight?: number;
+  waterDepths?: Float32Array;
   propLayers?: Float32Array[];
   isChunkLocal?: boolean;
   rgba?: Uint8Array;
@@ -175,6 +177,7 @@ export async function buildInfiniteChunkInWorker(
       biomeWeights: res.biomeWeights ?? new Float32Array(0),
       indices: res.indices,
       minHeight: res.minHeight ?? 0,
+      waterDepths: res.waterDepths,
       propLayers: res.propLayers,
       isChunkLocal: Boolean(res.isChunkLocal),
     };

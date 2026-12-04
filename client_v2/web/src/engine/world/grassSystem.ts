@@ -34,7 +34,9 @@ export class InteractiveGrassSystem {
 
   private readonly baseX = new Float32Array(MAX_TUFTS);
   private readonly baseZ = new Float32Array(MAX_TUFTS);
-  private readonly worldPosScale = new Float32Array(MAX_TUFTS * 4);
+  private readonly worldX: Float64Array | null;
+  private readonly worldY: Float32Array | null;
+  private readonly worldZ: Float64Array | null;
   private readonly posScale = new Float32Array(MAX_TUFTS * 4);
   private readonly meta = new Float32Array(MAX_TUFTS * 3);
   private readonly posAttr: THREE.InstancedBufferAttribute;
@@ -60,6 +62,15 @@ export class InteractiveGrassSystem {
     this.scene = scene;
     this.math = math;
     this.bundle = createInteractiveGrassMaterial(cloudUniforms);
+    if (math.hasGrassWrap) {
+      this.worldX = null;
+      this.worldY = null;
+      this.worldZ = null;
+    } else {
+      this.worldX = new Float64Array(MAX_TUFTS);
+      this.worldY = new Float32Array(MAX_TUFTS);
+      this.worldZ = new Float64Array(MAX_TUFTS);
+    }
 
     const baseTuft = createGrassTuftGeometry();
     this.geom = new THREE.InstancedBufferGeometry();
@@ -75,10 +86,11 @@ export class InteractiveGrassSystem {
       this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
 
       const scale = 0.58 + ((i * 37) % 100) * 0.0052;
-      this.worldPosScale[i * 4] = Number.NaN;
-      this.worldPosScale[i * 4 + 1] = 0;
-      this.worldPosScale[i * 4 + 2] = Number.NaN;
-      this.worldPosScale[i * 4 + 3] = scale;
+      if (this.worldX && this.worldY && this.worldZ) {
+        this.worldX[i] = Number.NaN;
+        this.worldY[i] = 0;
+        this.worldZ[i] = Number.NaN;
+      }
 
       this.posScale[i * 4] = Number.NaN;
       this.posScale[i * 4 + 1] = 0;
@@ -107,14 +119,15 @@ export class InteractiveGrassSystem {
   }
 
   private syncRenderBuffer(activeCount: number): void {
-    const ox = floatingOrigin.originX;
-    const oz = floatingOrigin.originZ;
-    for (let i = 0; i < activeCount; i++) {
-      const o = i * 4;
-      this.posScale[o] = this.worldPosScale[o] - ox;
-      this.posScale[o + 1] = this.worldPosScale[o + 1];
-      this.posScale[o + 2] = this.worldPosScale[o + 2] - oz;
-      this.posScale[o + 3] = this.worldPosScale[o + 3];
+    if (this.worldX && this.worldY && this.worldZ) {
+      const ox = floatingOrigin.originX;
+      const oz = floatingOrigin.originZ;
+      for (let i = 0; i < activeCount; i++) {
+        const o = i * 4;
+        this.posScale[o] = this.worldX[i] - ox;
+        this.posScale[o + 1] = this.worldY[i];
+        this.posScale[o + 2] = this.worldZ[i] - oz;
+      }
     }
     this.posAttr.clearUpdateRanges();
     this.posAttr.addUpdateRange(0, activeCount * 4);
@@ -133,44 +146,62 @@ export class InteractiveGrassSystem {
       changed = this.math.wrap_grass_field(
         cx,
         cz,
+        floatingOrigin.originX,
+        floatingOrigin.originZ,
         FIELD_SPAN,
         activeCount,
         forceAll,
         this.baseX,
         this.baseZ,
-        this.worldPosScale,
+        this.posScale,
         this.meta,
       );
-    } else {
-      const infinite = WORLD_CONFIG.infiniteWorld;
-      const waterCut = WORLD_CONFIG.waterLevel + 0.18;
-      const islandLim = WORLD_CONFIG.islandLimit - 6;
-      for (let i = 0; i < activeCount; i++) {
-        const bx = this.baseX[i];
-        const bz = this.baseZ[i];
-        const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
-        const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
-        const po = i * 4;
-        if (!forceAll && this.worldPosScale[po] === wx && this.worldPosScale[po + 2] === wz) {
-          continue;
-        }
-        changed = true;
-        this.worldPosScale[po] = wx;
-        this.worldPosScale[po + 2] = wz;
-        const outOfIsland =
-          !infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim);
-        const underWater = infinite
-          ? this.math.is_under_water(wx, wz)
-          : this.math.is_inside_lake(wx, wz);
-        if (outOfIsland || underWater) {
-          this.worldPosScale[po + 1] = -20;
-          this.meta[i * 3 + 2] = 0;
-          continue;
-        }
-        const wy = this.math.get_mesh_terrain_height(wx, wz);
-        this.worldPosScale[po + 1] = wy - 0.04;
-        this.meta[i * 3 + 2] = wy >= waterCut && wy <= 16.5 ? 1 : 0;
+      if (changed) {
+        this.posAttr.clearUpdateRanges();
+        this.posAttr.addUpdateRange(0, activeCount * 4);
+        this.posAttr.needsUpdate = true;
+        this.metaAttr.clearUpdateRanges();
+        this.metaAttr.addUpdateRange(0, activeCount * 3);
+        this.metaAttr.needsUpdate = true;
       }
+      return;
+    }
+
+    const wxArr = this.worldX!;
+    const wyArr = this.worldY!;
+    const wzArr = this.worldZ!;
+    const infinite = WORLD_CONFIG.infiniteWorld;
+    const waterCut = WORLD_CONFIG.waterLevel + 0.18;
+    const islandLim = WORLD_CONFIG.islandLimit - 6;
+    for (let i = 0; i < activeCount; i++) {
+      const bx = this.baseX[i];
+      const bz = this.baseZ[i];
+      const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
+      const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
+      if (!forceAll && wxArr[i] === wx && wzArr[i] === wz) {
+        continue;
+      }
+      changed = true;
+      wxArr[i] = wx;
+      wzArr[i] = wz;
+      const outOfIsland =
+        !infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim);
+      const underWater = infinite
+        ? this.math.is_under_water(wx, wz)
+        : this.math.is_inside_lake(wx, wz);
+      if (outOfIsland || underWater) {
+        wyArr[i] = -20;
+        this.meta[i * 3 + 2] = 0;
+        continue;
+      }
+      if (infinite && this.math.sample_biome_id(wx, wz) === 3) {
+        wyArr[i] = -20;
+        this.meta[i * 3 + 2] = 0;
+        continue;
+      }
+      const wy = this.math.get_mesh_terrain_height(wx, wz);
+      wyArr[i] = wy - 0.04;
+      this.meta[i * 3 + 2] = wy >= waterCut && wy <= 16.5 ? 1 : 0;
     }
 
     if (changed) {
@@ -235,7 +266,9 @@ export class InteractiveGrassSystem {
   }
 
   public invalidateOrigin(): void {
-    if (this.lastQuality) {
+    if (this.math.hasGrassWrap) {
+      this.forceInvalidate = true;
+    } else if (this.lastQuality) {
       this.syncRenderBuffer(QUALITY_COUNTS[this.lastQuality]);
     } else {
       this.forceInvalidate = true;

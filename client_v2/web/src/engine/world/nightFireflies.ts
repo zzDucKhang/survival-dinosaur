@@ -50,7 +50,9 @@ export class NightFirefliesSystem {
 
   private readonly baseX = new Float32Array(MAX_FIREFLIES);
   private readonly baseZ = new Float32Array(MAX_FIREFLIES);
-  private readonly worldPosSize = new Float32Array(MAX_FIREFLIES * 4);
+  private readonly worldX = new Float64Array(MAX_FIREFLIES);
+  private readonly worldY = new Float32Array(MAX_FIREFLIES);
+  private readonly worldZ = new Float64Array(MAX_FIREFLIES);
   private readonly posSize = new Float32Array(MAX_FIREFLIES * 4);
   private readonly posAttr: THREE.InstancedBufferAttribute;
 
@@ -78,10 +80,9 @@ export class NightFirefliesSystem {
       this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
 
       const size = 0.24 + ((i * 29) % 100) * 0.0026; // kích thước 0.24m..0.50m
-      this.worldPosSize[i * 4] = Number.NaN;
-      this.worldPosSize[i * 4 + 1] = 0;
-      this.worldPosSize[i * 4 + 2] = Number.NaN;
-      this.worldPosSize[i * 4 + 3] = size;
+      this.worldX[i] = Number.NaN;
+      this.worldY[i] = 0;
+      this.worldZ[i] = Number.NaN;
 
       this.posSize[i * 4] = Number.NaN;
       this.posSize[i * 4 + 1] = 0;
@@ -146,10 +147,9 @@ export class NightFirefliesSystem {
     const oz = floatingOrigin.originZ;
     for (let i = 0; i < count; i++) {
       const o = i * 4;
-      this.posSize[o] = this.worldPosSize[o] - ox;
-      this.posSize[o + 1] = this.worldPosSize[o + 1];
-      this.posSize[o + 2] = this.worldPosSize[o + 2] - oz;
-      this.posSize[o + 3] = this.worldPosSize[o + 3];
+      this.posSize[o] = this.worldX[i] - ox;
+      this.posSize[o + 1] = this.worldY[i];
+      this.posSize[o + 2] = this.worldZ[i] - oz;
     }
     this.posAttr.clearUpdateRanges();
     this.posAttr.addUpdateRange(0, count * 4);
@@ -166,20 +166,19 @@ export class NightFirefliesSystem {
       const bz = this.baseZ[i];
       const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
       const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
-      const po = i * 4;
-      if (!forceAll && this.worldPosSize[po] === wx && this.worldPosSize[po + 2] === wz) {
+      if (!forceAll && this.worldX[i] === wx && this.worldZ[i] === wz) {
         continue;
       }
       changed = true;
-      this.worldPosSize[po] = wx;
-      this.worldPosSize[po + 2] = wz;
+      this.worldX[i] = wx;
+      this.worldZ[i] = wz;
       if (!infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim)) {
-        this.worldPosSize[po + 1] = -30;
+        this.worldY[i] = -30;
         continue;
       }
       const gy = this.math.get_entity_ground_height(wx, wz);
       const floatH = 0.75 + ((i * 43) % 100) * 0.028; // lơ lửng cao 0.75m .. 3.55m
-      this.worldPosSize[po + 1] = gy + floatH;
+      this.worldY[i] = gy + floatH;
     }
 
     if (changed) {

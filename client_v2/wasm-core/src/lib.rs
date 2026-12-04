@@ -23,8 +23,8 @@ const EMBED_WORLD: &str = include_str!("../../shared/world_config.json");
 #[wasm_bindgen]
 pub struct WorldEngine {
     cfg: WorldConfig,
-    heightfield: TerrainHeightfield,
-    props: WorldProps,
+    heightfield: Option<TerrainHeightfield>,
+    props: Option<WorldProps>,
     chunk_cache: ChunkCache,
     terrain_mesh: Option<TerrainMeshBuffers>,
     staged_chunk_props: Option<[Vec<f32>; LAYER_COUNT]>,
@@ -34,8 +34,13 @@ pub struct WorldEngine {
 #[wasm_bindgen]
 impl WorldEngine {
     fn from_config(cfg: WorldConfig) -> Self {
-        let heightfield = TerrainHeightfield::build(&cfg);
-        let props = WorldProps::build(&cfg, &heightfield);
+        let (heightfield, props) = if cfg.infinite_world {
+            (None, None)
+        } else {
+            let hf = TerrainHeightfield::build(&cfg);
+            let pr = WorldProps::build(&cfg, &hf);
+            (Some(hf), Some(pr))
+        };
         Self {
             cfg,
             heightfield,
@@ -69,8 +74,15 @@ impl WorldEngine {
         self.chunk_cache.clear();
         self.terrain_mesh = None;
         self.staged_chunk_props = None;
-        self.heightfield = TerrainHeightfield::build(&self.cfg);
-        self.props = WorldProps::build(&self.cfg, &self.heightfield);
+        if self.cfg.infinite_world {
+            self.heightfield = None;
+            self.props = None;
+        } else {
+            let hf = TerrainHeightfield::build(&self.cfg);
+            let pr = WorldProps::build(&self.cfg, &hf);
+            self.heightfield = Some(hf);
+            self.props = Some(pr);
+        }
     }
 
     pub fn get_world_seed(&self) -> u64 {
@@ -78,12 +90,16 @@ impl WorldEngine {
     }
 
     pub fn build_terrain(&mut self) {
-        self.terrain_mesh = Some(build_terrain_mesh(&self.cfg, &self.heightfield));
+        if let Some(hf) = &self.heightfield {
+            self.terrain_mesh = Some(build_terrain_mesh(&self.cfg, hf));
+        }
     }
 
     pub fn build_terrain_chunk(&mut self, cx: usize, cz: usize, grid_size: usize) {
-        self.terrain_mesh =
-            Some(build_terrain_chunk(&self.cfg, &self.heightfield, cx, cz, grid_size));
+        if let Some(hf) = &self.heightfield {
+            self.terrain_mesh =
+                Some(build_terrain_chunk(&self.cfg, hf, cx, cz, grid_size));
+        }
     }
 
     /// Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
@@ -128,6 +144,10 @@ impl WorldEngine {
         true
     }
 
+    pub fn has_multi_trunk_collision(&self) -> bool {
+        true
+    }
+
     pub fn take_terrain_indices(&mut self) -> Vec<u32> {
         let out = self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.indices)).unwrap_or_default();
         self.terrain_mesh = None;
@@ -157,14 +177,19 @@ impl WorldEngine {
         if self.cfg.infinite_world {
             return get_terrain_height(x, z, &self.cfg);
         }
-        self.heightfield.sample_mesh_height(x, z)
+        self.heightfield
+            .as_ref()
+            .map_or_else(|| get_terrain_height(x, z, &self.cfg), |hf| hf.sample_mesh_height(x, z))
     }
 
     pub fn get_entity_ground_height(&self, x: f64, z: f64) -> f64 {
         if self.cfg.infinite_world {
             return ChunkCache::sample_entity_ground(x, z, &self.cfg);
         }
-        self.heightfield.sample_entity_ground(x, z, &self.cfg)
+        self.heightfield.as_ref().map_or_else(
+            || ChunkCache::sample_entity_ground(x, z, &self.cfg),
+            |hf| hf.sample_entity_ground(x, z, &self.cfg),
+        )
     }
 
     pub fn sample_biome_id(&self, x: f64, z: f64) -> u8 {
@@ -176,12 +201,12 @@ impl WorldEngine {
     }
 
     pub fn heightfield_segs(&self) -> u32 {
-        self.heightfield.segs as u32
+        self.heightfield.as_ref().map_or(0, |hf| hf.segs as u32)
     }
 
     /// Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
     pub fn copy_heightfield(&self) -> Vec<f32> {
-        self.heightfield.heights.clone()
+        self.heightfield.as_ref().map_or_else(Vec::new, |hf| hf.heights.clone())
     }
 
     pub fn is_inside_lake(&self, x: f64, z: f64) -> bool {
@@ -205,14 +230,18 @@ impl WorldEngine {
         out_xyz: &mut [f64],
     ) {
         let (rx, ry, rz) = if self.cfg.infinite_world {
-            self.chunk_cache.resolve_collision_3d(x, z, radius, step_height, &self.cfg)
-        } else {
-            let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
-            let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+            let (rx, rz, ry) =
+                self.chunk_cache.resolve_collision_3d(x, z, radius, step_height, &self.cfg);
+            (rx, ry, rz)
+        } else if let (Some(hf), Some(props)) = (&self.heightfield, &self.props) {
+            let base_ground = hf.sample_entity_ground(x, z, &self.cfg);
+            let (rx, rz, rock_y) = props.resolve_collision_3d(
                 x, z, radius, step_height, base_ground, self.cfg.island_limit,
             );
-            let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+            let final_ground = hf.sample_entity_ground(rx, rz, &self.cfg);
             (rx, final_ground.max(rock_y), rz)
+        } else {
+            (x, get_terrain_height(x, z, &self.cfg), z)
         };
         if out_xyz.len() >= 3 {
             out_xyz[0] = rx;
@@ -240,17 +269,19 @@ impl WorldEngine {
                 rx, rz, rot, half_len, half_width, step_height, &self.cfg,
             );
             (rx, ry, rz, pitch, roll)
-        } else {
-            let base_ground = self.heightfield.sample_entity_ground(x, z, &self.cfg);
-            let (rx, rz, rock_y) = self.props.resolve_collision_3d(
+        } else if let (Some(hf), Some(props)) = (&self.heightfield, &self.props) {
+            let base_ground = hf.sample_entity_ground(x, z, &self.cfg);
+            let (rx, rz, rock_y) = props.resolve_collision_3d(
                 x, z, radius, step_height, base_ground, self.cfg.island_limit,
             );
-            let final_ground = self.heightfield.sample_entity_ground(rx, rz, &self.cfg);
+            let final_ground = hf.sample_entity_ground(rx, rz, &self.cfg);
             let ry = final_ground.max(rock_y);
-            let (pitch, roll) = self.props.compute_surface_tilt(
-                rx, rz, rot, half_len, half_width, step_height, &self.heightfield, &self.cfg,
+            let (pitch, roll) = props.compute_surface_tilt(
+                rx, rz, rot, half_len, half_width, step_height, hf, &self.cfg,
             );
             (rx, ry, rz, pitch, roll)
+        } else {
+            (x, get_terrain_height(x, z, &self.cfg), z, 0.0, 0.0)
         };
         if out_pose.len() >= 5 {
             out_pose[0] = rx;
@@ -276,10 +307,12 @@ impl WorldEngine {
             self.chunk_cache.compute_surface_tilt(
                 x, z, rot, half_len, half_width, step_height, &self.cfg,
             )
-        } else {
-            self.props.compute_surface_tilt(
-                x, z, rot, half_len, half_width, step_height, &self.heightfield, &self.cfg,
+        } else if let (Some(hf), Some(props)) = (&self.heightfield, &self.props) {
+            props.compute_surface_tilt(
+                x, z, rot, half_len, half_width, step_height, hf, &self.cfg,
             )
+        } else {
+            (0.0, 0.0)
         };
         if out_tilt.len() >= 2 {
             out_tilt[0] = pitch;
@@ -291,9 +324,11 @@ impl WorldEngine {
     #[allow(clippy::too_many_arguments)]
     pub fn wrap_grass_field(
         &self,
-        cx: f32,
-        cz: f32,
-        field_span: f32,
+        cx: f64,
+        cz: f64,
+        origin_x: f64,
+        origin_z: f64,
+        field_span: f64,
         active_count: usize,
         force_all: bool,
         base_x: &[f32],
@@ -313,37 +348,47 @@ impl WorldEngine {
         let mut changed = false;
 
         for i in 0..count {
-            let bx = base_x[i];
-            let bz = base_z[i];
+            let bx = base_x[i] as f64;
+            let bz = base_z[i] as f64;
             let wx = bx + ((cx - bx) * inv_span).round() * field_span;
             let wz = bz + ((cz - bz) * inv_span).round() * field_span;
+            let rx = (wx - origin_x) as f32;
+            let rz = (wz - origin_z) as f32;
             let po = i * 4;
 
-            if !force_all && pos_scale[po] == wx && pos_scale[po + 2] == wz {
+            if !force_all && pos_scale[po] == rx && pos_scale[po + 2] == rz {
                 continue;
             }
             changed = true;
-            pos_scale[po] = wx;
-            pos_scale[po + 2] = wz;
+            pos_scale[po] = rx;
+            pos_scale[po + 2] = rz;
 
-            let wx64 = wx as f64;
-            let wz64 = wz as f64;
             let under_water = if infinite {
-                biome::is_under_water(wx64, wz64, self.cfg.world_seed, self.cfg.water_level)
+                biome::is_under_water(wx, wz, self.cfg.world_seed, self.cfg.water_level)
             } else {
-                wx64.abs() > island_lim
-                    || wz64.abs() > island_lim
-                    || is_inside_lake(wx64, wz64, &self.cfg)
+                wx.abs() > island_lim
+                    || wz.abs() > island_lim
+                    || is_inside_lake(wx, wz, &self.cfg)
             };
             if under_water {
                 pos_scale[po + 1] = -20.0;
                 meta[i * 3 + 2] = 0.0;
                 continue;
             }
+            if infinite {
+                let b = biome::sample_biome(wx, wz, self.cfg.world_seed);
+                if b.id == biome::BiomeId::Desert || b.weights[2] > 0.45 {
+                    pos_scale[po + 1] = -20.0;
+                    meta[i * 3 + 2] = 0.0;
+                    continue;
+                }
+            }
             let wy = if infinite {
-                get_terrain_height(wx64, wz64, &self.cfg)
+                get_terrain_height(wx, wz, &self.cfg)
+            } else if let Some(hf) = &self.heightfield {
+                hf.sample_mesh_height(wx, wz)
             } else {
-                self.heightfield.sample_mesh_height(wx64, wz64)
+                get_terrain_height(wx, wz, &self.cfg)
             };
             pos_scale[po + 1] = (wy as f32) - 0.04;
             meta[i * 3 + 2] = if (water_cut..=16.5).contains(&wy) { 1.0 } else { 0.0 };
@@ -356,12 +401,15 @@ impl WorldEngine {
     }
 
     pub fn layer_capacity(&self, layer_id: usize) -> u32 {
-        self.props.layers.get(layer_id).map_or(0, |v| v.len() as u32)
+        self.props
+            .as_ref()
+            .and_then(|p| p.layers.get(layer_id))
+            .map_or(0, |v| v.len() as u32)
     }
 
     /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
     pub fn write_all_layer_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        let Some(items) = self.props.layers.get(layer_id) else {
+        let Some(items) = self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else {
             return 0;
         };
         let count = items.len();
@@ -381,7 +429,7 @@ impl WorldEngine {
 
     /// Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
     pub fn write_all_layer_bounds(&self, layer_id: usize, dst: &Float32Array) -> u32 {
-        let Some(items) = self.props.layers.get(layer_id) else {
+        let Some(items) = self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else {
             return 0;
         };
         let count = items.len();
@@ -451,7 +499,10 @@ impl WorldEngine {
     }
 
     pub fn chunk_layer_count(&self, cx: usize, cz: usize, layer_id: usize) -> u32 {
-        self.props.chunk_layer_slice(cx, cz, layer_id).map_or(0, |s| (s.len() / 16) as u32)
+        self.props
+            .as_ref()
+            .and_then(|p| p.chunk_layer_slice(cx, cz, layer_id))
+            .map_or(0, |s| (s.len() / 16) as u32)
     }
 
     pub fn write_chunk_layer_matrices(
@@ -461,7 +512,7 @@ impl WorldEngine {
         layer_id: usize,
         dst: &Float32Array,
     ) -> u32 {
-        let Some(buf) = self.props.chunk_layer_slice(cx, cz, layer_id) else {
+        let Some(buf) = self.props.as_ref().and_then(|p| p.chunk_layer_slice(cx, cz, layer_id)) else {
             return 0;
         };
         let count = buf.len() / 16;
@@ -484,7 +535,7 @@ impl WorldEngine {
         if out_bounds.len() < 6 {
             return false;
         }
-        let Some(bounds) = self.props.chunk_layer_bounds(cx, cz, layer_id) else {
+        let Some(bounds) = self.props.as_ref().and_then(|p| p.chunk_layer_bounds(cx, cz, layer_id)) else {
             return false;
         };
         out_bounds[..6].copy_from_slice(&bounds);
@@ -602,5 +653,21 @@ mod tests {
             }
         }
         assert!(tree_checked > 0 && tree_verified > 0);
+    }
+
+    #[test]
+    fn test_resolve_entity_pos_3d_far_coords() {
+        let eng = WorldEngine::new().expect("WorldEngine::new");
+        let mut out = [0.0f64; 3];
+        eng.resolve_entity_pos_3d(250.0, -400.0, 1.0, 0.8, &mut out);
+        assert!((out[0] - 250.0).abs() < 25.0, "out_xyz[0]={}", out[0]);
+        assert!((out[2] + 400.0).abs() < 25.0, "out_xyz[2]={}", out[2]);
+        let ground = eng.get_entity_ground_height(out[0], out[2]);
+        assert!(
+            out[1].is_finite() && (out[1] - ground).abs() < 15.0 && out[1] >= ground - 1e-4,
+            "out_xyz[1]={}, ground={}",
+            out[1],
+            ground
+        );
     }
 }

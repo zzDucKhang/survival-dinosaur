@@ -67,6 +67,8 @@ export interface IWorldMathEngine {
   wrap_grass_field(
     cx: number,
     cz: number,
+    originX: number,
+    originZ: number,
     fieldSpan: number,
     activeCount: number,
     forceAll: boolean,
@@ -110,6 +112,7 @@ export type RawRustEngine = Partial<
   set_world_seed?: (seed: bigint | number) => void;
   get_world_seed?: () => bigint | number;
   has_chunk_local_coords?: () => boolean;
+  has_multi_trunk_collision?: () => boolean;
   build_terrain: () => void;
   take_terrain_positions: () => Float32Array;
   take_terrain_normals: () => Float32Array;

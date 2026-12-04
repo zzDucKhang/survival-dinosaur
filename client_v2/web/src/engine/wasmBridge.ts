@@ -59,7 +59,9 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
   const hasStaticChunks = typeof inner.prop_chunk_grid === "function";
   const hasResolve3d = typeof inner.resolve_entity_pos_3d === "function";
   const hasPoseTilt = typeof inner.resolve_entity_pose_3d === "function";
-  const hasGrassWrap = typeof inner.wrap_grass_field === "function";
+  const hasGrassWrap =
+    typeof inner.wrap_grass_field === "function" &&
+    inner.wrap_grass_field.length >= 11;
   const hasGpuExports =
     typeof inner.copy_heightfield === "function" &&
     typeof inner.write_all_layer_matrices === "function" &&
@@ -72,7 +74,11 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     Boolean(inner.has_chunk_local_coords());
   const hasMinimapRegion =
     typeof inner.build_minimap_region_rgba === "function";
+  const hasMultiTrunkCollision =
+    typeof inner.has_multi_trunk_collision === "function" &&
+    Boolean(inner.has_multi_trunk_collision());
   const treeCollider =
+    !hasMultiTrunkCollision &&
     typeof inner.build_chunk_props === "function" &&
     typeof inner.take_chunk_layer_matrices === "function"
       ? new ChunkTreeCollider(
@@ -207,9 +213,9 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         out[1] = 0;
       }
     },
-    wrap_grass_field: (cx, cz, span, count, forceAll, bx, bz, posScale, meta) =>
+    wrap_grass_field: (cx, cz, originX, originZ, span, count, forceAll, bx, bz, posScale, meta) =>
       hasGrassWrap && inner.wrap_grass_field
-        ? inner.wrap_grass_field(cx, cz, span, count, forceAll, bx, bz, posScale, meta)
+        ? inner.wrap_grass_field(cx, cz, originX, originZ, span, count, forceAll, bx, bz, posScale, meta)
         : false,
     calc_growth_visual_scale: (g) => inner.calc_growth_visual_scale(g),
     layer_capacity: (id) => inner.layer_capacity(id),

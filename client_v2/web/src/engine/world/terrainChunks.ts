@@ -26,6 +26,7 @@ export interface ActiveChunkMeta {
   cz: number;
   segs: number;
   minHeight: number;
+  waterDepths?: Float32Array;
 }
 
 export interface TerrainChunkCallbacks {
@@ -44,6 +45,7 @@ interface ActiveChunkEntry {
   cz: number;
   segs: number;
   minHeight: number;
+  waterDepths?: Float32Array;
   mesh: THREE.Mesh;
 }
 
@@ -237,6 +239,7 @@ export class TerrainChunkSystem {
         cz: entry.cz,
         segs: entry.segs,
         minHeight: entry.minHeight,
+        waterDepths: entry.waterDepths,
       });
     }
     return out;
@@ -404,6 +407,7 @@ export class TerrainChunkSystem {
         cz: item.cz,
         segs: item.segs,
         minHeight: item.data.minHeight,
+        waterDepths: item.data.waterDepths,
         mesh,
       });
 

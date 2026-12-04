@@ -82,6 +82,9 @@ export class ProceduralSkyIbl {
       this.scene.environmentIntensity = 0;
       return;
     }
+    if (this.target !== null && this.scene.environment !== this.target.texture) {
+      this.scene.environment = this.target.texture;
+    }
 
     const day = Math.max(0, Math.min(1, dayFactor));
     const storm = Math.max(0, Math.min(1, stormBlend));

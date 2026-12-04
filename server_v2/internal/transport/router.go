@@ -4,17 +4,24 @@ import (
 	"encoding/json"
 	"log"
 	"strings"
+	"sync"
+	"time"
 
 	"dino-server-v2/internal/engine"
 	"dino-server-v2/internal/protocol"
 )
 
 type WSRouter struct {
-	engine *engine.GameEngine
+	engine   *engine.GameEngine
+	chatMu   sync.Mutex
+	lastChat map[string]time.Time
 }
 
 func NewWSRouter(eng *engine.GameEngine) *WSRouter {
-	return &WSRouter{engine: eng}
+	return &WSRouter{
+		engine:   eng,
+		lastChat: make(map[string]time.Time),
+	}
 }
 
 func (r *WSRouter) HandleMessage(
@@ -31,6 +38,9 @@ func (r *WSRouter) HandleMessage(
 
 	switch inbound.Type {
 	case "JOIN":
+		if r.engine.HasPlayer(clientID) {
+			return
+		}
 		var payload protocol.JoinPayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err != nil {
 			return
@@ -58,6 +68,9 @@ func (r *WSRouter) HandleMessage(
 
 	case "LEAVE":
 		r.engine.RemovePlayer(clientID)
+		r.chatMu.Lock()
+		delete(r.lastChat, clientID)
+		r.chatMu.Unlock()
 
 	case "RESPAWN":
 		r.engine.RespawnPlayer(clientID)
@@ -81,6 +94,15 @@ func (r *WSRouter) HandleMessage(
 		r.engine.ProcessInteract(clientID)
 
 	case "CHAT":
+		now := time.Now()
+		r.chatMu.Lock()
+		if prev, ok := r.lastChat[clientID]; ok && now.Sub(prev) < 600*time.Millisecond {
+			r.chatMu.Unlock()
+			return
+		}
+		r.lastChat[clientID] = now
+		r.chatMu.Unlock()
+
 		var payload protocol.ChatPayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err == nil {
 			sender := ""
@@ -124,4 +146,7 @@ func (r *WSRouter) HandleMessage(
 
 func (r *WSRouter) HandleDisconnect(clientID string) {
 	r.engine.RemovePlayer(clientID)
+	r.chatMu.Lock()
+	delete(r.lastChat, clientID)
+	r.chatMu.Unlock()
 }

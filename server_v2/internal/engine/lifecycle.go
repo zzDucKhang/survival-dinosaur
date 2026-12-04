@@ -2,6 +2,7 @@ package engine
 
 import (
 	"fmt"
+	"math"
 	"time"
 
 	"dino-server-v2/internal/domain"
@@ -35,6 +36,13 @@ func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth fl
 	}
 }
 
+func (e *GameEngine) HasPlayer(id string) bool {
+	e.store.Lock()
+	defer e.store.Unlock()
+	_, exists := e.store.Entities[id]
+	return exists
+}
+
 func (e *GameEngine) AddPlayer(id, name, model string) {
 	e.store.Lock()
 	defer e.store.Unlock()
@@ -49,6 +57,9 @@ func (e *GameEngine) AddPlayerAndBuildInit(id, name, model string) protocol.Outb
 }
 
 func (e *GameEngine) addPlayerLocked(id, name, model string) {
+	if _, exists := e.store.Entities[id]; exists {
+		return
+	}
 	spec := e.reg.GetSpecies(model)
 	const startGrowth = 0.45
 	maxHP := domain.ScaleMaxHP(spec.BaseMaxHP, startGrowth)
@@ -104,6 +115,9 @@ func (e *GameEngine) RemovePlayer(id string) {
 }
 
 func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string) {
+	if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(z) || math.IsInf(z, 0) || math.IsNaN(rot) || math.IsInf(rot, 0) {
+		return
+	}
 	e.store.Lock()
 	defer e.store.Unlock()
 	p, exists := e.store.Entities[id]

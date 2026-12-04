@@ -24,7 +24,6 @@ import {
 } from "three/tsl";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import type { GameRenderer } from "../rendererFactory";
-import type { DitherFadeUniforms } from "./ditherLod";
 
 export interface PropMaterialSource {
   readonly color: THREE.Color;
@@ -45,7 +44,6 @@ export interface BakedTreeImpostor {
   readonly centerY: number;
   readonly material: MeshBasicNodeMaterial;
   readonly lightTintUniform: { value: THREE.Color };
-  readonly ditherUniforms: DitherFadeUniforms | null;
   readonly renderTarget: THREE.RenderTarget;
 }
 
@@ -148,7 +146,6 @@ function createBakePartMaterial(
 export function bakeTreeImpostor(
   renderer: GameRenderer,
   parts: ImpostorSourcePart[],
-  ditherUniforms: DitherFadeUniforms | null = null,
 ): BakedTreeImpostor | null {
   if (parts.length === 0) return null;
 
@@ -253,10 +250,9 @@ export function bakeTreeImpostor(
   const scaleY = aFwdScaleY.z;
   const worldInstPos = modelPosition.add(instPos);
 
-  const camSource = ditherUniforms ? ditherUniforms.uCamPos : cameraPosition;
   const toCamRaw = vec2(
-    camSource.x.sub(worldInstPos.x),
-    camSource.z.sub(worldInstPos.z),
+    cameraPosition.x.sub(worldInstPos.x),
+    cameraPosition.z.sub(worldInstPos.z),
   );
   const distToCam = length(toCamRaw);
   const toCam = toCamRaw.div(max(distToCam, float(0.001)));
@@ -300,7 +296,6 @@ export function bakeTreeImpostor(
     centerY,
     material,
     lightTintUniform: uLightTint,
-    ditherUniforms,
     renderTarget: rt,
     baseQuad
   };

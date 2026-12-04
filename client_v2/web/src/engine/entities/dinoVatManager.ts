@@ -38,6 +38,14 @@ export class DinoVatManager {
   private readonly scene: THREE.Scene;
   private readonly cache: DinoAssetCache;
   private readonly pools = new Map<string, SpeciesVatPool>();
+  private readonly bakeQueue: Array<{
+    key: string;
+    pool: SpeciesVatPool;
+    gltf: Awaited<ReturnType<DinoAssetCache["loadSpecies"]>>;
+  }> = [];
+  private bakeScheduled = false;
+  private bakeTimerId: number | null = null;
+  private bakeIdleId: number | null = null;
   private disposed = false;
 
   constructor(scene: THREE.Scene, cache: DinoAssetCache) {
@@ -73,51 +81,90 @@ export class DinoVatManager {
       .loadSpecies(key)
       .then((gltf) => {
         if (this.disposed) return;
-        const baked = bakeSpeciesVat(key, gltf);
-        if (!baked || this.disposed) {
-          pool.status = "unsupported";
-          return;
-        }
-
-        const poseAttr = new THREE.InstancedBufferAttribute(pool.poseData, 4);
-        poseAttr.setUsage(THREE.DynamicDrawUsage);
-        const animAttr = new THREE.InstancedBufferAttribute(pool.animData, 4);
-        animAttr.setUsage(THREE.DynamicDrawUsage);
-
-        for (const part of baked.parts) {
-          const geom = new THREE.InstancedBufferGeometry();
-          geom.index = part.baseGeom.index;
-          geom.setAttribute("position", part.baseGeom.getAttribute("position"));
-          const norm = part.baseGeom.getAttribute("normal");
-          if (norm) geom.setAttribute("normal", norm);
-          const uvAttr = part.baseGeom.getAttribute("uv");
-          if (uvAttr) geom.setAttribute("uv", uvAttr);
-          geom.setAttribute("aVertIdx", part.baseGeom.getAttribute("aVertIdx"));
-          geom.setAttribute("aVatPose", poseAttr);
-          geom.setAttribute("aVatAnim", animAttr);
-          geom.instanceCount = 0;
-
-          const mesh = new THREE.Mesh(geom, part.material);
-          mesh.visible = false;
-          mesh.frustumCulled = false;
-          mesh.castShadow = false;
-          mesh.receiveShadow = false;
-          mesh.matrixAutoUpdate = false;
-          mesh.updateMatrix();
-
-          this.scene.add(mesh);
-          pool.geoms.push(geom);
-          pool.meshes.push(mesh);
-        }
-
-        pool.baked = baked;
-        pool.poseAttr = poseAttr;
-        pool.animAttr = animAttr;
-        pool.status = "ready";
+        this.bakeQueue.push({ key, pool, gltf });
+        this.scheduleNextBake();
       })
       .catch(() => {
         pool.status = "unsupported";
       });
+  }
+
+  private scheduleNextBake(): void {
+    if (this.disposed || this.bakeScheduled || this.bakeQueue.length === 0) {
+      return;
+    }
+    this.bakeScheduled = true;
+
+    const run = () => {
+      this.bakeScheduled = false;
+      this.bakeTimerId = null;
+      this.bakeIdleId = null;
+      if (this.disposed) return;
+      const item = this.bakeQueue.shift();
+      if (item) {
+        this.finalizeSpeciesBake(item.key, item.pool, item.gltf);
+      }
+      if (this.bakeQueue.length > 0) {
+        this.scheduleNextBake();
+      }
+    };
+
+    if (
+      typeof window !== "undefined" &&
+      typeof window.requestIdleCallback === "function"
+    ) {
+      this.bakeIdleId = window.requestIdleCallback(run, { timeout: 120 });
+    } else {
+      this.bakeTimerId = window.setTimeout(run, 0);
+    }
+  }
+
+  private finalizeSpeciesBake(
+    key: string,
+    pool: SpeciesVatPool,
+    gltf: Awaited<ReturnType<DinoAssetCache["loadSpecies"]>>,
+  ): void {
+    const baked = bakeSpeciesVat(key, gltf);
+    if (!baked || this.disposed) {
+      pool.status = "unsupported";
+      return;
+    }
+
+    const poseAttr = new THREE.InstancedBufferAttribute(pool.poseData, 4);
+    poseAttr.setUsage(THREE.DynamicDrawUsage);
+    const animAttr = new THREE.InstancedBufferAttribute(pool.animData, 4);
+    animAttr.setUsage(THREE.DynamicDrawUsage);
+
+    for (const part of baked.parts) {
+      const geom = new THREE.InstancedBufferGeometry();
+      geom.index = part.baseGeom.index;
+      geom.setAttribute("position", part.baseGeom.getAttribute("position"));
+      const norm = part.baseGeom.getAttribute("normal");
+      if (norm) geom.setAttribute("normal", norm);
+      const uvAttr = part.baseGeom.getAttribute("uv");
+      if (uvAttr) geom.setAttribute("uv", uvAttr);
+      geom.setAttribute("aVertIdx", part.baseGeom.getAttribute("aVertIdx"));
+      geom.setAttribute("aVatPose", poseAttr);
+      geom.setAttribute("aVatAnim", animAttr);
+      geom.instanceCount = 0;
+
+      const mesh = new THREE.Mesh(geom, part.material);
+      mesh.visible = false;
+      mesh.frustumCulled = false;
+      mesh.castShadow = false;
+      mesh.receiveShadow = false;
+      mesh.matrixAutoUpdate = false;
+      mesh.updateMatrix();
+
+      this.scene.add(mesh);
+      pool.geoms.push(geom);
+      pool.meshes.push(mesh);
+    }
+
+    pool.baked = baked;
+    pool.poseAttr = poseAttr;
+    pool.animAttr = animAttr;
+    pool.status = "ready";
   }
 
   public beginFrame(): void {
@@ -180,6 +227,20 @@ export class DinoVatManager {
 
   public dispose(): void {
     this.disposed = true;
+    this.bakeQueue.length = 0;
+    this.bakeScheduled = false;
+    if (
+      this.bakeIdleId !== null &&
+      typeof window !== "undefined" &&
+      typeof window.cancelIdleCallback === "function"
+    ) {
+      window.cancelIdleCallback(this.bakeIdleId);
+      this.bakeIdleId = null;
+    }
+    if (this.bakeTimerId !== null) {
+      window.clearTimeout(this.bakeTimerId);
+      this.bakeTimerId = null;
+    }
     for (const pool of this.pools.values()) {
       for (const m of pool.meshes) this.scene.remove(m);
       for (const g of pool.geoms) g.dispose();

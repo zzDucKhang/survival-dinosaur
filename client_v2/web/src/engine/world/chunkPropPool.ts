@@ -5,6 +5,7 @@ import type { BakedTreeImpostor } from "./treeImpostorBaker";
 
 export const MAX_INSTANCES_PER_CHUNK = 96;
 const BOUNDS_PADDING_M = 12;
+const TREE_BOUNDS_PADDING_XZ_M = 26;
 
 export type PropLodKind = "near" | "far" | "impostor";
 
@@ -33,6 +34,7 @@ function computeLocalBoundsFromMatrices(
   box: THREE.Box3,
   sphere: THREE.Sphere,
   extraTopY = 0,
+  paddingXZ = BOUNDS_PADDING_M,
 ): void {
   box.makeEmpty();
   for (let i = 0; i < count; i++) {
@@ -40,8 +42,12 @@ function computeLocalBoundsFromMatrices(
     _tempPoint.set(matrices[o + 12], matrices[o + 13], matrices[o + 14]);
     box.expandByPoint(_tempPoint);
   }
-  box.expandByScalar(BOUNDS_PADDING_M);
-  if (extraTopY > 0) box.max.y += extraTopY;
+  box.min.x -= paddingXZ;
+  box.max.x += paddingXZ;
+  box.min.z -= paddingXZ;
+  box.max.z += paddingXZ;
+  box.min.y -= BOUNDS_PADDING_M;
+  box.max.y += BOUNDS_PADDING_M + extraTopY;
   box.getBoundingSphere(sphere);
 }
 
@@ -51,6 +57,7 @@ function computeLocalBoundsFromPositions(
   box: THREE.Box3,
   sphere: THREE.Sphere,
   extraTopY = 0,
+  paddingXZ = BOUNDS_PADDING_M,
 ): void {
   box.makeEmpty();
   for (let i = 0; i < count; i++) {
@@ -58,8 +65,12 @@ function computeLocalBoundsFromPositions(
     _tempPoint.set(posScale[p], posScale[p + 1], posScale[p + 2]);
     box.expandByPoint(_tempPoint);
   }
-  box.expandByScalar(BOUNDS_PADDING_M);
-  if (extraTopY > 0) box.max.y += extraTopY;
+  box.min.x -= paddingXZ;
+  box.max.x += paddingXZ;
+  box.min.z -= paddingXZ;
+  box.max.z += paddingXZ;
+  box.min.y -= BOUNDS_PADDING_M;
+  box.max.y += BOUNDS_PADDING_M + extraTopY;
   box.getBoundingSphere(sphere);
 }
 
@@ -190,6 +201,7 @@ export class ChunkPropPool {
       mesh.boundingBox,
       mesh.boundingSphere,
       isTreeLayer ? 12 : 0,
+      isTreeLayer ? TREE_BOUNDS_PADDING_XZ_M : BOUNDS_PADDING_M,
     );
     return mesh;
   }
@@ -250,9 +262,17 @@ export class ChunkPropPool {
     );
     mesh.updateMatrix();
 
+    const isTreeLayer = layerId === 2 || layerId === 3;
     if (!geom.boundingBox) geom.boundingBox = new THREE.Box3();
     if (!geom.boundingSphere) geom.boundingSphere = new THREE.Sphere();
-    computeLocalBoundsFromPositions(posArr, count, geom.boundingBox, geom.boundingSphere, 12);
+    computeLocalBoundsFromPositions(
+      posArr,
+      count,
+      geom.boundingBox,
+      geom.boundingSphere,
+      12,
+      isTreeLayer ? TREE_BOUNDS_PADDING_XZ_M : BOUNDS_PADDING_M,
+    );
     return mesh;
   }
 

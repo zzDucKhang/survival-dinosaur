@@ -132,8 +132,15 @@ export class WaterSystem {
     scene.add(this.group);
   }
 
-  private acquireWaterChunk(cx: number, cz: number): WaterChunkSlot | null {
-    if (!this.sharedChunk || !this.math) return null;
+  private acquireWaterChunk(
+    cx: number,
+    cz: number,
+    precomputedDepths?: Float32Array,
+  ): WaterChunkSlot | null {
+    if (!this.sharedChunk) return null;
+    if ((!precomputedDepths || precomputedDepths.length !== WATER_VERTS) && !this.math) {
+      return null;
+    }
     let slot = this.freePool.pop();
     if (!slot) {
       const geom = new THREE.BufferGeometry();
@@ -162,17 +169,21 @@ export class WaterSystem {
     slot.cx = cx;
     slot.cz = cz;
     const depths = slot.depthAttr.array as Float32Array;
-    const step = this.chunkSize / WATER_SEGS;
     const originX = cx * this.chunkSize;
     const originZ = cz * this.chunkSize;
     const wl = WORLD_CONFIG.waterLevel;
 
-    let vi = 0;
-    for (let iz = 0; iz <= WATER_SEGS; iz++) {
-      const wz = originZ + iz * step;
-      for (let ix = 0; ix <= WATER_SEGS; ix++) {
-        const wx = originX + ix * step;
-        depths[vi++] = wl - this.math.get_terrain_height(wx, wz);
+    if (precomputedDepths && precomputedDepths.length === WATER_VERTS) {
+      depths.set(precomputedDepths);
+    } else if (this.math) {
+      const step = this.chunkSize / WATER_SEGS;
+      let vi = 0;
+      for (let iz = 0; iz <= WATER_SEGS; iz++) {
+        const wz = originZ + iz * step;
+        for (let ix = 0; ix <= WATER_SEGS; ix++) {
+          const wx = originX + ix * step;
+          depths[vi++] = wl - this.math.get_terrain_height(wx, wz);
+        }
       }
     }
     slot.depthAttr.needsUpdate = true;
@@ -210,7 +221,7 @@ export class WaterSystem {
       if (meta.minHeight >= threshold) continue;
       const key = `${meta.cx},${meta.cz}`;
       if (this.activeChunks.has(key)) continue;
-      const slot = this.acquireWaterChunk(meta.cx, meta.cz);
+      const slot = this.acquireWaterChunk(meta.cx, meta.cz, meta.waterDepths);
       if (slot) this.activeChunks.set(key, slot);
     }
   }

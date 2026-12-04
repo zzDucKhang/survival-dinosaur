@@ -192,7 +192,7 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 		return
 	}
 
-	forceAux := e.tickCount%20 == 0
+	forceAux := e.tickCount%100 == 0
 	e.store.CommitAuxVersionsLocked()
 	outbound := make([]queuedClientSync, 0, len(targets))
 	for _, t := range targets {

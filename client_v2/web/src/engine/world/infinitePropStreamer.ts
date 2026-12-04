@@ -186,10 +186,6 @@ export class InfinitePropStreamer {
     }
   }
 
-  public syncDitherCameraPos(_camera: THREE.PerspectiveCamera): void {
-    // Đã bỏ Bayer dither cross-fade để tránh lỗ lưới trên tán lá/thân cây
-  }
-
   public update(
     camera: THREE.PerspectiveCamera,
     focusPos: THREE.Vector3,
@@ -197,7 +193,6 @@ export class InfinitePropStreamer {
     effectiveFogEnd: number,
     qualityChanged: boolean,
   ): void {
-    this.syncDitherCameraPos(camera);
     this.lastPcx = Math.floor(focusPos.x / this.chunkSize);
     this.lastPcz = Math.floor(focusPos.z / this.chunkSize);
     this.lastEvictRadius = this.getPropRadius(quality) + 2;
