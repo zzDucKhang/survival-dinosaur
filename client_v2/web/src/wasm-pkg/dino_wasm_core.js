@@ -1,6 +1,12 @@
 /* @ts-self-types="./dino_wasm_core.d.ts" */
 
 export class WorldEngine {
+    static __wrap(ptr) {
+        const obj = Object.create(WorldEngine.prototype);
+        obj.__wbg_ptr = ptr;
+        WorldEngineFinalization.register(obj, obj.__wbg_ptr, obj);
+        return obj;
+    }
     __destroy_into_raw() {
         const ptr = this.__wbg_ptr;
         this.__wbg_ptr = 0;
@@ -10,6 +16,25 @@ export class WorldEngine {
     free() {
         const ptr = this.__destroy_into_raw();
         wasm.__wbg_worldengine_free(ptr, 0);
+    }
+    /**
+     * @param {number} cx
+     * @param {number} cz
+     */
+    build_chunk_props(cx, cz) {
+        wasm.worldengine_build_chunk_props(this.__wbg_ptr, cx, cz);
+    }
+    /**
+     * Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} segs
+     * @param {number} skirt_depth
+     * @returns {number}
+     */
+    build_infinite_terrain_chunk(cx, cz, segs, skirt_depth) {
+        const ret = wasm.worldengine_build_infinite_terrain_chunk(this.__wbg_ptr, cx, cz, segs, skirt_depth);
+        return ret;
     }
     /**
      * @param {number} px_size
@@ -51,39 +76,14 @@ export class WorldEngine {
         return ret >>> 0;
     }
     /**
-     * @param {number} player_x
-     * @param {number} player_z
-     * @param {number} tree_max
-     * @param {number} rock_max
-     * @param {number} detail_max
-     * @param {number} density_limit
+     * Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
+     * @returns {Float32Array}
      */
-    cull_props(player_x, player_z, tree_max, rock_max, detail_max, density_limit) {
-        wasm.worldengine_cull_props(this.__wbg_ptr, player_x, player_z, tree_max, rock_max, detail_max, density_limit);
-    }
-    /**
-     * @param {number} cam_x
-     * @param {number} cam_z
-     * @param {Float32Array | number[]} frustum_planes
-     * @param {number} tree_near
-     * @param {number} tree_far
-     * @param {number} rock_near
-     * @param {number} rock_far
-     * @param {number} detail_max
-     * @param {number} density_limit
-     */
-    cull_props_frustum(cam_x, cam_z, frustum_planes, tree_near, tree_far, rock_near, rock_far, detail_max, density_limit) {
-        const val2 = +cam_x;
-        const val3 = +cam_z;
-        const val4 = +tree_near;
-        const val5 = +tree_far;
-        const val6 = +rock_near;
-        const val7 = +rock_far;
-        const val8 = +detail_max;
-        const val9 = +density_limit;
-        const ptr0 = passArrayF32ToWasm0(frustum_planes, wasm.__wbindgen_malloc);
-        const len0 = WASM_VECTOR_LEN;
-        wasm.worldengine_cull_props_frustum(this.__wbg_ptr, val2, val3, ptr0, len0, val4, val5, val6, val7, val8, val9);
+    copy_heightfield() {
+        const ret = wasm.worldengine_copy_heightfield(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * @param {number} cx
@@ -129,6 +129,20 @@ export class WorldEngine {
         return ret;
     }
     /**
+     * @returns {bigint}
+     */
+    get_world_seed() {
+        const ret = wasm.worldengine_get_world_seed(this.__wbg_ptr);
+        return BigInt.asUintN(64, ret);
+    }
+    /**
+     * @returns {number}
+     */
+    heightfield_segs() {
+        const ret = wasm.worldengine_heightfield_segs(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} x
      * @param {number} z
      * @returns {boolean}
@@ -147,6 +161,15 @@ export class WorldEngine {
         return ret !== 0;
     }
     /**
+     * @param {number} x
+     * @param {number} z
+     * @returns {boolean}
+     */
+    is_under_water(x, z) {
+        const ret = wasm.worldengine_is_under_water(this.__wbg_ptr, x, z);
+        return ret !== 0;
+    }
+    /**
      * @param {number} layer_id
      * @returns {number}
      */
@@ -162,6 +185,17 @@ export class WorldEngine {
         this.__wbg_ptr = ret[0];
         WorldEngineFinalization.register(this, this.__wbg_ptr, this);
         return this;
+    }
+    /**
+     * @param {bigint} seed
+     * @returns {WorldEngine}
+     */
+    static new_with_seed(seed) {
+        const ret = wasm.worldengine_new_with_seed(seed);
+        if (ret[2]) {
+            throw takeFromExternrefTable0(ret[1]);
+        }
+        return WorldEngine.__wrap(ret[0]);
     }
     /**
      * @returns {number}
@@ -187,8 +221,6 @@ export class WorldEngine {
         wasm.worldengine_resolve_entity_pos_3d(this.__wbg_ptr, val2, val3, val4, val5, ptr0, len0, out_xyz);
     }
     /**
-     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
-     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
      * @param {number} x
      * @param {number} z
      * @param {number} rot
@@ -225,7 +257,15 @@ export class WorldEngine {
         wasm.worldengine_resolve_player_pos(this.__wbg_ptr, val2, val3, val4, ptr0, len0, out_xyz);
     }
     /**
-     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
+     * @param {number} x
+     * @param {number} z
+     * @returns {number}
+     */
+    sample_biome_id(x, z) {
+        const ret = wasm.worldengine_sample_biome_id(this.__wbg_ptr, x, z);
+        return ret;
+    }
+    /**
      * @param {number} x
      * @param {number} z
      * @param {number} rot
@@ -244,6 +284,12 @@ export class WorldEngine {
         var ptr0 = passArrayF32ToWasm0(out_tilt, wasm.__wbindgen_malloc);
         var len0 = WASM_VECTOR_LEN;
         wasm.worldengine_sample_surface_tilt(this.__wbg_ptr, val2, val3, val4, val5, val6, val7, ptr0, len0, out_tilt);
+    }
+    /**
+     * @param {bigint} seed
+     */
+    set_world_seed(seed) {
+        wasm.worldengine_set_world_seed(this.__wbg_ptr, seed);
     }
     /**
      * @param {Float32Array | number[]} positions
@@ -276,6 +322,16 @@ export class WorldEngine {
         }
         const ret = wasm.worldengine_simplify_env_mesh(this.__wbg_ptr, ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3, val5, val6);
         return ret >>> 0;
+    }
+    /**
+     * @param {number} layer_id
+     * @returns {Float32Array}
+     */
+    take_chunk_layer_matrices(layer_id) {
+        const ret = wasm.worldengine_take_chunk_layer_matrices(this.__wbg_ptr, layer_id);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
     }
     /**
      * @returns {Uint32Array}
@@ -316,6 +372,15 @@ export class WorldEngine {
     /**
      * @returns {Float32Array}
      */
+    take_terrain_biome_weights() {
+        const ret = wasm.worldengine_take_terrain_biome_weights(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * @returns {Float32Array}
+     */
     take_terrain_colors() {
         const ret = wasm.worldengine_take_terrain_colors(this.__wbg_ptr);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
@@ -330,6 +395,13 @@ export class WorldEngine {
         var v1 = getArrayU32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    take_terrain_min_height() {
+        const ret = wasm.worldengine_take_terrain_min_height(this.__wbg_ptr);
+        return ret;
     }
     /**
      * @returns {Float32Array}
@@ -359,6 +431,65 @@ export class WorldEngine {
         return v1;
     }
     /**
+     * Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} field_span
+     * @param {number} active_count
+     * @param {boolean} force_all
+     * @param {Float32Array | number[]} base_x
+     * @param {Float32Array | number[]} base_z
+     * @param {Float32Array} pos_scale
+     * @param {Float32Array} meta
+     * @returns {boolean}
+     */
+    wrap_grass_field(cx, cz, field_span, active_count, force_all, base_x, base_z, pos_scale, meta) {
+        const val5 = +cx;
+        const val6 = +cz;
+        const val7 = +field_span;
+        const val8 = +active_count;
+        const val9 = +force_all;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passArrayF32ToWasm0(base_x, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(base_z, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(pos_scale, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArrayF32ToWasm0(meta, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 4, 4); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.worldengine_wrap_grass_field(this.__wbg_ptr, val5, val6, val7, val8, val9, ptr0, len0, ptr1, len1, ptr2, len2, pos_scale, ptr3, len3, meta);
+        return ret !== 0;
+    }
+    /**
+     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_all_layer_bounds(layer_id, dst) {
+        const ret = wasm.worldengine_write_all_layer_bounds(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
+    /**
+     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_all_layer_matrices(layer_id, dst) {
+        const ret = wasm.worldengine_write_all_layer_matrices(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
+    /**
      * @param {number} cx
      * @param {number} cz
      * @param {number} layer_id
@@ -367,33 +498,6 @@ export class WorldEngine {
      */
     write_chunk_layer_matrices(cx, cz, layer_id, dst) {
         const ret = wasm.worldengine_write_chunk_layer_matrices(this.__wbg_ptr, cx, cz, layer_id, dst);
-        return ret >>> 0;
-    }
-    /**
-     * @param {number} layer_id
-     * @param {Float32Array} dst
-     * @returns {number}
-     */
-    write_layer_far_matrices(layer_id, dst) {
-        const ret = wasm.worldengine_write_layer_far_matrices(this.__wbg_ptr, layer_id, dst);
-        return ret >>> 0;
-    }
-    /**
-     * @param {number} layer_id
-     * @param {Float32Array} dst
-     * @returns {number}
-     */
-    write_layer_matrices(layer_id, dst) {
-        const ret = wasm.worldengine_write_layer_matrices(this.__wbg_ptr, layer_id, dst);
-        return ret >>> 0;
-    }
-    /**
-     * @param {number} layer_id
-     * @param {Float32Array} dst
-     * @returns {number}
-     */
-    write_layer_near_matrices(layer_id, dst) {
-        const ret = wasm.worldengine_write_layer_near_matrices(this.__wbg_ptr, layer_id, dst);
         return ret >>> 0;
     }
 }
@@ -406,6 +510,10 @@ function __wbg_get_imports() {
         },
         __wbg___wbindgen_throw_4c88d8bf264fd984: function(arg0, arg1) {
             throw new Error(getStringFromWasm0(arg0, arg1));
+        },
+        __wbg_length_6e9d2869242cabf3: function(arg0) {
+            const ret = arg0.length;
+            return ret;
         },
         __wbg_set_06b83ca632e9a5b3: function(arg0, arg1, arg2) {
             arg0.set(arg1, arg2 >>> 0);

@@ -4,47 +4,65 @@
 export class WorldEngine {
     free(): void;
     [Symbol.dispose](): void;
+    build_chunk_props(cx: number, cz: number): void;
+    /**
+     * Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
+     */
+    build_infinite_terrain_chunk(cx: number, cz: number, segs: number, skirt_depth: number): number;
     build_minimap_rgba(px_size: number): Uint8Array;
     build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
     calc_growth_visual_scale(growth: number): number;
     chunk_layer_count(cx: number, cz: number, layer_id: number): number;
-    cull_props(player_x: number, player_z: number, tree_max: number, rock_max: number, detail_max: number, density_limit: number): void;
-    cull_props_frustum(cam_x: number, cam_z: number, frustum_planes: Float32Array | number[], tree_near: number, tree_far: number, rock_near: number, rock_far: number, detail_max: number, density_limit: number): void;
+    /**
+     * Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
+     */
+    copy_heightfield(): Float32Array;
     get_chunk_layer_bounds(cx: number, cz: number, layer_id: number, out_bounds: Float32Array): boolean;
     get_entity_ground_height(x: number, z: number): number;
     get_mesh_terrain_height(x: number, z: number): number;
     get_terrain_height(x: number, z: number): number;
+    get_world_seed(): bigint;
+    heightfield_segs(): number;
     is_inside_lake(x: number, z: number): boolean;
     is_near_water(x: number, z: number): boolean;
+    is_under_water(x: number, z: number): boolean;
     layer_capacity(layer_id: number): number;
     constructor();
+    static new_with_seed(seed: bigint): WorldEngine;
     prop_chunk_grid(): number;
     resolve_entity_pos_3d(x: number, z: number, radius: number, step_height: number, out_xyz: Float64Array): void;
-    /**
-     * Giải va chạm 3D + tính luôn góc nghiêng bám địa hình & đá (pitch, roll) trong 1 lần gọi WASM.
-     * `out_pose`: `[rx, ry, rz, pitch, roll]` (độ dài >= 5).
-     */
     resolve_entity_pose_3d(x: number, z: number, rot: number, radius: number, step_height: number, half_len: number, half_width: number, out_pose: Float64Array): void;
     resolve_player_pos(x: number, z: number, radius: number, out_xyz: Float64Array): void;
-    /**
-     * Tính góc nghiêng bám địa hình & đá cho Bot AI / Remote Player (`out_tilt`: `[pitch, roll]`).
-     */
+    sample_biome_id(x: number, z: number): number;
     sample_surface_tilt(x: number, z: number, rot: number, half_len: number, half_width: number, step_height: number, out_tilt: Float32Array): void;
+    set_world_seed(seed: bigint): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
+    take_chunk_layer_matrices(layer_id: number): Float32Array;
     take_opt_indices(): Uint32Array;
     take_opt_normals(): Float32Array;
     take_opt_positions(): Float32Array;
     take_opt_uvs(): Float32Array;
+    take_terrain_biome_weights(): Float32Array;
     take_terrain_colors(): Float32Array;
     take_terrain_indices(): Uint32Array;
+    take_terrain_min_height(): number;
     take_terrain_normals(): Float32Array;
     take_terrain_positions(): Float32Array;
     take_terrain_uvs(): Float32Array;
+    /**
+     * Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
+     */
+    wrap_grass_field(cx: number, cz: number, field_span: number, active_count: number, force_all: boolean, base_x: Float32Array | number[], base_z: Float32Array | number[], pos_scale: Float32Array, meta: Float32Array): boolean;
+    /**
+     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+     */
+    write_all_layer_bounds(layer_id: number, dst: Float32Array): number;
+    /**
+     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+     */
+    write_all_layer_matrices(layer_id: number, dst: Float32Array): number;
     write_chunk_layer_matrices(cx: number, cz: number, layer_id: number, dst: Float32Array): number;
-    write_layer_far_matrices(layer_id: number, dst: Float32Array): number;
-    write_layer_matrices(layer_id: number, dst: Float32Array): number;
-    write_layer_near_matrices(layer_id: number, dst: Float32Array): number;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -52,40 +70,50 @@ export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembl
 export interface InitOutput {
     readonly memory: WebAssembly.Memory;
     readonly __wbg_worldengine_free: (a: number, b: number) => void;
+    readonly worldengine_build_chunk_props: (a: number, b: number, c: number) => void;
+    readonly worldengine_build_infinite_terrain_chunk: (a: number, b: number, c: number, d: number, e: number) => number;
     readonly worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
     readonly worldengine_build_terrain: (a: number) => void;
     readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
     readonly worldengine_chunk_layer_count: (a: number, b: number, c: number, d: number) => number;
-    readonly worldengine_cull_props: (a: number, b: number, c: number, d: number, e: number, f: number, g: number) => void;
-    readonly worldengine_cull_props_frustum: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => void;
+    readonly worldengine_copy_heightfield: (a: number) => [number, number];
     readonly worldengine_get_chunk_layer_bounds: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => number;
     readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
+    readonly worldengine_get_world_seed: (a: number) => bigint;
+    readonly worldengine_heightfield_segs: (a: number) => number;
     readonly worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
     readonly worldengine_is_near_water: (a: number, b: number, c: number) => number;
+    readonly worldengine_is_under_water: (a: number, b: number, c: number) => number;
     readonly worldengine_layer_capacity: (a: number, b: number) => number;
     readonly worldengine_new: () => [number, number, number];
+    readonly worldengine_new_with_seed: (a: bigint) => [number, number, number];
     readonly worldengine_prop_chunk_grid: (a: number) => number;
     readonly worldengine_resolve_entity_pos_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: any) => void;
     readonly worldengine_resolve_entity_pose_3d: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: any) => void;
     readonly worldengine_resolve_player_pos: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => void;
+    readonly worldengine_sample_biome_id: (a: number, b: number, c: number) => number;
     readonly worldengine_sample_surface_tilt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: any) => void;
+    readonly worldengine_set_world_seed: (a: number, b: bigint) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly worldengine_take_chunk_layer_matrices: (a: number, b: number) => [number, number];
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
     readonly worldengine_take_opt_normals: (a: number) => [number, number];
     readonly worldengine_take_opt_positions: (a: number) => [number, number];
     readonly worldengine_take_opt_uvs: (a: number) => [number, number];
+    readonly worldengine_take_terrain_biome_weights: (a: number) => [number, number];
     readonly worldengine_take_terrain_colors: (a: number) => [number, number];
     readonly worldengine_take_terrain_indices: (a: number) => [number, number];
+    readonly worldengine_take_terrain_min_height: (a: number) => number;
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
+    readonly worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => number;
+    readonly worldengine_write_all_layer_bounds: (a: number, b: number, c: any) => number;
+    readonly worldengine_write_all_layer_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_chunk_layer_matrices: (a: number, b: number, c: number, d: number, e: any) => number;
-    readonly worldengine_write_layer_far_matrices: (a: number, b: number, c: any) => number;
-    readonly worldengine_write_layer_matrices: (a: number, b: number, c: any) => number;
-    readonly worldengine_write_layer_near_matrices: (a: number, b: number, c: any) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
