@@ -9,13 +9,18 @@ import {
   mix,
   positionLocal,
   sin,
+  smoothstep,
   uniform,
   uv,
   vec2,
   vec3,
 } from "three/tsl";
 import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
-import { floatingOrigin } from "../floatingOrigin";
+import {
+  type CloudShadowUniforms,
+  computeCloudShadowFactor,
+  createCloudShadowUniforms,
+} from "./cloudShadows";
 
 export const MAX_GRASS_TRAMPLERS = 5;
 
@@ -83,8 +88,10 @@ export function createGrassTuftGeometry(): THREE.BufferGeometry {
   return geom;
 }
 
-/** Tạo NodeMaterial TSL cho cỏ: tự uốn theo gió/bão và rẽ lối khi khủng long đi qua (WebGPU & WebGL2). */
-export function createInteractiveGrassMaterial(): GrassMaterialBundle {
+/** Tạo NodeMaterial TSL cho cỏ: tự uốn theo gió/bão, đồng bộ bóng mây và rẽ lối khi khủng long đi qua (WebGPU & WebGL2). */
+export function createInteractiveGrassMaterial(
+  cloudUniforms: CloudShadowUniforms = createCloudShadowUniforms(),
+): GrassMaterialBundle {
   const uTime = uniform(0);
   const uWindStrength = uniform(0.24);
   const uWindSpeed = uniform(2.1);
@@ -136,13 +143,12 @@ export function createInteractiveGrassMaterial(): GrassMaterialBundle {
     flatten = max(flatten, weight);
   }
 
-  // Sóng gió hai tầng dùng tọa độ thế giới liên tục qua uOriginOffset
-  const worldX = instPos.x.add(floatingOrigin.uOriginOffset.x);
-  const worldZ = instPos.z.add(floatingOrigin.uOriginOffset.y);
+  // Sóng gió hai tầng & bóng mây dùng chung tọa độ thế giới liên tục qua uOriginOffset
+  const worldXZ = vec2(instPos.x, instPos.z).add(cloudUniforms.uOriginOffset);
   const windPhase = uTime
     .mul(uWindSpeed)
-    .add(worldX.mul(0.22))
-    .add(worldZ.mul(0.18))
+    .add(worldXZ.x.mul(0.22))
+    .add(worldXZ.y.mul(0.18))
     .add(aMeta.y.mul(6.283));
   const windWave = sin(windPhase)
     .mul(0.65)
@@ -161,9 +167,17 @@ export function createInteractiveGrassMaterial(): GrassMaterialBundle {
     ),
   );
 
-  // Gradient AO tự nhiên: chân cỏ tối hòa mặt đất, ngọn cỏ sáng ánh nắng
-  const rootColor = vec3(0.11, 0.21, 0.09);
-  const tipColor = mix(vec3(0.31, 0.49, 0.19), vec3(0.45, 0.55, 0.22), aMeta.y);
+  // Gradient AO + nhuộm nhẹ theo độ cao/ẩm để hòa tự nhiên với mặt đất & bóng mây
+  const elevT = smoothstep(2.0, 14.0, instPos.y);
+  const rootColor = mix(
+    vec3(0.09, 0.19, 0.08),
+    vec3(0.14, 0.22, 0.10),
+    elevT,
+  );
+  const tipLow = mix(vec3(0.26, 0.46, 0.17), vec3(0.36, 0.52, 0.20), aMeta.y);
+  const tipHigh = mix(vec3(0.36, 0.49, 0.18), vec3(0.49, 0.57, 0.23), aMeta.y);
+  const tipColor = mix(tipLow, tipHigh, elevT);
+  const cloudShadow = computeCloudShadowFactor(worldXZ, cloudUniforms);
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
@@ -171,7 +185,7 @@ export function createInteractiveGrassMaterial(): GrassMaterialBundle {
     toneMapped: true,
   });
   material.positionNode = worldPos;
-  material.colorNode = mix(rootColor, tipColor, h).mul(uLightTint);
+  material.colorNode = mix(rootColor, tipColor, h).mul(uLightTint).mul(cloudShadow);
 
   return {
     material,

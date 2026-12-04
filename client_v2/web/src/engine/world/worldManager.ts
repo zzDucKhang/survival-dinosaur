@@ -8,6 +8,11 @@ import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { setWorkerWorldSeed } from "../workers/wasmWorkerClient";
 import { AtmosphereSystem } from "./atmosphereSystem";
+import {
+  type CloudShadowUniforms,
+  createCloudShadowUniforms,
+  updateCloudShadows,
+} from "./cloudShadows";
 import { InteractiveGrassSystem } from "./grassSystem";
 import { NightFirefliesSystem } from "./nightFireflies";
 import { PropInstancer } from "./propInstancer";
@@ -25,6 +30,7 @@ export class WorldManager {
   private readonly props: PropInstancer;
   private readonly grass: InteractiveGrassSystem;
   private readonly fireflies: NightFirefliesSystem;
+  private readonly cloudUniforms: CloudShadowUniforms;
   private readonly renderFocusBuf = new THREE.Vector3();
   private lastWorldSeed: number;
   private currentQuality: GraphicsQuality;
@@ -46,6 +52,7 @@ export class WorldManager {
     void setWorkerWorldSeed(this.lastWorldSeed);
 
     this.shadows = new ShadowCascadeSystem(scene, camera, initialQuality);
+    this.cloudUniforms = createCloudShadowUniforms();
     this.props = new PropInstancer(
       scene,
       math,
@@ -67,10 +74,11 @@ export class WorldManager {
           this.props.ingestChunkProps(cx, cz, layers, isChunkLocal),
         onChunkMounted: () => this.props.markDirty(),
       },
+      this.cloudUniforms,
     );
     this.water = new WaterSystem(scene);
     this.atmosphere = new AtmosphereSystem(scene);
-    this.grass = new InteractiveGrassSystem(scene, math);
+    this.grass = new InteractiveGrassSystem(scene, math, this.cloudUniforms);
     this.fireflies = new NightFirefliesSystem(scene, math);
   }
 
@@ -143,6 +151,13 @@ export class WorldManager {
       nightVision,
       myModel,
       renderer,
+    );
+    updateCloudShadows(
+      this.cloudUniforms,
+      elapsed,
+      weather,
+      this.atmosphere.dayFactor,
+      dt,
     );
     this.water.update(
       elapsed,

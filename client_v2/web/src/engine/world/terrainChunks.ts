@@ -9,8 +9,13 @@ import {
   buildInfiniteChunkInWorker,
   type InfiniteChunkBuildResult,
 } from "../workers/wasmWorkerClient";
+import type { CloudShadowUniforms } from "./cloudShadows";
 import { bindShadowMaterial } from "./shadowCascades";
 import { TerrainChunkPool } from "./terrainChunkPool";
+import {
+  createTslTerrainMaterial,
+  type TerrainMaterialBundle,
+} from "./terrainMaterial";
 
 const LEGACY_CHUNK_GRID = 4;
 const MAX_CONCURRENT_WORKERS = 4;
@@ -85,7 +90,8 @@ function inFlightKey(cx: number, cz: number, segs: number, epoch: number): strin
 
 export class TerrainChunkSystem {
   private readonly group = new THREE.Group();
-  private readonly material: THREE.MeshLambertMaterial;
+  private readonly tslMaterial: TerrainMaterialBundle | null = null;
+  private readonly material: THREE.Material;
   private readonly pool: TerrainChunkPool;
   private readonly chunkSize: number;
   private readonly callbacks?: TerrainChunkCallbacks;
@@ -112,14 +118,20 @@ export class TerrainChunkSystem {
     ktx2Loader: KTX2Loader,
     initialQuality: GraphicsQuality,
     callbacks?: TerrainChunkCallbacks,
+    cloudUniforms?: CloudShadowUniforms,
   ) {
     this.currentQuality = initialQuality;
     this.callbacks = callbacks;
     this.chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
-    this.material = new THREE.MeshLambertMaterial({
-      color: 0xffffff,
-      vertexColors: true,
-    });
+    if (WORLD_CONFIG.infiniteWorld) {
+      this.tslMaterial = createTslTerrainMaterial(cloudUniforms);
+      this.material = this.tslMaterial.material;
+    } else {
+      this.material = new THREE.MeshLambertMaterial({
+        color: 0xffffff,
+        vertexColors: true,
+      });
+    }
     bindShadowMaterial(this.material);
     this.pool = new TerrainChunkPool(this.group, this.material);
 
@@ -187,8 +199,12 @@ export class TerrainChunkSystem {
     loaded.repeat.set(rep, rep);
     loaded.anisotropy = anisoForQuality(this.currentQuality);
     this.texture = loaded;
-    this.material.map = loaded;
-    this.material.needsUpdate = true;
+    if (this.tslMaterial) {
+      this.tslMaterial.setTexture(loaded);
+    } else if (this.material instanceof THREE.MeshLambertMaterial) {
+      this.material.map = loaded;
+      this.material.needsUpdate = true;
+    }
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -416,7 +432,11 @@ export class TerrainChunkSystem {
     this.pool.dispose();
     for (const g of this.legacyGeoms) g.dispose();
     this.legacyGeoms.length = 0;
-    this.material.dispose();
+    if (this.tslMaterial) {
+      this.tslMaterial.dispose();
+    } else {
+      this.material.dispose();
+    }
     this.texture?.dispose();
     this.texture = null;
   }

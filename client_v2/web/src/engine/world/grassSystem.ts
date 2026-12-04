@@ -4,6 +4,7 @@ import { playersMutable } from "../../store/mutableCache";
 import type { GraphicsQuality, WeatherType } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
+import type { CloudShadowUniforms } from "./cloudShadows";
 import {
   createGrassTuftGeometry,
   createInteractiveGrassMaterial,
@@ -51,10 +52,14 @@ export class InteractiveGrassSystem {
     distSq: number;
   }> = [];
 
-  constructor(scene: THREE.Scene, math: IWorldMathEngine) {
+  constructor(
+    scene: THREE.Scene,
+    math: IWorldMathEngine,
+    cloudUniforms?: CloudShadowUniforms,
+  ) {
     this.scene = scene;
     this.math = math;
-    this.bundle = createInteractiveGrassMaterial();
+    this.bundle = createInteractiveGrassMaterial(cloudUniforms);
 
     const baseTuft = createGrassTuftGeometry();
     this.geom = new THREE.InstancedBufferGeometry();
