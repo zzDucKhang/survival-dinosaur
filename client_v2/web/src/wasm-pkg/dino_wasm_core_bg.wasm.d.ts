@@ -17,6 +17,7 @@ export const worldengine_get_mesh_terrain_height: (a: number, b: number, c: numb
 export const worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
 export const worldengine_get_world_seed: (a: number) => bigint;
 export const worldengine_has_chunk_local_coords: (a: number) => number;
+export const worldengine_has_multi_trunk_collision: (a: number) => number;
 export const worldengine_heightfield_segs: (a: number) => number;
 export const worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
 export const worldengine_is_near_water: (a: number, b: number, c: number) => number;
@@ -44,7 +45,7 @@ export const worldengine_take_terrain_min_height: (a: number) => number;
 export const worldengine_take_terrain_normals: (a: number) => [number, number];
 export const worldengine_take_terrain_positions: (a: number) => [number, number];
 export const worldengine_take_terrain_uvs: (a: number) => [number, number];
-export const worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => number;
+export const worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: any, p: number, q: number, r: any) => number;
 export const worldengine_write_all_layer_bounds: (a: number, b: number, c: any) => number;
 export const worldengine_write_all_layer_matrices: (a: number, b: number, c: any) => number;
 export const worldengine_write_chunk_layer_matrices: (a: number, b: number, c: number, d: number, e: any) => number;

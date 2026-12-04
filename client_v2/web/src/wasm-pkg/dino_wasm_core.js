@@ -156,6 +156,13 @@ export class WorldEngine {
         return ret !== 0;
     }
     /**
+     * @returns {boolean}
+     */
+    has_multi_trunk_collision() {
+        const ret = wasm.worldengine_has_multi_trunk_collision(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @returns {number}
      */
     heightfield_segs() {
@@ -454,6 +461,8 @@ export class WorldEngine {
      * Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
      * @param {number} cx
      * @param {number} cz
+     * @param {number} origin_x
+     * @param {number} origin_z
      * @param {number} field_span
      * @param {number} active_count
      * @param {boolean} force_all
@@ -463,12 +472,14 @@ export class WorldEngine {
      * @param {Float32Array} meta
      * @returns {boolean}
      */
-    wrap_grass_field(cx, cz, field_span, active_count, force_all, base_x, base_z, pos_scale, meta) {
+    wrap_grass_field(cx, cz, origin_x, origin_z, field_span, active_count, force_all, base_x, base_z, pos_scale, meta) {
         const val5 = +cx;
         const val6 = +cz;
-        const val7 = +field_span;
-        const val8 = +active_count;
-        const val9 = +force_all;
+        const val7 = +origin_x;
+        const val8 = +origin_z;
+        const val9 = +field_span;
+        const val10 = +active_count;
+        const val11 = +force_all;
         let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
         try {
             ptr0 = passArrayF32ToWasm0(base_x, wasm.__wbindgen_malloc);
@@ -486,7 +497,7 @@ export class WorldEngine {
             if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
             throw e;
         }
-        const ret = wasm.worldengine_wrap_grass_field(this.__wbg_ptr, val5, val6, val7, val8, val9, ptr0, len0, ptr1, len1, ptr2, len2, pos_scale, ptr3, len3, meta);
+        const ret = wasm.worldengine_wrap_grass_field(this.__wbg_ptr, val5, val6, val7, val8, val9, val10, val11, ptr0, len0, ptr1, len1, ptr2, len2, pos_scale, ptr3, len3, meta);
         return ret !== 0;
     }
     /**

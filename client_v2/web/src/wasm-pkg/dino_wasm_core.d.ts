@@ -25,6 +25,7 @@ export class WorldEngine {
     get_terrain_height(x: number, z: number): number;
     get_world_seed(): bigint;
     has_chunk_local_coords(): boolean;
+    has_multi_trunk_collision(): boolean;
     heightfield_segs(): number;
     is_inside_lake(x: number, z: number): boolean;
     is_near_water(x: number, z: number): boolean;
@@ -55,7 +56,7 @@ export class WorldEngine {
     /**
      * Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
      */
-    wrap_grass_field(cx: number, cz: number, field_span: number, active_count: number, force_all: boolean, base_x: Float32Array | number[], base_z: Float32Array | number[], pos_scale: Float32Array, meta: Float32Array): boolean;
+    wrap_grass_field(cx: number, cz: number, origin_x: number, origin_z: number, field_span: number, active_count: number, force_all: boolean, base_x: Float32Array | number[], base_z: Float32Array | number[], pos_scale: Float32Array, meta: Float32Array): boolean;
     /**
      * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
      */
@@ -87,6 +88,7 @@ export interface InitOutput {
     readonly worldengine_get_terrain_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_world_seed: (a: number) => bigint;
     readonly worldengine_has_chunk_local_coords: (a: number) => number;
+    readonly worldengine_has_multi_trunk_collision: (a: number) => number;
     readonly worldengine_heightfield_segs: (a: number) => number;
     readonly worldengine_is_inside_lake: (a: number, b: number, c: number) => number;
     readonly worldengine_is_near_water: (a: number, b: number, c: number) => number;
@@ -114,7 +116,7 @@ export interface InitOutput {
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
-    readonly worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: any, n: number, o: number, p: any) => number;
+    readonly worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: any, p: number, q: number, r: any) => number;
     readonly worldengine_write_all_layer_bounds: (a: number, b: number, c: any) => number;
     readonly worldengine_write_all_layer_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_chunk_layer_matrices: (a: number, b: number, c: number, d: number, e: any) => number;
