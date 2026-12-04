@@ -213,7 +213,7 @@
     },
     "client": {
       "targetSize": 4.2,
-      "rotationOffset": 0.0,
+      "rotationOffset": -1.5707963,
       "nametagHeight": 3.0,
       "camDistance": 10.2,
       "camHeight": 3.6,
@@ -258,7 +258,7 @@
     },
     "client": {
       "targetSize": 4.3,
-      "rotationOffset": 0.0,
+      "rotationOffset": -1.5707963,
       "nametagHeight": 3.1,
       "camDistance": 10.2,
       "camHeight": 3.6,
@@ -303,7 +303,7 @@
     },
     "client": {
       "targetSize": 4.8,
-      "rotationOffset": 0.0,
+      "rotationOffset": -1.5707963,
       "nametagHeight": 3.6,
       "camDistance": 11.5,
       "camHeight": 4.2,

@@ -564,5 +564,43 @@ mod tests {
         eng.resolve_entity_pose_3d(50000.0, -50000.0, 0.0, 1.0, 0.8, 2.0, 0.8, &mut pose);
         assert!((pose[0] - 50000.0).abs() < 25.0);
         assert!((pose[2] + 50000.0).abs() < 25.0);
+
+        let mut tree_checked = 0usize;
+        let mut tree_verified = 0usize;
+        let entity_r = 0.85f64;
+        for cx in -3..=3 {
+            for cz in -3..=3 {
+                let out = chunk_props::generate_chunk_props(cx, cz, &eng.cfg, false);
+                for obs in out.obstacles.iter().filter(|o| o.is_tree) {
+                    tree_checked += 1;
+                    let min_dist = obs.radius + entity_r;
+                    for k in 0..8 {
+                        let ang = (k as f64) * std::f64::consts::FRAC_PI_4;
+                        let (dz, dx) = ang.sin_cos();
+                        let outside_x = obs.x + dx * (min_dist + 0.4);
+                        let outside_z = obs.z + dz * (min_dist + 0.4);
+                        eng.resolve_entity_pos_3d(outside_x, outside_z, entity_r, 1.15, &mut pose);
+                        if (pose[0] - outside_x).hypot(pose[2] - outside_z) > 0.05 {
+                            continue;
+                        }
+                        let into_x = obs.x + dx * (min_dist * 0.4);
+                        let into_z = obs.z + dz * (min_dist * 0.4);
+                        eng.resolve_entity_pos_3d(into_x, into_z, entity_r, 1.15, &mut pose);
+                        let dist = (pose[0] - obs.x).hypot(pose[2] - obs.z);
+                        assert!(
+                            dist >= min_dist - 0.02,
+                            "entity penetrated tree trunk at ({}, {}): dist={} < min={}",
+                            obs.x,
+                            obs.z,
+                            dist,
+                            min_dist
+                        );
+                        tree_verified += 1;
+                        break;
+                    }
+                }
+            }
+        }
+        assert!(tree_checked > 0 && tree_verified > 0);
     }
 }

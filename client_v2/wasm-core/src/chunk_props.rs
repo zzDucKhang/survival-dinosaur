@@ -8,6 +8,43 @@ use crate::terrain::WorldConfig;
 const CHUNK_SUB_GRID: usize = 8;
 const SPRUCE_SCALES: [f64; 5] = [0.95, 1.45, 2.25, 3.20, 4.25];
 const PINE_SCALES: [f64; 4] = [3.2, 5.8, 9.4, 13.0];
+
+// Tọa độ thân cây cục bộ (lx, lz, local_radius) khớp 100% với model GLB sau prepareLayerSubMeshes
+const SPRUCE_TRUNKS: [(f64, f64, f64); 3] = [
+    (0.0, 0.0, 0.38),
+    (-0.48, 3.145, 0.30),
+    (0.0, 5.07, 0.17),
+];
+const PINE_TRUNKS: [(f64, f64, f64); 3] = [
+    (-0.956, -0.014, 0.08),
+    (0.044, -0.024, 0.08),
+    (1.039, -0.024, 0.08),
+];
+
+fn push_tree_trunks(
+    obstacles: &mut Vec<RockObstacle>,
+    x: f64,
+    z: f64,
+    base_y: f64,
+    scale: f64,
+    mat: &[f32; 16],
+    trunks: &[(f64, f64, f64)],
+) {
+    let m0 = mat[0] as f64;
+    let m2 = mat[2] as f64;
+    let m8 = mat[8] as f64;
+    let m10 = mat[10] as f64;
+    for &(lx, lz, lr) in trunks {
+        obstacles.push(RockObstacle {
+            x: x + lx * m0 + lz * m8,
+            z: z + lx * m2 + lz * m10,
+            radius: (lr * scale).max(0.22),
+            base_y,
+            top_y: base_y + 25.0,
+            is_tree: true,
+        });
+    }
+}
 const FERN_SCALES: [f32; 4] = [1.6, 2.5, 3.6, 5.0];
 const WEED_SCALES: [f32; 4] = [1.4, 2.2, 3.2, 4.4];
 
@@ -189,25 +226,16 @@ pub fn generate_chunk_props(
                             && fp.h_center <= max_y
                             && fp.h_max - fp.h_min <= 2.8 + s * 0.15
                         {
-                            if s >= 2.0 {
-                                obstacles.push(RockObstacle {
-                                    x,
-                                    z,
-                                    radius: s * 0.34,
-                                    base_y: fp.h_min,
-                                    top_y: fp.h_min + 25.0,
-                                    is_tree: true,
-                                });
-                            }
+                            let sf = s as f32;
+                            let by = (fp.h_min as f32) - 0.16 * sf;
+                            let yaw = (hash_to_float01(r2) * std::f64::consts::TAU) as f32;
+                            let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
+                            let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
+                            let mat = compose_mat4(
+                                (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
+                            );
+                            push_tree_trunks(&mut obstacles, x, z, fp.h_min, s, &mat, &SPRUCE_TRUNKS);
                             if build_matrices {
-                                let sf = s as f32;
-                                let by = (fp.h_min as f32) - 0.16 * sf;
-                                let yaw = (hash_to_float01(r2) * std::f64::consts::TAU) as f32;
-                                let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
-                                let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
-                                let mat = compose_mat4(
-                                    (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
-                                );
                                 layer_matrices[2].extend_from_slice(&mat);
                             }
                         }
@@ -232,25 +260,16 @@ pub fn generate_chunk_props(
                             && fp.h_center <= max_y
                             && fp.h_max - fp.h_min <= 2.6 + s * 0.05
                         {
-                            if s >= 8.0 {
-                                obstacles.push(RockObstacle {
-                                    x,
-                                    z,
-                                    radius: s * 0.12,
-                                    base_y: fp.h_min,
-                                    top_y: fp.h_min + 25.0,
-                                    is_tree: true,
-                                });
-                            }
+                            let sf = s as f32;
+                            let by = (fp.h_min as f32) - 0.04 * sf;
+                            let yaw = (hash_to_float01(r2) * std::f64::consts::TAU) as f32;
+                            let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
+                            let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
+                            let mat = compose_mat4(
+                                (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
+                            );
+                            push_tree_trunks(&mut obstacles, x, z, fp.h_min, s, &mat, &PINE_TRUNKS);
                             if build_matrices {
-                                let sf = s as f32;
-                                let by = (fp.h_min as f32) - 0.04 * sf;
-                                let yaw = (hash_to_float01(r2) * std::f64::consts::TAU) as f32;
-                                let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
-                                let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
-                                let mat = compose_mat4(
-                                    (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
-                                );
                                 layer_matrices[3].extend_from_slice(&mat);
                             }
                         }

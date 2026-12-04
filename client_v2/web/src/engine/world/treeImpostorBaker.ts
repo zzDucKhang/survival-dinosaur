@@ -24,7 +24,7 @@ import {
 } from "three/tsl";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import type { GameRenderer } from "../rendererFactory";
-import { createLodFadeMask, type DitherFadeUniforms } from "./ditherLod";
+import type { DitherFadeUniforms } from "./ditherLod";
 
 export interface PropMaterialSource {
   readonly color: THREE.Color;
@@ -121,14 +121,16 @@ function createBakePartMaterial(
     toneMapped: false,
   });
 
-  const hemi = normalWorld.y.mul(0.5).add(0.5);
-  const shade = mix(float(0.62), float(1.12), hemi);
+  const isLeaf = srcMat.alphaTest > 0;
+  const effY = isLeaf ? mix(normalWorld.y, float(1.0), float(0.6)) : normalWorld.y;
+  const hemi = effY.mul(0.5).add(0.5);
+  const shade = mix(float(0.68), float(1.14), hemi);
   const uTint = uniform(srcMat.color.clone());
 
   if (srcMat.map) {
     const tex = texture(srcMat.map);
     mat.colorNode = max(tex.rgb.mul(uTint).mul(shade), vec3(0.03, 0.03, 0.03));
-    if (srcMat.alphaTest > 0) {
+    if (isLeaf) {
       mat.alphaTest = srcMat.alphaTest;
       mat.opacityNode = tex.a;
     }
@@ -276,22 +278,7 @@ export function bakeTreeImpostor(
   const texSample = texture(rt.texture, atlasUv);
   const maxRgb = max(texSample.r, max(texSample.g, texSample.b));
   const hasTree = maxRgb.greaterThan(0.015);
-  let maskAlpha = select(hasTree, texSample.a, float(0.0));
-  if (ditherUniforms) {
-    const nearFadeIn = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uNearFadeStart,
-      ditherUniforms.uNearFadeEnd,
-      true,
-    );
-    const farFadeOut = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uFarFadeStart,
-      ditherUniforms.uFarFadeEnd,
-      false,
-    );
-    maskAlpha = maskAlpha.mul(nearFadeIn).mul(farFadeOut);
-  }
+  const maskAlpha = select(hasTree, texSample.a, float(0.0));
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,

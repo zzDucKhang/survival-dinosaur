@@ -186,10 +186,8 @@ export class InfinitePropStreamer {
     }
   }
 
-  public syncDitherCameraPos(camera: THREE.PerspectiveCamera): void {
-    for (const assets of this.loadedLayers.values()) {
-      assets.ditherUniforms?.uCamPos.value.copy(camera.position);
-    }
+  public syncDitherCameraPos(_camera: THREE.PerspectiveCamera): void {
+    // Đã bỏ Bayer dither cross-fade để tránh lỗ lưới trên tán lá/thân cây
   }
 
   public update(
@@ -278,27 +276,6 @@ export class InfinitePropStreamer {
     const rockNear = Math.min(qs.rockNear, rockFar);
     const detailDist = qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
 
-    for (const [layerId, assets] of this.loadedLayers) {
-      const du = assets.ditherUniforms;
-      if (!du) continue;
-      if (layerId === 0 || layerId === 1) {
-        du.uNearFadeStart.value = Math.max(0, rockNear - 14);
-        du.uNearFadeEnd.value = rockNear;
-        du.uFarFadeStart.value = Math.max(0, rockFar - 18);
-        du.uFarFadeEnd.value = rockFar;
-      } else if (layerId === 2 || layerId === 3) {
-        du.uNearFadeStart.value = Math.max(0, treeNear - 14);
-        du.uNearFadeEnd.value = treeNear;
-        du.uFarFadeStart.value = Math.max(0, treeFar - 20);
-        du.uFarFadeEnd.value = treeFar;
-      } else {
-        du.uNearFadeStart.value = Math.max(0, detailDist - 14);
-        du.uNearFadeEnd.value = detailDist;
-        du.uFarFadeStart.value = Math.max(0, detailDist - 18);
-        du.uFarFadeEnd.value = detailDist;
-      }
-    }
-
     const camX = camera.position.x + floatingOrigin.originX;
     const camZ = camera.position.z + floatingOrigin.originZ;
 
@@ -306,9 +283,6 @@ export class InfinitePropStreamer {
       const dx = camX < rec.minX ? rec.minX - camX : camX > rec.maxX ? camX - rec.maxX : 0;
       const dz = camZ < rec.minZ ? rec.minZ - camZ : camZ > rec.maxZ ? camZ - rec.maxZ : 0;
       const minDist = Math.hypot(dx, dz);
-      const farDx = Math.max(Math.abs(camX - rec.minX), Math.abs(camX - rec.maxX));
-      const farDz = Math.max(Math.abs(camZ - rec.minZ), Math.abs(camZ - rec.maxZ));
-      const maxDist = Math.hypot(farDx, farDz);
 
       for (const entry of rec.mounted) {
         const isRock = entry.layerId === 0 || entry.layerId === 1;
@@ -317,15 +291,12 @@ export class InfinitePropStreamer {
         const farDist = isDetail ? detailDist : isRock ? rockFar : treeFar;
         const hasFar = entry.far.length > 0 || entry.impostor !== null;
 
-        if (minDist > farDist + 16) {
+        if (minDist > farDist) {
           setEntryLodVisible(entry, false, false);
-        } else if (!hasFar) {
+        } else if (minDist <= nearDist || !hasFar) {
           setEntryLodVisible(entry, true, false);
         } else {
-          // Vùng giao thoa [nearDist - 16, nearDist + 16] bật song song để Bayer dither hòa mượt
-          const showNear = minDist <= nearDist + 16;
-          const showFar = maxDist >= nearDist - 16;
-          setEntryLodVisible(entry, showNear, showFar);
+          setEntryLodVisible(entry, false, true);
         }
       }
     }

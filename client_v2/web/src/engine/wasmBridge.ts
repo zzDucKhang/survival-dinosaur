@@ -1,6 +1,7 @@
 import { localEngineMutable } from "../store/mutableCache";
 import { FallbackTsWorldEngine } from "./wasmFallback";
 import type { IWorldMathEngine, RawRustEngine } from "./wasmTypes";
+import { ChunkTreeCollider } from "./world/treeCollision";
 
 export type { IWorldMathEngine } from "./wasmTypes";
 
@@ -71,6 +72,39 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     Boolean(inner.has_chunk_local_coords());
   const hasMinimapRegion =
     typeof inner.build_minimap_region_rgba === "function";
+  const treeCollider =
+    typeof inner.build_chunk_props === "function" &&
+    typeof inner.take_chunk_layer_matrices === "function"
+      ? new ChunkTreeCollider(
+          () =>
+            typeof inner.get_world_seed === "function"
+              ? Number(inner.get_world_seed())
+              : localEngineMutable.worldSeed,
+          (cx, cz) => inner.build_chunk_props?.(cx, cz),
+          (layerId) =>
+            inner.take_chunk_layer_matrices?.(layerId) ?? new Float32Array(0),
+          hasChunkLocalCoords,
+        )
+      : null;
+  const treePushBuf = new Float64Array(2);
+
+  const resolveWithTrees = (
+    r: number,
+    out: Float64Array,
+    reResolve: (px: number, pz: number) => void,
+  ) => {
+    if (treeCollider && treeCollider.resolve(out[0], out[2], r, treePushBuf)) {
+      reResolve(treePushBuf[0], treePushBuf[1]);
+      if (treeCollider.resolve(out[0], out[2], r, treePushBuf)) {
+        out[0] = treePushBuf[0];
+        out[2] = treePushBuf[1];
+        out[1] = Math.max(
+          out[1],
+          inner.get_entity_ground_height(out[0], out[2]),
+        );
+      }
+    }
+  };
 
   return {
     isWasm: true,
@@ -130,22 +164,36 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         : inner.is_inside_lake(x, z),
     is_inside_lake: (x, z) => inner.is_inside_lake(x, z),
     is_near_water: (x, z) => inner.is_near_water(x, z),
-    resolve_player_pos: (x, z, r, out) => inner.resolve_player_pos(x, z, r, out),
+    resolve_player_pos: (x, z, r, out) => {
+      inner.resolve_player_pos(x, z, r, out);
+      resolveWithTrees(r, out, (px, pz) => inner.resolve_player_pos(px, pz, r, out));
+    },
     resolve_entity_pos_3d: (x, z, r, stepH, out) => {
       if (hasResolve3d && inner.resolve_entity_pos_3d) {
         inner.resolve_entity_pos_3d(x, z, r, stepH, out);
+        resolveWithTrees(r, out, (px, pz) =>
+          inner.resolve_entity_pos_3d!(px, pz, r, stepH, out),
+        );
       } else {
         inner.resolve_player_pos(x, z, r, out);
+        resolveWithTrees(r, out, (px, pz) => inner.resolve_player_pos(px, pz, r, out));
       }
     },
     resolve_entity_pose_3d: (x, z, rot, r, stepH, halfL, halfW, out) => {
       if (hasPoseTilt && inner.resolve_entity_pose_3d) {
         inner.resolve_entity_pose_3d(x, z, rot, r, stepH, halfL, halfW, out);
+        resolveWithTrees(r, out, (px, pz) =>
+          inner.resolve_entity_pose_3d!(px, pz, rot, r, stepH, halfL, halfW, out),
+        );
       } else {
         if (hasResolve3d && inner.resolve_entity_pos_3d) {
           inner.resolve_entity_pos_3d(x, z, r, stepH, out);
+          resolveWithTrees(r, out, (px, pz) =>
+            inner.resolve_entity_pos_3d!(px, pz, r, stepH, out),
+          );
         } else {
           inner.resolve_player_pos(x, z, r, out);
+          resolveWithTrees(r, out, (px, pz) => inner.resolve_player_pos(px, pz, r, out));
         }
         out[3] = 0;
         out[4] = 0;

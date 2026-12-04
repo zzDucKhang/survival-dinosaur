@@ -1,6 +1,10 @@
 package world
 
-import "dino-server-v2/internal/domain"
+import (
+	"math"
+
+	"dino-server-v2/internal/domain"
+)
 
 const chunkSubGrid = 8
 
@@ -22,7 +26,46 @@ type chunkFootprint struct {
 var (
 	spruceScales = [5]float64{0.95, 1.45, 2.25, 3.20, 4.25}
 	pineScales   = [4]float64{3.2, 5.8, 9.4, 13.0}
+	spruceTrunks = [3][3]float64{
+		{0.0, 0.0, 0.38},
+		{-0.48, 3.145, 0.30},
+		{0.0, 5.07, 0.17},
+	}
+	pineTrunks = [3][3]float64{
+		{-0.956, -0.014, 0.08},
+		{0.044, -0.024, 0.08},
+		{1.039, -0.024, 0.08},
+	}
 )
+
+func appendTreeTrunks(obstacles []RockObstacle, x, z, baseY, scale float64, r2, r3, r4 uint64, trunks [3][3]float64) []RockObstacle {
+	yaw := float64(float32(HashToFloat01(r2) * 2.0 * math.Pi))
+	pitch := float64(float32(int(r3%5)-2) * 0.01)
+	roll := float64(float32(int(r4%3)-1) * 0.01)
+	sY, cY := math.Sincos(yaw)
+	sX, cX := math.Sincos(pitch)
+	sZ, cZ := math.Sincos(roll)
+	m0 := (cY*cZ + sY*sX*sZ) * scale
+	m2 := (-sY*cZ + cY*sX*sZ) * scale
+	m8 := (sY * cX) * scale
+	m10 := (cY * cX) * scale
+
+	for _, t := range trunks {
+		r := t[2] * scale
+		if r < 0.22 {
+			r = 0.22
+		}
+		obstacles = append(obstacles, RockObstacle{
+			X:      x + t[0]*m0 + t[1]*m8,
+			Z:      z + t[0]*m2 + t[1]*m10,
+			Radius: r,
+			BaseY:  baseY,
+			TopY:   baseY + 25.0,
+			IsTree: true,
+		})
+	}
+	return obstacles
+}
 
 func sampleChunkFootprint(x, z, r float64, seed uint64, waterLevel float64) chunkFootprint {
 	if r < 0.6 {
@@ -112,6 +155,7 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 			r1 := SplitMix64(cellSeed ^ 0x4444444444444444)
 			r2 := SplitMix64(cellSeed ^ 0x5555555555555555)
 			r3 := SplitMix64(cellSeed ^ 0x6666666666666666)
+			r4 := SplitMix64(cellSeed ^ 0x7777777777777777)
 
 			if roleRoll < rockProb {
 				maxY := 24.0
@@ -177,16 +221,7 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 				if fp.hMax-fp.hMin > 2.8+s*0.15 {
 					continue
 				}
-				if s >= 2.0 {
-					obstacles = append(obstacles, RockObstacle{
-						X:      x,
-						Z:      z,
-						Radius: s * 0.34,
-						BaseY:  fp.hMin,
-						TopY:   fp.hMin + 25.0,
-						IsTree: true,
-					})
-				}
+				obstacles = appendTreeTrunks(obstacles, x, z, fp.hMin, s, r2, r3, r4, spruceTrunks)
 				continue
 			}
 
@@ -210,16 +245,7 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 				if fp.hMax-fp.hMin > 2.6+s*0.05 {
 					continue
 				}
-				if s >= 8.0 {
-					obstacles = append(obstacles, RockObstacle{
-						X:      x,
-						Z:      z,
-						Radius: s * 0.12,
-						BaseY:  fp.hMin,
-						TopY:   fp.hMin + 25.0,
-						IsTree: true,
-					})
-				}
+				obstacles = appendTreeTrunks(obstacles, x, z, fp.hMin, s, r2, r3, r4, pineTrunks)
 			}
 		}
 	}

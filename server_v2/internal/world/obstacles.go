@@ -107,39 +107,43 @@ func (w *World) ResolveObstacleCollision3D(x, z, entityRadius, stepHeight float6
 	baseGround := w.GetEntityGroundHeight(x, z)
 	supportY := math.Inf(-1)
 
-	for dz := int64(-1); dz <= 1; dz++ {
-		for dx := int64(-1); dx <= 1; dx++ {
-			obstacles := w.getChunkObstacles(cx+dx, cz+dz)
-			for i := range obstacles {
-				rock := &obstacles[i]
-				odx := x - rock.X
-				odz := z - rock.Z
-				distSq := odx*odx + odz*odz
-				protrusion := math.Max(0.0, rock.TopY-baseGround)
+	for pass := 0; pass < 3; pass++ {
+		for dz := int64(-1); dz <= 1; dz++ {
+			for dx := int64(-1); dx <= 1; dx++ {
+				obstacles := w.getChunkObstacles(cx+dx, cz+dz)
+				for i := range obstacles {
+					rock := &obstacles[i]
+					odx := x - rock.X
+					odz := z - rock.Z
+					distSq := odx*odx + odz*odz
+					protrusion := math.Max(0.0, rock.TopY-baseGround)
 
-				if !rock.IsTree && stepHeight > 0 && protrusion <= stepHeight {
-					walkR := rock.Radius + entityRadius*0.35
-					walkRSq := walkR * walkR
-					if distSq < walkRSq {
-						t := clamp(1.0-distSq/walkRSq, 0.0, 1.0)
-						rockH := math.Max(0.0, rock.TopY-rock.BaseY)
-						surfaceY := rock.BaseY + rockH*math.Sqrt(t)
-						if surfaceY > supportY {
-							supportY = surfaceY
+					if !rock.IsTree && stepHeight > 0 && protrusion <= stepHeight {
+						if pass == 0 {
+							walkR := rock.Radius + entityRadius*0.35
+							walkRSq := walkR * walkR
+							if distSq < walkRSq {
+								t := clamp(1.0-distSq/walkRSq, 0.0, 1.0)
+								rockH := math.Max(0.0, rock.TopY-rock.BaseY)
+								surfaceY := rock.BaseY + rockH*math.Sqrt(t)
+								if surfaceY > supportY {
+									supportY = surfaceY
+								}
+							}
 						}
+						continue
 					}
-					continue
-				}
 
-				minDist := rock.Radius + entityRadius
-				if distSq < minDist*minDist {
-					if distSq < 0.000001 {
-						x += minDist
-					} else {
-						dist := math.Sqrt(distSq)
-						push := minDist - dist
-						x += (odx / dist) * push
-						z += (odz / dist) * push
+					minDist := rock.Radius + entityRadius
+					if distSq < minDist*minDist {
+						if distSq < 0.000001 {
+							x += minDist
+						} else {
+							dist := math.Sqrt(distSq)
+							push := minDist - dist
+							x += (odx / dist) * push
+							z += (odz / dist) * push
+						}
 					}
 				}
 			}

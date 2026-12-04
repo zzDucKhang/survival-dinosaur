@@ -1,14 +1,16 @@
 import * as THREE from "three";
-import { length, positionWorld, vec2 } from "three/tsl";
+import {
+  float,
+  mix,
+  modelWorldMatrix,
+  normalLocal,
+  transformNormalToView,
+  varying,
+  vec3,
+} from "three/tsl";
 import { MeshLambertNodeMaterial } from "three/webgpu";
-import { WORLD_CONFIG } from "../../config/world";
 import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
-import {
-  createDitherFadeUniforms,
-  createLodFadeMask,
-  type DitherFadeUniforms,
-} from "./ditherLod";
 import {
   disposeUnusedStandardMaps,
   getGeometryTriangleCount,
@@ -36,7 +38,6 @@ export interface PreparedSubMesh {
 export interface PreparedLayerAssets {
   subMeshes: PreparedSubMesh[];
   impostor: BakedTreeImpostor | null;
-  ditherUniforms: DitherFadeUniforms | null;
 }
 
 const EXCLUDED_KEYWORDS = [
@@ -48,62 +49,41 @@ function isExcludedMesh(name: string): boolean {
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
 
-function createDitheredPropMaterial(
+function createPropMaterial(
   color: THREE.Color,
   map: THREE.Texture | null,
   side: THREE.Side,
   alphaCutoff: number,
   useLeafMask: boolean,
-  ditherUniforms: DitherFadeUniforms,
-  mode: "nearFadeOut" | "detailFadeOut" | "farCrossFade",
-): MeshLambertNodeMaterial {
+  softFoliageShading: boolean,
+): PropRenderMaterial {
+  if (!softFoliageShading) {
+    const lambert = new THREE.MeshLambertMaterial({
+      color: color.clone(),
+      map,
+      side,
+    });
+    if (useLeafMask && map) {
+      lambert.alphaTest = alphaCutoff;
+      lambert.transparent = false;
+    }
+    bindShadowMaterial(lambert);
+    return lambert;
+  }
+
+  // Nâng pháp tuyến lá/bụi hướng lên trời để mặt dưới tán lá không bị tối đen trên DoubleSide
   const mat = new MeshLambertNodeMaterial({
     color: color.clone(),
     map,
     side,
-    alphaTest: useLeafMask && map ? alphaCutoff : 0.42,
+    alphaTest: useLeafMask && map ? alphaCutoff : 0,
     transparent: false,
     fog: true,
     toneMapped: true,
   });
-
-  const distToCam = length(
-    vec2(
-      ditherUniforms.uCamPos.x.sub(positionWorld.x),
-      ditherUniforms.uCamPos.z.sub(positionWorld.z),
-    ),
-  );
-
-  if (mode === "nearFadeOut") {
-    mat.opacityNode = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uNearFadeStart,
-      ditherUniforms.uNearFadeEnd,
-      false,
-    );
-  } else if (mode === "detailFadeOut") {
-    mat.opacityNode = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uFarFadeStart,
-      ditherUniforms.uFarFadeEnd,
-      false,
-    );
-  } else {
-    const nearIn = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uNearFadeStart,
-      ditherUniforms.uNearFadeEnd,
-      true,
-    );
-    const farOut = createLodFadeMask(
-      distToCam,
-      ditherUniforms.uFarFadeStart,
-      ditherUniforms.uFarFadeEnd,
-      false,
-    );
-    mat.opacityNode = nearIn.mul(farOut);
-  }
-
+  const worldNormal = normalLocal.transformDirection(modelWorldMatrix);
+  const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.65));
+  mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
   return mat;
 }
 
@@ -198,17 +178,16 @@ export async function prepareLayerSubMeshes(
   let offsetX = 0;
   let offsetY = 0;
   let offsetZ = 0;
-  if (!anchorBox.isEmpty()) {
+  // Giữ nguyên gốc (0, 0, 0) cho spruce_tree.glb để thân cây chính khớp 100% tâm va chạm; chỉ căn tâm cho đá/cây khác
+  if (cfg.layerId !== 2 && !anchorBox.isEmpty()) {
     const refBox = hasTrunkBox ? trunkBox : anchorBox;
     offsetX = -(refBox.min.x + refBox.max.x) * 0.5;
     offsetZ = -(refBox.min.z + refBox.max.z) * 0.5;
     offsetY = -refBox.min.y;
   }
 
-  const isInfinite = WORLD_CONFIG.infiniteWorld;
   const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
   const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3;
-  const ditherUniforms = isInfinite ? createDitherFadeUniforms() : null;
   const subMeshes: PreparedSubMesh[] = [];
 
   for (let meshIdx = 0; meshIdx < keptMeshes.length; meshIdx++) {
@@ -240,11 +219,15 @@ export async function prepareLayerSubMeshes(
         ? THREE.DoubleSide
         : THREE.FrontSide;
     const useLeafMask = cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
+    const effectiveCutoff =
+      useLeafMask && std.alphaTest > 0
+        ? Math.max(0.18, Math.min(cfg.alphaCutoff, std.alphaTest + 0.06))
+        : cfg.alphaCutoff;
 
     const nearGeom = await simplifyGeometryCached(
       math,
       baseGeom,
-      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v3`,
+      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v4`,
       cfg.nearTargetTris,
       useLeafMask,
     );
@@ -254,7 +237,7 @@ export async function prepareLayerSubMeshes(
       const candidate = await simplifyGeometryCached(
         math,
         baseGeom,
-        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v3`,
+        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v4`,
         cfg.farTargetTris,
         useLeafMask,
       );
@@ -272,57 +255,28 @@ export async function prepareLayerSubMeshes(
     disposeUnusedStandardMaps(obj.material);
     obj.geometry.dispose();
 
-    let material: PropRenderMaterial;
-    let farMaterial: PropRenderMaterial | null = null;
-
-    if (ditherUniforms) {
-      const hasFar = isTreeLayer || farGeom !== null;
-      material = createDitheredPropMaterial(
-        baseColor,
-        map,
-        side,
-        cfg.alphaCutoff,
-        useLeafMask,
-        ditherUniforms,
-        hasFar ? "nearFadeOut" : "detailFadeOut",
-      );
-      if (!isTreeLayer && farGeom) {
-        farMaterial = createDitheredPropMaterial(
-          baseColor,
-          map,
-          side,
-          cfg.alphaCutoff,
-          useLeafMask,
-          ditherUniforms,
-          "farCrossFade",
-        );
-      }
-    } else {
-      const lambert = new THREE.MeshLambertMaterial({
-        color: baseColor,
-        map,
-        side,
-      });
-      if (useLeafMask && map) {
-        lambert.alphaTest = cfg.alphaCutoff;
-        lambert.transparent = false;
-      }
-      bindShadowMaterial(lambert);
-      material = lambert;
-    }
+    const softFoliageShading = !isRockLayer && (useLeafMask || cfg.layerId >= 4);
+    const material = createPropMaterial(
+      baseColor,
+      map,
+      side,
+      effectiveCutoff,
+      useLeafMask,
+      softFoliageShading,
+    );
+    const farMaterial: PropRenderMaterial | null =
+      !isTreeLayer && farGeom ? material : null;
 
     if (isDisposed()) {
       nearGeom.dispose();
       farGeom?.dispose();
       material.dispose();
-      farMaterial?.dispose();
       map?.dispose();
       disposePreparedLayerAssets({
         subMeshes,
         impostor: null,
-        ditherUniforms: null,
       });
-      return { subMeshes: [], impostor: null, ditherUniforms: null };
+      return { subMeshes: [], impostor: null };
     }
 
     subMeshes.push({ nearGeom, farGeom, material, farMaterial });
@@ -334,8 +288,8 @@ export async function prepareLayerSubMeshes(
       geometry: s.nearGeom,
       material: s.material as unknown as PropMaterialSource,
     }));
-    impostor = bakeTreeImpostor(renderer, parts, ditherUniforms);
+    impostor = bakeTreeImpostor(renderer, parts);
   }
 
-  return { subMeshes, impostor, ditherUniforms };
+  return { subMeshes, impostor };
 }

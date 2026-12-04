@@ -95,7 +95,7 @@ export class PropInstancer {
     if (!WORLD_CONFIG.infiniteWorld && this.math.layer_capacity(cfg.layerId) <= 0) {
       return;
     }
-    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null, ditherUniforms: null };
+    let assets: PreparedLayerAssets = { subMeshes: [], impostor: null };
     try {
       const gltf = await this.loader.loadAsync(cfg.url);
       if (this.disposed) return;

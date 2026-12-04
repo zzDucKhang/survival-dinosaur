@@ -116,38 +116,42 @@ impl ChunkCache {
         let base_ground = Self::sample_entity_ground(x, z, cfg);
         let mut support_y = f64::NEG_INFINITY;
 
-        for dz in -1..=1 {
-            for dx in -1..=1 {
-                let obstacles = self.get_or_build(cx + dx, cz + dz, cfg);
-                for rock in obstacles.iter() {
-                    let odx = x - rock.x;
-                    let odz = z - rock.z;
-                    let dist_sq = odx * odx + odz * odz;
-                    let protrusion = (rock.top_y - base_ground).max(0.0);
+        for _pass in 0..3 {
+            for dz in -1..=1 {
+                for dx in -1..=1 {
+                    let obstacles = self.get_or_build(cx + dx, cz + dz, cfg);
+                    for rock in obstacles.iter() {
+                        let odx = x - rock.x;
+                        let odz = z - rock.z;
+                        let dist_sq = odx * odx + odz * odz;
+                        let protrusion = (rock.top_y - base_ground).max(0.0);
 
-                    if !rock.is_tree && step_height > 0.0 && protrusion <= step_height {
-                        let walk_r = rock.radius + entity_radius * 0.35;
-                        let walk_r_sq = walk_r * walk_r;
-                        if dist_sq < walk_r_sq {
-                            let t = (1.0 - dist_sq / walk_r_sq).clamp(0.0, 1.0);
-                            let rock_h = (rock.top_y - rock.base_y).max(0.0);
-                            let surface_y = rock.base_y + rock_h * t.sqrt();
-                            if surface_y > support_y {
-                                support_y = surface_y;
+                        if !rock.is_tree && step_height > 0.0 && protrusion <= step_height {
+                            if _pass == 0 {
+                                let walk_r = rock.radius + entity_radius * 0.35;
+                                let walk_r_sq = walk_r * walk_r;
+                                if dist_sq < walk_r_sq {
+                                    let t = (1.0 - dist_sq / walk_r_sq).clamp(0.0, 1.0);
+                                    let rock_h = (rock.top_y - rock.base_y).max(0.0);
+                                    let surface_y = rock.base_y + rock_h * t.sqrt();
+                                    if surface_y > support_y {
+                                        support_y = surface_y;
+                                    }
+                                }
                             }
+                            continue;
                         }
-                        continue;
-                    }
 
-                    let min_dist = rock.radius + entity_radius;
-                    if dist_sq < min_dist * min_dist {
-                        if dist_sq < 0.000001 {
-                            x += min_dist;
-                        } else {
-                            let dist = dist_sq.sqrt();
-                            let push = min_dist - dist;
-                            x += (odx / dist) * push;
-                            z += (odz / dist) * push;
+                        let min_dist = rock.radius + entity_radius;
+                        if dist_sq < min_dist * min_dist {
+                            if dist_sq < 0.000001 {
+                                x += min_dist;
+                            } else {
+                                let dist = dist_sq.sqrt();
+                                let push = min_dist - dist;
+                                x += (odx / dist) * push;
+                                z += (odz / dist) * push;
+                            }
                         }
                     }
                 }

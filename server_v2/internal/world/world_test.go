@@ -89,3 +89,43 @@ func TestInfiniteCollisionAndLRUCache(t *testing.T) {
 	}
 	_ = fmt.Sprintf("verified %d deterministic obstacles", len(obsA))
 }
+
+func TestTreeTrunksBlockCollision(t *testing.T) {
+	w := NewWorld(testWorldConfig())
+	const entityR = 0.85
+	var checked, verified int
+	for cx := int64(-4); cx <= 4; cx++ {
+		for cz := int64(-4); cz <= 4; cz++ {
+			for _, obs := range GenerateChunkObstacles(cx, cz, w.Cfg) {
+				if !obs.IsTree {
+					continue
+				}
+				checked++
+				minDist := obs.Radius + entityR
+				for k := 0; k < 8; k++ {
+					ang := float64(k) * math.Pi / 4.0
+					dx, dz := math.Cos(ang), math.Sin(ang)
+					outsideX := obs.X + dx*(minDist+0.4)
+					outsideZ := obs.Z + dz*(minDist+0.4)
+					ox, oz, _ := w.ResolveObstacleCollision3D(outsideX, outsideZ, entityR, 1.15)
+					if math.Hypot(ox-outsideX, oz-outsideZ) > 0.05 {
+						continue
+					}
+					intoX := obs.X + dx*(minDist*0.4)
+					intoZ := obs.Z + dz*(minDist*0.4)
+					rx, rz, _ := w.ResolveObstacleCollision3D(intoX, intoZ, entityR, 1.15)
+					dist := math.Hypot(rx-obs.X, rz-obs.Z)
+					if dist < minDist-0.01 {
+						t.Fatalf("entity penetrated tree trunk at (%.2f,%.2f): dist=%.3f < min=%.3f",
+							obs.X, obs.Z, dist, minDist)
+					}
+					verified++
+					break
+				}
+			}
+		}
+	}
+	if checked == 0 || verified == 0 {
+		t.Fatalf("expected verified tree trunk collisions (checked=%d verified=%d)", checked, verified)
+	}
+}
