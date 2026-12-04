@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { getDinoSpec } from "../../config/species";
 import type { AnimState } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import type { PlayerInputController } from "./playerInput";
 
@@ -35,8 +36,16 @@ export class OrbitCameraController {
     const cx = Math.cos(this.lobbyAngle) * r;
     const cz = Math.sin(this.lobbyAngle) * r;
     const cy = this.math.get_mesh_terrain_height(cx, cz) + 24;
-    camera.position.set(cx, cy, cz);
-    camera.lookAt(15, 2, -15);
+    camera.position.set(
+      cx - floatingOrigin.originX,
+      cy,
+      cz - floatingOrigin.originZ,
+    );
+    camera.lookAt(
+      15 - floatingOrigin.originX,
+      2,
+      -15 - floatingOrigin.originZ,
+    );
     if (Math.abs(camera.fov - 45) > 0.1) {
       camera.fov = 45;
       camera.updateProjectionMatrix();
@@ -111,8 +120,20 @@ export class OrbitCameraController {
     const actualY = Math.max(desiredY, minY);
     const skyTilt = Math.max(0, actualY - desiredY);
 
-    this.targetPos.set(camX, actualY, camZ);
-    camera.position.lerp(this.targetPos, Math.min(1, dt * 12));
-    camera.lookAt(playerPos.x, this.smoothPivotY + skyTilt, playerPos.z);
+    this.targetPos.set(
+      camX - floatingOrigin.originX,
+      actualY,
+      camZ - floatingOrigin.originZ,
+    );
+    if (camera.position.distanceToSquared(this.targetPos) > 64 * 64) {
+      camera.position.copy(this.targetPos);
+    } else {
+      camera.position.lerp(this.targetPos, Math.min(1, dt * 12));
+    }
+    camera.lookAt(
+      playerPos.x - floatingOrigin.originX,
+      this.smoothPivotY + skyTilt,
+      playerPos.z - floatingOrigin.originZ,
+    );
   }
 }

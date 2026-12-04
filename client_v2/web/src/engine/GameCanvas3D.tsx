@@ -18,6 +18,7 @@ import {
 import { CombatFxManager } from "./vfx/combatFx";
 import { ScentFxManager } from "./vfx/scentFx";
 import { WeatherFxManager } from "./vfx/weatherFx";
+import { floatingOrigin } from "./floatingOrigin";
 import { loadWorldMathEngine } from "./wasmBridge";
 import { WorldManager } from "./world/worldManager";
 
@@ -117,6 +118,8 @@ export const GameCanvas3D: React.FC = () => {
       let frameCount = 0;
       let fpsWindowStart = prevTime;
       let lastMapRenderMs = 0;
+      const worldFocusPos = new THREE.Vector3();
+      const renderFocusPos = new THREE.Vector3();
 
       const loop = (now: number) => {
         if (disposed) return;
@@ -144,8 +147,17 @@ export const GameCanvas3D: React.FC = () => {
         }
 
         if (st.isJoined && !prevJoined) {
+          floatingOrigin.reset();
           movement.resetSpawn();
           orbitCam.resetForSpecies(st.selectedModel);
+          world.onOriginShifted();
+          worldItems.invalidateOrigin();
+          scentFx.invalidateOrigin();
+        } else if (!st.isJoined && prevJoined) {
+          floatingOrigin.reset();
+          world.onOriginShifted();
+          worldItems.invalidateOrigin();
+          scentFx.invalidateOrigin();
         } else if (st.isJoined && st.selectedModel !== prevModel) {
           orbitCam.resetForSpecies(st.selectedModel);
         }
@@ -159,6 +171,20 @@ export const GameCanvas3D: React.FC = () => {
         );
         if (st.isJoined && localRig) {
           movement.update(dt, now, localRig, input);
+          const shift = floatingOrigin.maybeShift(movement.pos.x, movement.pos.z);
+          if (shift.shifted) {
+            camera.position.x -= shift.dx;
+            camera.position.z -= shift.dz;
+            localRig.root.position.set(
+              movement.pos.x - floatingOrigin.originX,
+              movement.pos.y,
+              movement.pos.z - floatingOrigin.originZ,
+            );
+            world.onOriginShifted();
+            worldItems.invalidateOrigin();
+            scentFx.invalidateOrigin();
+            combatFx.shiftOrigin(shift.dx, shift.dz);
+          }
           orbitCam.updateInGame(
             dt,
             camera,
@@ -183,11 +209,22 @@ export const GameCanvas3D: React.FC = () => {
           lastMapRenderMs = now;
         }
 
-        const focusPos = st.isJoined ? movement.pos : camera.position;
+        if (st.isJoined) {
+          worldFocusPos.copy(movement.pos);
+        } else {
+          worldFocusPos.set(
+            camera.position.x + floatingOrigin.originX,
+            camera.position.y,
+            camera.position.z + floatingOrigin.originZ,
+          );
+        }
+
+        const prevOx = floatingOrigin.originX;
+        const prevOz = floatingOrigin.originZ;
         world.update(
           dt,
           elapsed,
-          focusPos,
+          worldFocusPos,
           camera,
           worldTimeMutable.value,
           st.weather,
@@ -197,18 +234,38 @@ export const GameCanvas3D: React.FC = () => {
           st.selectedModel,
           renderer,
         );
+        if (floatingOrigin.originX !== prevOx || floatingOrigin.originZ !== prevOz) {
+          const dx = floatingOrigin.originX - prevOx;
+          const dz = floatingOrigin.originZ - prevOz;
+          if (localRig) {
+            localRig.root.position.set(
+              movement.pos.x - floatingOrigin.originX,
+              movement.pos.y,
+              movement.pos.z - floatingOrigin.originZ,
+            );
+          }
+          worldItems.invalidateOrigin();
+          scentFx.invalidateOrigin();
+          combatFx.shiftOrigin(dx, dz);
+        }
+
+        renderFocusPos.set(
+          worldFocusPos.x - floatingOrigin.originX,
+          worldFocusPos.y,
+          worldFocusPos.z - floatingOrigin.originZ,
+        );
         dinoEntities.syncRemotes(
           dt,
           st.myId,
           st.packId,
-          focusPos,
+          worldFocusPos,
           camera,
           st.graphicsQuality,
           st.dinoScaleMultiplier,
         );
-        worldItems.update(dt, focusPos, world.effectiveFogEnd, st.mapWaypoint);
-        weatherFx.update(dt, elapsed, focusPos, st.weather, st.graphicsQuality);
-        scentFx.update(dt, focusPos, localEngineMutable.scentRemaining);
+        worldItems.update(dt, worldFocusPos, world.effectiveFogEnd, st.mapWaypoint);
+        weatherFx.update(dt, elapsed, renderFocusPos, st.weather, st.graphicsQuality);
+        scentFx.update(dt, worldFocusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt);
 
         postPipeline.render(st.graphicsQuality);
@@ -261,6 +318,7 @@ export const GameCanvas3D: React.FC = () => {
       cleanupFn = () => {
         cancelAnimationFrame(rafId);
         window.removeEventListener("resize", onResize);
+        floatingOrigin.reset();
         input.detach();
         postPipeline.dispose();
         world.dispose();

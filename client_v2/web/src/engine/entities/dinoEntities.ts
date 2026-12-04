@@ -3,6 +3,7 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { getDinoSpec } from "../../config/species";
 import { localEngineMutable, playersMutable } from "../../store/mutableCache";
 import type { AnimState, GraphicsQuality } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { calcDinoBodyMetrics, DinoAssetCache } from "./dinoMaterials";
 import { DinoRig } from "./dinoRig";
@@ -118,7 +119,11 @@ export class DinoEntityManager {
   ): DinoRig {
     if (!entry.rig) {
       const rig = new DinoRig(entry.speciesId, this.cache, quality);
-      rig.root.position.set(entry.x, entry.y, entry.z);
+      rig.root.position.set(
+        entry.x - floatingOrigin.originX,
+        entry.y,
+        entry.z - floatingOrigin.originZ,
+      );
       rig.root.rotation.y = entry.rot;
       this.scene.add(rig.root);
       entry.rig = rig;
@@ -191,6 +196,8 @@ export class DinoEntityManager {
     );
     this.frustum.setFromProjectionMatrix(this.projScreenMat);
 
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
     const posLerp = Math.min(1, dt * 12);
     const yLerp = Math.min(1, dt * 14);
     const rotLerp = Math.min(1, dt * 10);
@@ -244,7 +251,9 @@ export class DinoEntityManager {
             : entry.y + (targetY - entry.y) * yLerp;
       }
 
-      this.testSphere.center.set(entry.x, entry.y + 2.5, entry.z);
+      const renderX = entry.x - ox;
+      const renderZ = entry.z - oz;
+      this.testSphere.center.set(renderX, entry.y + 2.5, renderZ);
       this.testSphere.radius = 7.5;
       if (!this.frustum.intersectsSphere(this.testSphere)) {
         if (entry.rig) entry.rig.root.visible = false;
@@ -272,9 +281,9 @@ export class DinoEntityManager {
         this.vat.isReady(entry.speciesId) &&
         this.vat.pushInstance(
           entry.speciesId,
-          entry.x,
+          renderX,
           entry.y,
-          entry.z,
+          renderZ,
           visualMult,
           entry.rot,
           extraYaw,
@@ -289,7 +298,7 @@ export class DinoEntityManager {
 
       entry.usingVat = false;
       const rig = this.ensureRemoteRig(entry, quality);
-      rig.root.position.set(entry.x, entry.y, entry.z);
+      rig.root.position.set(renderX, entry.y, renderZ);
       rig.root.rotation.y = entry.rot;
       rig.root.visible = true;
       rig.setQuality(quality);

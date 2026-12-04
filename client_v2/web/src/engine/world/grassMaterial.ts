@@ -15,6 +15,7 @@ import {
   vec3,
 } from "three/tsl";
 import { MeshBasicNodeMaterial, type Node } from "three/webgpu";
+import { floatingOrigin } from "../floatingOrigin";
 
 export const MAX_GRASS_TRAMPLERS = 5;
 
@@ -135,11 +136,13 @@ export function createInteractiveGrassMaterial(): GrassMaterialBundle {
     flatten = max(flatten, weight);
   }
 
-  // Sóng gió hai tầng (mềm lúc trời quang, quật mạnh khi mưa bão)
+  // Sóng gió hai tầng dùng tọa độ thế giới liên tục qua uOriginOffset
+  const worldX = instPos.x.add(floatingOrigin.uOriginOffset.x);
+  const worldZ = instPos.z.add(floatingOrigin.uOriginOffset.y);
   const windPhase = uTime
     .mul(uWindSpeed)
-    .add(instPos.x.mul(0.22))
-    .add(instPos.z.mul(0.18))
+    .add(worldX.mul(0.22))
+    .add(worldZ.mul(0.18))
     .add(aMeta.y.mul(6.283));
   const windWave = sin(windPhase)
     .mul(0.65)

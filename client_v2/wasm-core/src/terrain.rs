@@ -374,3 +374,65 @@ pub fn build_minimap_rgba(wcfg: &WorldConfig, px_size: usize) -> Vec<u8> {
 
     out
 }
+
+/// Dựng ảnh RGBA bản đồ vùng vô hạn `span × span` quanh `(center_x, center_z)` theo 5 Biome, mực nước & đường đồng mức.
+pub fn build_minimap_region_rgba(
+    wcfg: &WorldConfig,
+    center_x: f64,
+    center_z: f64,
+    span: f64,
+    px_size: usize,
+) -> Vec<u8> {
+    let size = px_size.clamp(64, 1024);
+    let safe_span = if span.is_finite() && span > 1.0 { span } else { 1024.0 };
+    let mut out = vec![255u8; size * size * 4];
+    let half = (size as f64) * 0.5;
+    let inv_scale = safe_span / (size as f64);
+
+    for py in 0..size {
+        let wz = center_z + ((py as f64) + 0.5 - half) * inv_scale;
+        for px in 0..size {
+            let wx = center_x + ((px as f64) + 0.5 - half) * inv_scale;
+            let h = get_terrain_height(wx, wz, wcfg);
+
+            let (mut r, mut g, mut b): (i16, i16, i16) = if h < wcfg.water_level - 0.05 {
+                let depth_t = ((wcfg.water_level - h) / 4.0).clamp(0.0, 1.0);
+                let rr = (16.0 - depth_t * 6.0) as i16;
+                let gg = (146.0 - depth_t * 48.0) as i16;
+                let bb = (218.0 - depth_t * 42.0) as i16;
+                (rr, gg, bb)
+            } else {
+                let mut col = biome_sample(wx, wz, wcfg.world_seed).color;
+                let shore_dist = (h - wcfg.water_level) as f32;
+                if shore_dist < 0.65 {
+                    let sand_t = (1.0 - (shore_dist / 0.65)).clamp(0.0, 1.0);
+                    col = lerp_rgb(col, [0.78, 0.70, 0.50], sand_t * 0.65);
+                }
+                if h > 22.0 {
+                    let snow_t = (((h - 22.0) / 8.0) as f32).clamp(0.0, 1.0);
+                    col = lerp_rgb(col, [0.84, 0.88, 0.92], snow_t);
+                }
+                (
+                    (col[0] * 215.0).clamp(16.0, 245.0) as i16,
+                    (col[1] * 215.0).clamp(16.0, 245.0) as i16,
+                    (col[2] * 215.0).clamp(16.0, 245.0) as i16,
+                )
+            };
+
+            let contour = h.rem_euclid(8.0);
+            if contour < 0.35 && h >= wcfg.water_level - 0.05 {
+                r = (r - 20).max(0);
+                g = (g - 20).max(0);
+                b = (b - 20).max(0);
+            }
+
+            let idx = (py * size + px) * 4;
+            out[idx] = r as u8;
+            out[idx + 1] = g as u8;
+            out[idx + 2] = b as u8;
+            out[idx + 3] = 255;
+        }
+    }
+
+    out
+}

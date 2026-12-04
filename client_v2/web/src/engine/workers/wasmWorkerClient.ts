@@ -2,7 +2,10 @@ import {
   getLoadedWorldMathEngine,
   loadWorldMathEngine,
 } from "../wasmBridge";
-import { buildFallbackInfiniteChunk } from "../wasmFallback";
+import {
+  buildFallbackInfiniteChunk,
+  buildFallbackMinimapRegionRgba,
+} from "../wasmFallback";
 
 export interface SimplifiedBuffersResult {
   positions: Float32Array;
@@ -28,6 +31,12 @@ export interface InfiniteChunkBuildResult {
   indices: Uint32Array;
   minHeight: number;
   propLayers?: Float32Array[];
+  isChunkLocal: boolean;
+}
+
+export interface ChunkPropsBuildResult {
+  layers: Float32Array[];
+  isChunkLocal: boolean;
 }
 
 interface WorkerResponse {
@@ -41,6 +50,7 @@ interface WorkerResponse {
   indices?: Uint32Array;
   minHeight?: number;
   propLayers?: Float32Array[];
+  isChunkLocal?: boolean;
   rgba?: Uint8Array;
 }
 
@@ -166,6 +176,7 @@ export async function buildInfiniteChunkInWorker(
       indices: res.indices,
       minHeight: res.minHeight ?? 0,
       propLayers: res.propLayers,
+      isChunkLocal: Boolean(res.isChunkLocal),
     };
   }
 
@@ -197,6 +208,7 @@ export async function buildInfiniteChunkInWorker(
         indices,
         minHeight,
         propLayers,
+        isChunkLocal: math.hasChunkLocalCoords,
       };
     }
   }
@@ -214,15 +226,21 @@ export async function buildInfiniteChunkInWorker(
 export async function buildChunkPropsInWorker(
   cx: number,
   cz: number,
-): Promise<Float32Array[] | null> {
+): Promise<ChunkPropsBuildResult | null> {
   const res = await sendTask({ type: "buildProps", cx, cz }, []);
   if (res && res.ok && Array.isArray(res.propLayers)) {
-    return res.propLayers;
+    return {
+      layers: res.propLayers,
+      isChunkLocal: Boolean(res.isChunkLocal),
+    };
   }
 
   const math = await getMathWithSyncedSeed();
   if (!math.hasInfiniteWorld) return null;
-  return collectMainThreadProps(math, cx, cz);
+  return {
+    layers: collectMainThreadProps(math, cx, cz),
+    isChunkLocal: math.hasChunkLocalCoords,
+  };
 }
 
 /** Rút gọn lưới .glb trong Web Worker (Zero-Copy Transferables -> 0ms chặn Main Thread). */
@@ -275,4 +293,26 @@ export async function buildMinimapInWorker(
     return null;
   }
   return res.rgba;
+}
+
+/** Dựng ảnh RGBA bản đồ vùng vô hạn `span × span` quanh `(centerX, centerZ)` trong Web Worker. */
+export async function buildMinimapRegionInWorker(
+  centerX: number,
+  centerZ: number,
+  span: number,
+  pxSize: number,
+): Promise<Uint8Array | null> {
+  const res = await sendTask(
+    { type: "minimapRegion", centerX, centerZ, span, pxSize },
+    [],
+  );
+  if (res && res.ok && res.rgba && res.rgba.length > 0) {
+    return res.rgba;
+  }
+  const math = await getMathWithSyncedSeed();
+  const wasmRgba = math.build_minimap_region_rgba(centerX, centerZ, span, pxSize);
+  if (wasmRgba && wasmRgba.length > 0) {
+    return wasmRgba;
+  }
+  return buildFallbackMinimapRegionRgba(centerX, centerZ, span, pxSize);
 }

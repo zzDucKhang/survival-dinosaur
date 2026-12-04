@@ -66,6 +66,11 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
   const hasInfiniteWorld =
     typeof inner.build_infinite_terrain_chunk === "function" &&
     typeof inner.set_world_seed === "function";
+  const hasChunkLocalCoords =
+    typeof inner.has_chunk_local_coords === "function" &&
+    Boolean(inner.has_chunk_local_coords());
+  const hasMinimapRegion =
+    typeof inner.build_minimap_region_rgba === "function";
 
   return {
     isWasm: true,
@@ -76,6 +81,8 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     hasGrassWrap,
     hasGpuExports,
     hasInfiniteWorld,
+    hasChunkLocalCoords,
+    hasMinimapRegion,
     set_world_seed: (seed) => {
       if (typeof inner.set_world_seed === "function") {
         try {
@@ -168,6 +175,10 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         : 0,
     build_minimap_rgba: (pxSize) =>
       hasMinimap && inner.build_minimap_rgba ? inner.build_minimap_rgba(pxSize) : null,
+    build_minimap_region_rgba: (centerX, centerZ, span, pxSize) =>
+      hasMinimapRegion && inner.build_minimap_region_rgba
+        ? inner.build_minimap_region_rgba(centerX, centerZ, span, pxSize)
+        : null,
     simplify_env_mesh: (pos, norm, uv, idx, targetTris, alphaMask) =>
       hasMeshOpt && inner.simplify_env_mesh
         ? inner.simplify_env_mesh(pos, norm, uv, idx, targetTris, alphaMask)

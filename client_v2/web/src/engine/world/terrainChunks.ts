@@ -3,6 +3,7 @@ import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import envManifest from "../../../../shared/env_manifest.json";
 import { WORLD_CONFIG } from "../../config/world";
 import type { GraphicsQuality } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   buildInfiniteChunkInWorker,
@@ -24,7 +25,12 @@ export interface ActiveChunkMeta {
 
 export interface TerrainChunkCallbacks {
   shouldIncludeProps?: (cx: number, cz: number, chebDist: number) => boolean;
-  onChunkPropsReady?: (cx: number, cz: number, layers: Float32Array[]) => void;
+  onChunkPropsReady?: (
+    cx: number,
+    cz: number,
+    layers: Float32Array[],
+    isChunkLocal: boolean,
+  ) => void;
   onChunkMounted?: (cx: number, cz: number) => void;
 }
 
@@ -228,6 +234,19 @@ export class TerrainChunkSystem {
     return this.activeChunks.has(chunkKey(cx, cz));
   }
 
+  public updateOriginOffset(): void {
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
+    for (const entry of this.activeChunks.values()) {
+      entry.mesh.position.set(
+        entry.cx * this.chunkSize - ox,
+        0,
+        entry.cz * this.chunkSize - oz,
+      );
+      entry.mesh.updateMatrix();
+    }
+  }
+
   public update(focusPos: THREE.Vector3, quality: GraphicsQuality): void {
     this.setQuality(quality);
     if (!WORLD_CONFIG.infiniteWorld || this.disposed) return;
@@ -357,7 +376,13 @@ export class TerrainChunkSystem {
         this.pool.release(prev.mesh, prev.segs);
       }
 
-      const mesh = this.pool.acquire(item.segs, item.data);
+      const mesh = this.pool.acquire(
+        item.segs,
+        item.data,
+        item.cx,
+        item.cz,
+        this.chunkSize,
+      );
       this.activeChunks.set(item.key, {
         cx: item.cx,
         cz: item.cz,
@@ -367,7 +392,12 @@ export class TerrainChunkSystem {
       });
 
       if (item.data.propLayers && this.callbacks?.onChunkPropsReady) {
-        this.callbacks.onChunkPropsReady(item.cx, item.cz, item.data.propLayers);
+        this.callbacks.onChunkPropsReady(
+          item.cx,
+          item.cz,
+          item.data.propLayers,
+          item.data.isChunkLocal,
+        );
       } else {
         this.callbacks?.onChunkMounted?.(item.cx, item.cz);
       }

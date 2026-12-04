@@ -2,6 +2,7 @@ import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
 import { playersMutable } from "../../store/mutableCache";
 import type { GraphicsQuality, WeatherType } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   createGrassTuftGeometry,
@@ -32,6 +33,7 @@ export class InteractiveGrassSystem {
 
   private readonly baseX = new Float32Array(MAX_TUFTS);
   private readonly baseZ = new Float32Array(MAX_TUFTS);
+  private readonly worldPosScale = new Float32Array(MAX_TUFTS * 4);
   private readonly posScale = new Float32Array(MAX_TUFTS * 4);
   private readonly meta = new Float32Array(MAX_TUFTS * 3);
   private readonly posAttr: THREE.InstancedBufferAttribute;
@@ -67,10 +69,16 @@ export class InteractiveGrassSystem {
       this.baseX[i] = (u - 0.5) * FIELD_SPAN;
       this.baseZ[i] = (v - 0.5) * FIELD_SPAN;
 
+      const scale = 0.58 + ((i * 37) % 100) * 0.0052;
+      this.worldPosScale[i * 4] = Number.NaN;
+      this.worldPosScale[i * 4 + 1] = 0;
+      this.worldPosScale[i * 4 + 2] = Number.NaN;
+      this.worldPosScale[i * 4 + 3] = scale;
+
       this.posScale[i * 4] = Number.NaN;
       this.posScale[i * 4 + 1] = 0;
       this.posScale[i * 4 + 2] = Number.NaN;
-      this.posScale[i * 4 + 3] = 0.58 + ((i * 37) % 100) * 0.0052;
+      this.posScale[i * 4 + 3] = scale;
 
       this.meta[i * 3] = (i * 2.3999632) % (Math.PI * 2);
       this.meta[i * 3 + 1] = ((i * 73) % 100) / 100;
@@ -93,6 +101,21 @@ export class InteractiveGrassSystem {
     this.scene.add(this.mesh);
   }
 
+  private syncRenderBuffer(activeCount: number): void {
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
+    for (let i = 0; i < activeCount; i++) {
+      const o = i * 4;
+      this.posScale[o] = this.worldPosScale[o] - ox;
+      this.posScale[o + 1] = this.worldPosScale[o + 1];
+      this.posScale[o + 2] = this.worldPosScale[o + 2] - oz;
+      this.posScale[o + 3] = this.worldPosScale[o + 3];
+    }
+    this.posAttr.clearUpdateRanges();
+    this.posAttr.addUpdateRange(0, activeCount * 4);
+    this.posAttr.needsUpdate = true;
+  }
+
   private wrapFieldAround(
     cx: number,
     cz: number,
@@ -110,7 +133,7 @@ export class InteractiveGrassSystem {
         forceAll,
         this.baseX,
         this.baseZ,
-        this.posScale,
+        this.worldPosScale,
         this.meta,
       );
     } else {
@@ -123,32 +146,30 @@ export class InteractiveGrassSystem {
         const wx = bx + Math.round((cx - bx) / FIELD_SPAN) * FIELD_SPAN;
         const wz = bz + Math.round((cz - bz) / FIELD_SPAN) * FIELD_SPAN;
         const po = i * 4;
-        if (!forceAll && this.posScale[po] === wx && this.posScale[po + 2] === wz) {
+        if (!forceAll && this.worldPosScale[po] === wx && this.worldPosScale[po + 2] === wz) {
           continue;
         }
         changed = true;
-        this.posScale[po] = wx;
-        this.posScale[po + 2] = wz;
+        this.worldPosScale[po] = wx;
+        this.worldPosScale[po + 2] = wz;
         const outOfIsland =
           !infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim);
         const underWater = infinite
           ? this.math.is_under_water(wx, wz)
           : this.math.is_inside_lake(wx, wz);
         if (outOfIsland || underWater) {
-          this.posScale[po + 1] = -20;
+          this.worldPosScale[po + 1] = -20;
           this.meta[i * 3 + 2] = 0;
           continue;
         }
         const wy = this.math.get_mesh_terrain_height(wx, wz);
-        this.posScale[po + 1] = wy - 0.04;
+        this.worldPosScale[po + 1] = wy - 0.04;
         this.meta[i * 3 + 2] = wy >= waterCut && wy <= 16.5 ? 1 : 0;
       }
     }
 
     if (changed) {
-      this.posAttr.clearUpdateRanges();
-      this.posAttr.addUpdateRange(0, activeCount * 4);
-      this.posAttr.needsUpdate = true;
+      this.syncRenderBuffer(activeCount);
       this.metaAttr.clearUpdateRanges();
       this.metaAttr.addUpdateRange(0, activeCount * 3);
       this.metaAttr.needsUpdate = true;
@@ -157,12 +178,14 @@ export class InteractiveGrassSystem {
 
   private syncTramplers(focusPos: THREE.Vector3): void {
     const slots = this.bundle.uTramplers;
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
     const focusGround = this.math.get_mesh_terrain_height(focusPos.x, focusPos.z);
     const focusOnGround = Math.abs(focusPos.y - focusGround) < 4.5;
 
     let slotIdx = 0;
     if (focusOnGround) {
-      slots[0].value.set(focusPos.x, focusPos.y, focusPos.z, 1.85);
+      slots[0].value.set(focusPos.x - ox, focusPos.y, focusPos.z - oz, 1.85);
       slotIdx = 1;
     }
 
@@ -193,7 +216,7 @@ export class InteractiveGrassSystem {
     if (pool.length > 1) pool.sort((a, b) => a.distSq - b.distSq);
     for (let i = 0; i < pool.length && slotIdx < MAX_GRASS_TRAMPLERS; i++) {
       const d = pool[i];
-      slots[slotIdx++].value.set(d.x, d.y, d.z, d.r);
+      slots[slotIdx++].value.set(d.x - ox, d.y, d.z - oz, d.r);
     }
     while (slotIdx < MAX_GRASS_TRAMPLERS) {
       slots[slotIdx++].value.set(0, -999, 0, 0.001);
@@ -204,6 +227,14 @@ export class InteractiveGrassSystem {
     this.forceInvalidate = true;
     this.lastWrapX = 99999;
     this.lastWrapZ = 99999;
+  }
+
+  public invalidateOrigin(): void {
+    if (this.lastQuality) {
+      this.syncRenderBuffer(QUALITY_COUNTS[this.lastQuality]);
+    } else {
+      this.forceInvalidate = true;
+    }
   }
 
   public update(
@@ -235,7 +266,11 @@ export class InteractiveGrassSystem {
     this.bundle.uTime.value = elapsed;
     this.bundle.uWindStrength.value = isStorm ? 0.56 : isRain ? 0.36 : 0.22;
     this.bundle.uWindSpeed.value = isStorm ? 4.4 : isRain ? 3.0 : 2.0;
-    this.bundle.uFocusPos.value.copy(focusPos);
+    this.bundle.uFocusPos.value.set(
+      focusPos.x - floatingOrigin.originX,
+      focusPos.y,
+      focusPos.z - floatingOrigin.originZ,
+    );
     this.bundle.uLightTint.value.copy(lightTint);
 
     this.syncTramplers(focusPos);

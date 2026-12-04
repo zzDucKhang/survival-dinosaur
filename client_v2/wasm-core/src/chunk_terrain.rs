@@ -93,7 +93,7 @@ pub fn build_infinite_terrain_chunk(
                 min_height = y32;
             }
 
-            positions.extend_from_slice(&[x as f32, y32, z as f32]);
+            positions.extend_from_slice(&[(x - origin_x) as f32, y32, (z - origin_z) as f32]);
             uvs.extend_from_slice(&[u, v]);
 
             let hl = get_terrain_height(x - eps, z, wcfg.world_seed, wcfg.water_level);

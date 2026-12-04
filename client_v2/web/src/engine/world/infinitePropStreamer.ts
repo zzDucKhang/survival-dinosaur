@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
 import type { GraphicsQuality } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import { buildChunkPropsInWorker } from "../workers/wasmWorkerClient";
 import { type ChunkLayerMount, ChunkPropPool } from "./chunkPropPool";
 import {
@@ -17,6 +18,7 @@ interface InfinitePropChunkRecord {
   minZ: number;
   maxZ: number;
   layers: Float32Array[];
+  isChunkLocal: boolean;
   mounted: ChunkLayerMount[];
   mountedMask: number;
 }
@@ -95,7 +97,16 @@ export class InfinitePropStreamer {
 
     const matrices = rec.layers[layerId];
     if (!matrices || matrices.length < 16) return;
-    const mount = this.pool.mountLayerOnChunk(layerId, assets, matrices, allowShadow);
+    const mount = this.pool.mountLayerOnChunk(
+      layerId,
+      assets,
+      matrices,
+      allowShadow,
+      rec.cx,
+      rec.cz,
+      this.chunkSize,
+      rec.isChunkLocal,
+    );
     if (mount) rec.mounted.push(mount);
   }
 
@@ -104,6 +115,7 @@ export class InfinitePropStreamer {
     cz: number,
     layers: Float32Array[],
     allowShadow: boolean,
+    isChunkLocal: boolean,
   ): void {
     if (this.disposed) return;
     const key = `${cx},${cz}`;
@@ -123,6 +135,7 @@ export class InfinitePropStreamer {
       minZ,
       maxZ: minZ + this.chunkSize,
       layers,
+      isChunkLocal,
       mounted: [],
       mountedMask: 0,
     };
@@ -132,6 +145,29 @@ export class InfinitePropStreamer {
       this.attachLayerToRecord(rec, layerId, assets, allowShadow);
     }
     this.dirty = true;
+  }
+
+  public updateOriginOffset(): void {
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
+    for (const rec of this.chunkRecords.values()) {
+      const rx = rec.cx * this.chunkSize - ox;
+      const rz = rec.cz * this.chunkSize - oz;
+      for (const entry of rec.mounted) {
+        for (const n of entry.near) {
+          n.mesh.position.set(rx, 0, rz);
+          n.mesh.updateMatrix();
+        }
+        for (const f of entry.far) {
+          f.mesh.position.set(rx, 0, rz);
+          f.mesh.updateMatrix();
+        }
+        if (entry.impostor) {
+          entry.impostor.position.set(rx, 0, rz);
+          entry.impostor.updateMatrix();
+        }
+      }
+    }
   }
 
   public resetForSeed(): void {
@@ -189,13 +225,19 @@ export class InfinitePropStreamer {
 
         const taskEpoch = this.epoch;
         this.inFlightChunks.add(key);
-        void buildChunkPropsInWorker(cx, cz).then((layers) => {
+        void buildChunkPropsInWorker(cx, cz).then((res) => {
           if (this.disposed || taskEpoch !== this.epoch) return;
           this.inFlightChunks.delete(key);
-          if (!layers) return;
+          if (!res) return;
           const dist = Math.max(Math.abs(cx - this.lastPcx), Math.abs(cz - this.lastPcz));
           if (dist > this.lastEvictRadius) return;
-          this.ingestChunkProps(cx, cz, layers, quality !== "low");
+          this.ingestChunkProps(
+            cx,
+            cz,
+            res.layers,
+            quality !== "low",
+            res.isChunkLocal,
+          );
         });
       }
     }
@@ -228,8 +270,8 @@ export class InfinitePropStreamer {
     const treeNear = Math.min(qs.treeNear, treeFar);
     const rockNear = Math.min(qs.rockNear, rockFar);
     const detailDist = qs.detailDist > 0 ? Math.min(qs.detailDist, fogCap * 0.8) : 0;
-    const camX = camera.position.x;
-    const camZ = camera.position.z;
+    const camX = camera.position.x + floatingOrigin.originX;
+    const camZ = camera.position.z + floatingOrigin.originZ;
 
     for (const rec of this.chunkRecords.values()) {
       const dx = camX < rec.minX ? rec.minX - camX : camX > rec.maxX ? camX - rec.maxX : 0;

@@ -1,6 +1,7 @@
 import * as THREE from "three";
 import { localEngineMutable } from "../../store/mutableCache";
 import type { CombatEvent } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 
 interface FxParticle {
   x: number;
@@ -86,9 +87,9 @@ export class CombatFxManager {
   }
 
   private spawnEvent(ev: CombatEvent): void {
-    const ox = ev.x;
+    const ox = ev.x - floatingOrigin.originX;
     const oy = ev.y;
-    const oz = ev.z;
+    const oz = ev.z - floatingOrigin.originZ;
 
     if (ev.attackType === "roar") {
       this.spawnRing(
@@ -126,7 +127,7 @@ export class CombatFxManager {
       ev.attackType === "special" || ev.attackType === "bonebreak";
     const count = isSpecial ? 7 : 4;
     for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + ox * 0.37;
+      const ang = (i / count) * Math.PI * 2 + ev.x * 0.37;
       const spd = isSpecial ? 5.4 : 3.6;
       this.spawnParticle(
         ox,
@@ -152,6 +153,17 @@ export class CombatFxManager {
         0.45,
         COLOR_SPECIAL,
       );
+    }
+  }
+
+  public shiftOrigin(dx: number, dz: number): void {
+    for (let i = 0; i < this.particles.length; i++) {
+      this.particles[i].x -= dx;
+      this.particles[i].z -= dz;
+    }
+    for (let i = 0; i < this.rings.length; i++) {
+      this.rings[i].x -= dx;
+      this.rings[i].z -= dz;
     }
   }
 

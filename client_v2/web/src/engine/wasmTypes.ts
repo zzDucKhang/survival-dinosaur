@@ -7,6 +7,8 @@ export interface IWorldMathEngine {
   readonly hasGrassWrap: boolean;
   readonly hasGpuExports: boolean;
   readonly hasInfiniteWorld: boolean;
+  readonly hasChunkLocalCoords: boolean;
+  readonly hasMinimapRegion: boolean;
   set_world_seed(seed: number): void;
   get_world_seed(): number;
   build_terrain(): void;
@@ -78,6 +80,12 @@ export interface IWorldMathEngine {
   write_all_layer_matrices(layerId: number, dst: Float32Array): number;
   write_all_layer_bounds(layerId: number, dst: Float32Array): number;
   build_minimap_rgba(pxSize: number): Uint8Array | null;
+  build_minimap_region_rgba(
+    centerX: number,
+    centerZ: number,
+    span: number,
+    pxSize: number,
+  ): Uint8Array | null;
   simplify_env_mesh(
     positions: Float32Array,
     normals: Float32Array,
@@ -101,6 +109,7 @@ export type RawRustEngine = Partial<
 > & {
   set_world_seed?: (seed: bigint | number) => void;
   get_world_seed?: () => bigint | number;
+  has_chunk_local_coords?: () => boolean;
   build_terrain: () => void;
   take_terrain_positions: () => Float32Array;
   take_terrain_normals: () => Float32Array;

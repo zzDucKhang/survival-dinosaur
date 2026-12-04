@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { floatingOrigin } from "../floatingOrigin";
 import type { PreparedLayerAssets } from "./propLayerBuilder";
 import type { BakedTreeImpostor } from "./treeImpostorBaker";
 
@@ -17,7 +18,16 @@ function poolKey(
   return `${layerId}:${subMeshIdx}:${lodKind}`;
 }
 
-function computeInstanceBounds(
+function pushToFreeList<T>(map: Map<string, T[]>, key: string, item: T): void {
+  let list = map.get(key);
+  if (!list) {
+    list = [];
+    map.set(key, list);
+  }
+  list.push(item);
+}
+
+function computeLocalBoundsFromMatrices(
   matrices: Float32Array,
   count: number,
   box: THREE.Box3,
@@ -35,11 +45,31 @@ function computeInstanceBounds(
   box.getBoundingSphere(sphere);
 }
 
+function computeLocalBoundsFromPositions(
+  posScale: Float32Array,
+  count: number,
+  box: THREE.Box3,
+  sphere: THREE.Sphere,
+  extraTopY = 0,
+): void {
+  box.makeEmpty();
+  for (let i = 0; i < count; i++) {
+    const p = i * 4;
+    _tempPoint.set(posScale[p], posScale[p + 1], posScale[p + 2]);
+    box.expandByPoint(_tempPoint);
+  }
+  box.expandByScalar(BOUNDS_PADDING_M);
+  if (extraTopY > 0) box.max.y += extraTopY;
+  box.getBoundingSphere(sphere);
+}
+
 function writeImpostorAttributes(
   geom: THREE.InstancedBufferGeometry,
   matrices: Float32Array,
   count: number,
-): void {
+  offsetX: number,
+  offsetZ: number,
+): Float32Array {
   const posAttr = geom.getAttribute("aInstPosScale") as THREE.InstancedBufferAttribute;
   const fwdAttr = geom.getAttribute("aInstFwdScaleY") as THREE.InstancedBufferAttribute;
   const posArr = posAttr.array as Float32Array;
@@ -54,9 +84,9 @@ function writeImpostorAttributes(
     const fLen = Math.hypot(fx, fz) || 1;
 
     const p4 = i * 4;
-    posArr[p4] = matrices[o + 12];
+    posArr[p4] = matrices[o + 12] - offsetX;
     posArr[p4 + 1] = matrices[o + 13];
-    posArr[p4 + 2] = matrices[o + 14];
+    posArr[p4 + 2] = matrices[o + 14] - offsetZ;
     posArr[p4 + 3] = sx;
 
     const f3 = i * 3;
@@ -73,6 +103,7 @@ function writeImpostorAttributes(
   fwdAttr.addUpdateRange(0, count * 3);
   fwdAttr.needsUpdate = true;
   geom.instanceCount = count;
+  return posArr;
 }
 
 export interface ChunkLayerMount {
@@ -83,18 +114,8 @@ export interface ChunkLayerMount {
 }
 
 /**
- * Pool free-list cho toàn bộ prop trong chunk vô hạn (InstancedMesh Near/Far & Impostor Billboard),
- * tránh cấp phát lại VRAM khi người chơi di chuyển xuyên thế giới.
+ * Pool free-list cho toàn bộ prop chunk-local `(0..chunkSize)` và vị trí mesh trong Render Space.
  */
-function pushToFreeList<T>(map: Map<string, T[]>, key: string, item: T): void {
-  let list = map.get(key);
-  if (!list) {
-    list = [];
-    map.set(key, list);
-  }
-  list.push(item);
-}
-
 export class ChunkPropPool {
   private readonly scene: THREE.Scene;
   private readonly freeInstanced = new Map<string, THREE.InstancedMesh[]>();
@@ -116,6 +137,10 @@ export class ChunkPropPool {
     rawCount: number,
     castShadow: boolean,
     receiveShadow: boolean,
+    cx: number,
+    cz: number,
+    chunkSize: number,
+    isChunkLocal: boolean,
   ): THREE.InstancedMesh {
     const count = Math.min(rawCount, MAX_INSTANCES_PER_CHUNK);
     const key = poolKey(layerId, subMeshIdx, lodKind);
@@ -126,7 +151,6 @@ export class ChunkPropPool {
       mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
       mesh.visible = false;
       this.scene.add(mesh);
       this.allInstanced.add(mesh);
@@ -134,6 +158,15 @@ export class ChunkPropPool {
 
     const dst = mesh.instanceMatrix.array as Float32Array;
     dst.set(matrices.subarray(0, count * 16));
+    if (!isChunkLocal) {
+      const offsetX = cx * chunkSize;
+      const offsetZ = cz * chunkSize;
+      for (let i = 0; i < count; i++) {
+        const o = i * 16;
+        dst[o + 12] -= offsetX;
+        dst[o + 14] -= offsetZ;
+      }
+    }
     mesh.instanceMatrix.clearUpdateRanges();
     mesh.instanceMatrix.addUpdateRange(0, count * 16);
     mesh.instanceMatrix.needsUpdate = true;
@@ -141,11 +174,18 @@ export class ChunkPropPool {
     mesh.castShadow = castShadow;
     mesh.receiveShadow = receiveShadow;
 
+    mesh.position.set(
+      cx * chunkSize - floatingOrigin.originX,
+      0,
+      cz * chunkSize - floatingOrigin.originZ,
+    );
+    mesh.updateMatrix();
+
     const isTreeLayer = layerId === 2 || layerId === 3;
     if (!mesh.boundingBox) mesh.boundingBox = new THREE.Box3();
     if (!mesh.boundingSphere) mesh.boundingSphere = new THREE.Sphere();
-    computeInstanceBounds(
-      matrices,
+    computeLocalBoundsFromMatrices(
+      dst,
       count,
       mesh.boundingBox,
       mesh.boundingSphere,
@@ -159,6 +199,10 @@ export class ChunkPropPool {
     impostor: BakedTreeImpostor,
     matrices: Float32Array,
     rawCount: number,
+    cx: number,
+    cz: number,
+    chunkSize: number,
+    isChunkLocal: boolean,
   ): THREE.Mesh {
     const count = Math.min(rawCount, MAX_INSTANCES_PER_CHUNK);
     const key = poolKey(layerId, 0, "impostor");
@@ -189,17 +233,26 @@ export class ChunkPropPool {
       mesh.castShadow = false;
       mesh.receiveShadow = false;
       mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
       mesh.visible = false;
       this.scene.add(mesh);
       this.allImpostors.add(mesh);
     }
 
+    const offsetX = isChunkLocal ? 0 : cx * chunkSize;
+    const offsetZ = isChunkLocal ? 0 : cz * chunkSize;
     const geom = mesh.geometry as THREE.InstancedBufferGeometry;
-    writeImpostorAttributes(geom, matrices, count);
+    const posArr = writeImpostorAttributes(geom, matrices, count, offsetX, offsetZ);
+
+    mesh.position.set(
+      cx * chunkSize - floatingOrigin.originX,
+      0,
+      cz * chunkSize - floatingOrigin.originZ,
+    );
+    mesh.updateMatrix();
+
     if (!geom.boundingBox) geom.boundingBox = new THREE.Box3();
     if (!geom.boundingSphere) geom.boundingSphere = new THREE.Sphere();
-    computeInstanceBounds(matrices, count, geom.boundingBox, geom.boundingSphere, 12);
+    computeLocalBoundsFromPositions(posArr, count, geom.boundingBox, geom.boundingSphere, 12);
     return mesh;
   }
 
@@ -208,6 +261,10 @@ export class ChunkPropPool {
     assets: PreparedLayerAssets,
     matrices: Float32Array,
     allowShadow: boolean,
+    cx: number,
+    cz: number,
+    chunkSize: number,
+    isChunkLocal: boolean,
   ): ChunkLayerMount | null {
     const rawCount = Math.floor(matrices.length / 16);
     if (rawCount <= 0 || assets.subMeshes.length === 0) return null;
@@ -225,37 +282,25 @@ export class ChunkPropPool {
       near.push({
         subMeshIdx: i,
         mesh: this.acquireInstanced(
-          layerId,
-          i,
-          "near",
-          sub.nearGeom,
-          sub.material,
-          matrices,
-          rawCount,
-          castShadow,
-          receiveShadow,
+          layerId, i, "near", sub.nearGeom, sub.material, matrices, rawCount,
+          castShadow, receiveShadow, cx, cz, chunkSize, isChunkLocal,
         ),
       });
       if (!assets.impostor && sub.farGeom) {
         far.push({
           subMeshIdx: i,
           mesh: this.acquireInstanced(
-            layerId,
-            i,
-            "far",
-            sub.farGeom,
-            sub.material,
-            matrices,
-            rawCount,
-            false,
-            false,
+            layerId, i, "far", sub.farGeom, sub.material, matrices, rawCount,
+            false, false, cx, cz, chunkSize, isChunkLocal,
           ),
         });
       }
     }
 
     const impostor = assets.impostor
-      ? this.acquireImpostor(layerId, assets.impostor, matrices, rawCount)
+      ? this.acquireImpostor(
+          layerId, assets.impostor, matrices, rawCount, cx, cz, chunkSize, isChunkLocal,
+        )
       : null;
 
     return { layerId, near, far, impostor };

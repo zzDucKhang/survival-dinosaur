@@ -154,9 +154,9 @@ pub fn generate_chunk_props(
                                     let layer_idx = if (r4 % 3) == 0 { 1 } else { 0 };
                                     let yaw = (hash_to_float01(r4) * std::f64::consts::TAU) as f32;
                                     let mat = compose_slope_aligned_mat4(
-                                        x as f32,
+                                        (x - origin_x) as f32,
                                         base_y as f32,
-                                        z as f32,
+                                        (z - origin_z) as f32,
                                         yaw,
                                         (fp.slope_x * 0.45).clamp(-0.25, 0.25),
                                         (fp.slope_z * 0.45).clamp(-0.25, 0.25),
@@ -206,7 +206,7 @@ pub fn generate_chunk_props(
                                 let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
                                 let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
                                 let mat = compose_mat4(
-                                    x as f32, by, z as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
+                                    (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
                                 );
                                 layer_matrices[2].extend_from_slice(&mat);
                             }
@@ -249,7 +249,7 @@ pub fn generate_chunk_props(
                                 let tilt_x = (((r3 % 5) as f32) - 2.0) * 0.01;
                                 let tilt_z = (((r4 % 3) as f32) - 1.0) * 0.01;
                                 let mat = compose_mat4(
-                                    x as f32, by, z as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
+                                    (x - origin_x) as f32, by, (z - origin_z) as f32, yaw, tilt_x, tilt_z, sf, sf, sf,
                                 );
                                 layer_matrices[3].extend_from_slice(&mat);
                             }
@@ -294,9 +294,9 @@ pub fn generate_chunk_props(
                     {
                         let by = (fp.h_center.min(fp.h_avg) as f32) - 0.06 * s;
                         let mat = compose_slope_aligned_mat4(
-                            dx as f32,
+                            (dx - origin_x) as f32,
                             by,
-                            dz as f32,
+                            (dz - origin_z) as f32,
                             yaw,
                             fp.slope_x.clamp(-0.42, 0.42),
                             fp.slope_z.clamp(-0.42, 0.42),
@@ -321,9 +321,9 @@ pub fn generate_chunk_props(
                     {
                         let by = (fp.h_center.min(fp.h_avg) as f32) - 0.05 * s;
                         let mat = compose_slope_aligned_mat4(
-                            dx as f32,
+                            (dx - origin_x) as f32,
                             by,
-                            dz as f32,
+                            (dz - origin_z) as f32,
                             yaw,
                             fp.slope_x.clamp(-0.42, 0.42),
                             fp.slope_z.clamp(-0.42, 0.42),

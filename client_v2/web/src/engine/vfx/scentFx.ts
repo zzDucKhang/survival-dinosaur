@@ -6,6 +6,7 @@ import {
   localEngineMutable,
 } from "../../store/mutableCache";
 import type { IWorldMathEngine } from "../wasmBridge";
+import { floatingOrigin } from "../floatingOrigin";
 
 const SCENT_DURATION = 6.5;
 const MAX_BEACONS = 64;
@@ -38,6 +39,8 @@ export class ScentFxManager {
 
   private readonly pulseRing: THREE.Mesh;
   private readonly waterGroup = new THREE.Group();
+  private readonly oasisMesh: THREE.Mesh;
+  private readonly highlandMesh: THREE.Mesh;
   private readonly ringGeom = new THREE.RingGeometry(0.92, 1.0, 48);
   private readonly ringMat = new THREE.MeshBasicMaterial({
     color: 0x38bdf8,
@@ -95,17 +98,12 @@ export class ScentFxManager {
     this.pulseRing.visible = false;
     this.scene.add(this.pulseRing);
 
-    const oasis = new THREE.Mesh(this.waterGeom, this.waterMat);
-    oasis.position.set(WORLD_CONFIG.oasisX, 24, WORLD_CONFIG.oasisZ);
-    const highland = new THREE.Mesh(this.waterGeom, this.waterMat);
-    highland.position.set(
-      WORLD_CONFIG.highlandLakeX,
-      24,
-      WORLD_CONFIG.highlandLakeZ,
-    );
-    this.waterGroup.add(oasis, highland);
+    this.oasisMesh = new THREE.Mesh(this.waterGeom, this.waterMat);
+    this.highlandMesh = new THREE.Mesh(this.waterGeom, this.waterMat);
+    this.waterGroup.add(this.oasisMesh, this.highlandMesh);
     this.waterGroup.visible = false;
     this.scene.add(this.waterGroup);
+    this.syncWaterGroupPositions();
 
     this.meatInst = createBeaconInstanced(this.foodGeom, this.meatMat);
     this.plantInst = createBeaconInstanced(this.foodGeom, this.plantMat);
@@ -113,14 +111,35 @@ export class ScentFxManager {
     this.scene.add(this.meatInst, this.plantInst, this.bloodInst);
   }
 
+  private syncWaterGroupPositions(): void {
+    this.oasisMesh.position.set(
+      WORLD_CONFIG.oasisX - floatingOrigin.originX,
+      24,
+      WORLD_CONFIG.oasisZ - floatingOrigin.originZ,
+    );
+    this.highlandMesh.position.set(
+      WORLD_CONFIG.highlandLakeX - floatingOrigin.originX,
+      24,
+      WORLD_CONFIG.highlandLakeZ - floatingOrigin.originZ,
+    );
+  }
+
+  public invalidateOrigin(): void {
+    this.lastFoodsVer = -1;
+    this.lastBloodVer = -1;
+    this.syncWaterGroupPositions();
+  }
+
   public update(
     _dt: number,
     playerPos: THREE.Vector3,
     scentRemaining: number,
   ): void {
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
     const active = scentRemaining > 0;
     this.pulseRing.visible = active;
-    this.waterGroup.visible = active;
+    this.waterGroup.visible = active && !WORLD_CONFIG.infiniteWorld;
 
     if (!active) {
       if (this.wasActive) {
@@ -137,7 +156,7 @@ export class ScentFxManager {
       Math.min(1, 1 - scentRemaining / SCENT_DURATION),
     );
     const radius = 3 + ((progress * 2.5) % 1) * 75;
-    this.pulseRing.position.set(playerPos.x, playerPos.y + 0.35, playerPos.z);
+    this.pulseRing.position.set(playerPos.x - ox, playerPos.y + 0.35, playerPos.z - oz);
     this.pulseRing.scale.set(radius, radius, 1);
 
     const justActivated = !this.wasActive;
@@ -161,7 +180,7 @@ export class ScentFxManager {
           y = this.math.get_mesh_terrain_height(f.x, f.z);
           this.foodGroundY.set(id, y);
         }
-        this.mat4.makeTranslation(f.x, y + 16, f.z);
+        this.mat4.makeTranslation(f.x - ox, y + 16, f.z - oz);
         if (f.type === "meat") {
           if (meatCount < MAX_BEACONS) {
             this.meatInst.setMatrixAt(meatCount++, this.mat4);
@@ -195,7 +214,7 @@ export class ScentFxManager {
           y = this.math.get_mesh_terrain_height(bt.x, bt.z);
           this.bloodGroundY.set(bt.id, y);
         }
-        this.mat4.makeTranslation(bt.x, y + 3.4, bt.z);
+        this.mat4.makeTranslation(bt.x - ox, y + 3.4, bt.z - oz);
         this.bloodInst.setMatrixAt(bloodCount++, this.mat4);
       }
       commitRange(this.bloodInst, bloodCount);

@@ -14,6 +14,8 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public readonly hasGrassWrap = false;
   public readonly hasGpuExports = false;
   public readonly hasInfiniteWorld = false;
+  public readonly hasChunkLocalCoords = true;
+  public readonly hasMinimapRegion = true;
   private worldSeed = WORLD_CONFIG.worldSeed ?? 20261130;
   private positions = new Float32Array(0);
   private normals = new Float32Array(0);
@@ -251,6 +253,14 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public write_all_layer_matrices(): number { return 0; }
   public write_all_layer_bounds(): number { return 0; }
   public build_minimap_rgba(): Uint8Array | null { return null; }
+  public build_minimap_region_rgba(
+    centerX: number,
+    centerZ: number,
+    span: number,
+    pxSize: number,
+  ): Uint8Array | null {
+    return buildFallbackMinimapRegionRgba(centerX, centerZ, span, pxSize);
+  }
   public simplify_env_mesh(): number { return 0; }
   public take_opt_positions(): Float32Array { return new Float32Array(0); }
   public take_opt_normals(): Float32Array { return new Float32Array(0); }
@@ -270,9 +280,10 @@ export interface FallbackChunkBuffers {
   biomeWeights: Float32Array;
   indices: Uint32Array;
   minHeight: number;
+  isChunkLocal: boolean;
 }
 
-/** Tạo lưới chunk địa hình dự phòng trên TypeScript khớp bố cục skirt & biomeWeights của Rust WASM. */
+/** Tạo lưới chunk địa hình dự phòng trên TypeScript theo tọa độ chunk-local (0..chunkSize). */
 export function buildFallbackInfiniteChunk(
   cx: number,
   cz: number,
@@ -301,10 +312,12 @@ export function buildFallbackInfiniteChunk(
   let minHeight = Number.POSITIVE_INFINITY;
   let vi = 0;
   for (let iz = 0; iz <= segs; iz++) {
-    const z = originZ + iz * step;
+    const localZ = iz * step;
+    const z = originZ + localZ;
     const v = iz / segs;
     for (let ix = 0; ix <= segs; ix++) {
-      const x = originX + ix * step;
+      const localX = ix * step;
+      const x = originX + localX;
       const u = ix / segs;
       const y = getTerrainHeightTs(x, z);
       if (y < minHeight) minHeight = y;
@@ -312,9 +325,9 @@ export function buildFallbackInfiniteChunk(
       const p3 = vi * 3;
       const p2 = vi * 2;
       const p4 = vi * 4;
-      positions[p3] = x;
+      positions[p3] = localX;
       positions[p3 + 1] = y;
-      positions[p3 + 2] = z;
+      positions[p3 + 2] = localZ;
       uvs[p2] = u;
       uvs[p2 + 1] = v;
 
@@ -417,5 +430,69 @@ export function buildFallbackInfiniteChunk(
     biomeWeights,
     indices,
     minHeight: Number.isFinite(minHeight) ? minHeight : 0,
+    isChunkLocal: true,
   };
+}
+
+/** Dựng ảnh RGBA vùng bản đồ dự phòng trên TS khi WASM chưa có `build_minimap_region_rgba`. */
+export function buildFallbackMinimapRegionRgba(
+  centerX: number,
+  centerZ: number,
+  span: number,
+  pxSize: number,
+): Uint8Array {
+  const size = Math.max(64, Math.min(1024, Math.round(pxSize)));
+  const safeSpan = Number.isFinite(span) && span > 1 ? span : 1024;
+  const out = new Uint8Array(size * size * 4);
+  const half = size * 0.5;
+  const invScale = safeSpan / size;
+  const waterLevel = WORLD_CONFIG.waterLevel;
+
+  for (let py = 0; py < size; py++) {
+    const wz = centerZ + (py + 0.5 - half) * invScale;
+    for (let px = 0; px < size; px++) {
+      const wx = centerX + (px + 0.5 - half) * invScale;
+      const h = getTerrainHeightTs(wx, wz);
+      let r = 61;
+      let g = 107;
+      let b = 60;
+      if (h < waterLevel - 0.05) {
+        r = 14;
+        g = 140;
+        b = 215;
+      } else if (h < 0.4) {
+        r = 128;
+        g = 114;
+        b = 82;
+      } else if (h < 7.5) {
+        r = 56;
+        g = 100;
+        b = 58;
+      } else if (h < 16.5) {
+        r = 44;
+        g = 82;
+        b = 50;
+      } else if (h < 28.0) {
+        r = 88;
+        g = 96;
+        b = 108;
+      } else {
+        r = 142;
+        g = 152;
+        b = 166;
+      }
+      const modVal = ((h % 8) + 8) % 8;
+      if (modVal < 0.35 && h >= waterLevel - 0.05) {
+        r = Math.max(0, r - 18);
+        g = Math.max(0, g - 18);
+        b = Math.max(0, b - 18);
+      }
+      const idx = (py * size + px) * 4;
+      out[idx] = r;
+      out[idx + 1] = g;
+      out[idx + 2] = b;
+      out[idx + 3] = 255;
+    }
+  }
+  return out;
 }

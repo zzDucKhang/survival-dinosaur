@@ -3,6 +3,7 @@ import type { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import type { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { localEngineMutable } from "../../store/mutableCache";
 import type { GraphicsQuality, WeatherType } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { setWorkerWorldSeed } from "../workers/wasmWorkerClient";
@@ -24,6 +25,7 @@ export class WorldManager {
   private readonly props: PropInstancer;
   private readonly grass: InteractiveGrassSystem;
   private readonly fireflies: NightFirefliesSystem;
+  private readonly renderFocusBuf = new THREE.Vector3();
   private lastWorldSeed: number;
   private currentQuality: GraphicsQuality;
 
@@ -61,8 +63,8 @@ export class WorldManager {
         shouldIncludeProps: (cx, cz, dist) =>
           dist <= this.props.getPropRadius(this.currentQuality) &&
           !this.props.hasChunkProps(cx, cz),
-        onChunkPropsReady: (cx, cz, layers) =>
-          this.props.ingestChunkProps(cx, cz, layers),
+        onChunkPropsReady: (cx, cz, layers, isChunkLocal) =>
+          this.props.ingestChunkProps(cx, cz, layers, isChunkLocal),
         onChunkMounted: () => this.props.markDirty(),
       },
     );
@@ -80,10 +82,19 @@ export class WorldManager {
     this.shadows.onCameraProjectionChanged();
   }
 
+  public onOriginShifted(): void {
+    this.terrain.updateOriginOffset();
+    this.props.updateOriginOffset();
+    this.water.updateOriginOffset();
+    this.grass.invalidateOrigin();
+    this.fireflies.invalidateOrigin();
+    this.shadows.markDirty();
+  }
+
   public update(
     dt: number,
     elapsed: number,
-    focusPos: THREE.Vector3,
+    worldFocusPos: THREE.Vector3,
     camera: THREE.PerspectiveCamera,
     worldTime: number,
     weather: WeatherType,
@@ -96,19 +107,33 @@ export class WorldManager {
     this.currentQuality = quality;
     if (localEngineMutable.worldSeed !== this.lastWorldSeed) {
       this.lastWorldSeed = localEngineMutable.worldSeed;
+      const prevOx = floatingOrigin.originX;
+      const prevOz = floatingOrigin.originZ;
+      floatingOrigin.reset();
+      if (prevOx !== 0 || prevOz !== 0) {
+        camera.position.x += prevOx;
+        camera.position.z += prevOz;
+        camera.updateMatrixWorld();
+      }
       this.math.set_world_seed(this.lastWorldSeed);
       void setWorkerWorldSeed(this.lastWorldSeed);
       this.terrain.resetForSeed();
       this.props.resetForSeed();
+      this.water.updateOriginOffset();
       this.grass.invalidate();
       this.fireflies.invalidate();
     }
 
-    this.terrain.update(focusPos, quality);
+    this.terrain.update(worldFocusPos, quality);
+    this.renderFocusBuf.set(
+      worldFocusPos.x - floatingOrigin.originX,
+      worldFocusPos.y,
+      worldFocusPos.z - floatingOrigin.originZ,
+    );
     this.atmosphere.update(
       dt,
       elapsed,
-      focusPos,
+      this.renderFocusBuf,
       camera,
       this.shadows,
       worldTime,
@@ -131,20 +156,20 @@ export class WorldManager {
     this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);
     this.props.update(
       camera,
-      focusPos,
+      worldFocusPos,
       quality,
       this.atmosphere.effectiveFogEnd,
     );
     this.grass.update(
       elapsed,
-      focusPos,
+      worldFocusPos,
       weather,
       quality,
       this.atmosphere.impostorLightTint,
     );
     this.fireflies.update(
       elapsed,
-      focusPos,
+      worldFocusPos,
       camera,
       this.atmosphere.dayFactor,
       this.atmosphere.stormBlend,

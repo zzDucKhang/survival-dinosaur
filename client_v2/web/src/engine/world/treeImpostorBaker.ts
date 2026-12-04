@@ -12,6 +12,7 @@ import {
   max,
   mix,
   mod,
+  modelPosition,
   normalWorld,
   positionLocal,
   select,
@@ -238,10 +239,11 @@ export function bakeTreeImpostor(
   const scaleX = aPosScale.w;
   const instFwd = aFwdScaleY.xy;
   const scaleY = aFwdScaleY.z;
+  const worldInstPos = modelPosition.add(instPos);
 
   const toCamRaw = vec2(
-    cameraPosition.x.sub(instPos.x),
-    cameraPosition.z.sub(instPos.z),
+    cameraPosition.x.sub(worldInstPos.x),
+    cameraPosition.z.sub(worldInstPos.z),
   );
   const toCam = toCamRaw.div(max(length(toCamRaw), float(0.001)));
   const billRight = vec3(toCam.y, float(0.0), toCam.x.negate());

@@ -49,24 +49,26 @@ export const RadarMinimap: React.FC = () => {
         ctx.arc(cx, cy, w * 0.24, 0, Math.PI * 2);
         ctx.stroke();
 
-        const drawLake = (lx: number, lz: number, r: number) => {
-          const sx = cx + (lx - meX) * mapScale;
-          const sz = cy + (lz - meZ) * mapScale;
-          ctx.fillStyle = "rgba(14, 165, 233, 0.55)";
-          ctx.beginPath();
-          ctx.arc(sx, sz, Math.max(4, r * mapScale), 0, Math.PI * 2);
-          ctx.fill();
-        };
-        drawLake(
-          WORLD_CONFIG.oasisX,
-          WORLD_CONFIG.oasisZ,
-          WORLD_CONFIG.oasisRadius,
-        );
-        drawLake(
-          WORLD_CONFIG.highlandLakeX,
-          WORLD_CONFIG.highlandLakeZ,
-          WORLD_CONFIG.highlandLakeRadius,
-        );
+        if (!WORLD_CONFIG.infiniteWorld) {
+          const drawLake = (lx: number, lz: number, r: number) => {
+            const sx = cx + (lx - meX) * mapScale;
+            const sz = cy + (lz - meZ) * mapScale;
+            ctx.fillStyle = "rgba(14, 165, 233, 0.55)";
+            ctx.beginPath();
+            ctx.arc(sx, sz, Math.max(4, r * mapScale), 0, Math.PI * 2);
+            ctx.fill();
+          };
+          drawLake(
+            WORLD_CONFIG.oasisX,
+            WORLD_CONFIG.oasisZ,
+            WORLD_CONFIG.oasisRadius,
+          );
+          drawLake(
+            WORLD_CONFIG.highlandLakeX,
+            WORLD_CONFIG.highlandLakeZ,
+            WORLD_CONFIG.highlandLakeRadius,
+          );
+        }
 
         for (const id in foodsMutable) {
           const f = foodsMutable[id];
@@ -125,7 +127,8 @@ export const RadarMinimap: React.FC = () => {
           let dx = (wp.x - meX) * mapScale;
           let dz = (wp.z - meZ) * mapScale;
           const d = Math.hypot(dx, dz);
-          if (d > radarRadius - 6) {
+          const edgeClamped = d > radarRadius - 6;
+          if (edgeClamped) {
             dx = (dx / d) * (radarRadius - 6);
             dz = (dz / d) * (radarRadius - 6);
           }
@@ -134,14 +137,29 @@ export const RadarMinimap: React.FC = () => {
           ctx.fillStyle = "#facc15";
           ctx.strokeStyle = "#0f172a";
           ctx.lineWidth = 1.5;
-          ctx.beginPath();
-          ctx.moveTo(wx, wz - 5);
-          ctx.lineTo(wx + 5, wz);
-          ctx.lineTo(wx, wz + 5);
-          ctx.lineTo(wx - 5, wz);
-          ctx.closePath();
-          ctx.fill();
-          ctx.stroke();
+          if (edgeClamped) {
+            const ang = Math.atan2(dz, dx);
+            ctx.save();
+            ctx.translate(wx, wz);
+            ctx.rotate(ang);
+            ctx.beginPath();
+            ctx.moveTo(6, 0);
+            ctx.lineTo(-4.5, -4.5);
+            ctx.lineTo(-4.5, 4.5);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+            ctx.restore();
+          } else {
+            ctx.beginPath();
+            ctx.moveTo(wx, wz - 5);
+            ctx.lineTo(wx + 5, wz);
+            ctx.lineTo(wx, wz + 5);
+            ctx.lineTo(wx - 5, wz);
+            ctx.closePath();
+            ctx.fill();
+            ctx.stroke();
+          }
         }
 
         ctx.fillStyle = "#fde047";

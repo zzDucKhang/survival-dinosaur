@@ -140,13 +140,19 @@ export class PropInstancer {
     cx: number,
     cz: number,
     layers: Float32Array[],
+    isChunkLocal: boolean,
   ): void {
     this.infiniteStreamer?.ingestChunkProps(
       cx,
       cz,
       layers,
       this.lastQuality !== "low",
+      isChunkLocal,
     );
+  }
+
+  public updateOriginOffset(): void {
+    this.infiniteStreamer?.updateOriginOffset();
   }
 
   public resetForSeed(): void {

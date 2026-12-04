@@ -18,6 +18,7 @@ import {
   vec3,
 } from "three/tsl";
 import { MeshBasicNodeMaterial } from "three/webgpu";
+import { floatingOrigin } from "../floatingOrigin";
 
 export interface WaterMaterialBundle {
   readonly material: MeshBasicNodeMaterial;
@@ -85,23 +86,25 @@ export function createTslWaterMaterial(): WaterMaterialBundle {
   const uSunDir = uniform(new THREE.Vector3(0.4, 0.85, 0.3));
 
   const rNorm = clamp(length(uv().sub(vec2(0.5, 0.5))).mul(2.0), 0.0, 1.0);
+  const worldX = positionWorld.x.add(floatingOrigin.uOriginOffset.x);
+  const worldZ = positionWorld.z.add(floatingOrigin.uOriginOffset.y);
 
   // 1. Sóng mặt nước 2 chiều (giảm biên độ sát mép bờ để không hở đất)
-  const w1 = sin(positionWorld.x.mul(0.28).add(uTime.mul(1.8)));
-  const w2 = cos(positionWorld.z.mul(0.32).sub(uTime.mul(1.45)));
+  const w1 = sin(worldX.mul(0.28).add(uTime.mul(1.8)));
+  const w2 = cos(worldZ.mul(0.32).sub(uTime.mul(1.45)));
   const shoreDamp = float(1.0).sub(clamp(rNorm.sub(0.82).div(0.18), 0.0, 1.0));
   const waveAmp = float(0.045).add(uStorm.mul(0.07));
   const dy = w1.add(w2).mul(waveAmp).mul(shoreDamp);
 
   // 2. Pháp tuyến gợn sóng thủ tục + Phản chiếu bầu trời Fresnel
   const ripScale = float(1.0).add(uStorm.mul(0.9));
-  const nx = cos(positionWorld.x.mul(0.75).add(uTime.mul(2.2)))
+  const nx = cos(worldX.mul(0.75).add(uTime.mul(2.2)))
     .mul(0.075)
-    .add(sin(positionWorld.z.mul(1.15).sub(uTime.mul(1.7))).mul(0.045))
+    .add(sin(worldZ.mul(1.15).sub(uTime.mul(1.7))).mul(0.045))
     .mul(ripScale);
-  const nz = sin(positionWorld.z.mul(0.82).add(uTime.mul(1.9)))
+  const nz = sin(worldZ.mul(0.82).add(uTime.mul(1.9)))
     .mul(0.075)
-    .add(cos(positionWorld.x.mul(1.05).add(uTime.mul(2.4))).mul(0.045))
+    .add(cos(worldX.mul(1.05).add(uTime.mul(2.4))).mul(0.045))
     .mul(ripScale);
   const nRaw = vec3(nx, float(1.0), nz);
   const N = nRaw.div(max(length(nRaw), float(0.001)));
@@ -124,7 +127,7 @@ export function createTslWaterMaterial(): WaterMaterialBundle {
   // 4. Sắc nước sâu -> nông & vòng bọt sóng đánh ven bờ
   const waterBase = mix(uDeepColor, uShallowColor, pow(rNorm, float(1.6)));
   const foamWave = sin(
-    rNorm.mul(26.0).sub(uTime.mul(2.6)).add(positionWorld.x.mul(0.35)),
+    rNorm.mul(26.0).sub(uTime.mul(2.6)).add(worldX.mul(0.35)),
   )
     .mul(0.5)
     .add(0.5);

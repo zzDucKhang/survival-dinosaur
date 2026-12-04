@@ -10,6 +10,7 @@ import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
 import { calcDinoBodyMetrics } from "../entities/dinoMaterials";
 import type { DinoRig } from "../entities/dinoRig";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { computeActionHint } from "./interactionHints";
 import type { PlayerInputController } from "./playerInput";
@@ -291,7 +292,11 @@ export class PlayerMovementController {
           : 1.0;
     }
 
-    rig.root.position.set(rx, ry, rz);
+    rig.root.position.set(
+      rx - floatingOrigin.originX,
+      ry,
+      rz - floatingOrigin.originZ,
+    );
     rig.root.rotation.y = this.rot;
     const extraYaw = localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
     rig.setAnimation(this.desiredAnim, this.animSpeed);

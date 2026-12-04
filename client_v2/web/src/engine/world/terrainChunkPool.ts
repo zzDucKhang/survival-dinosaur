@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { floatingOrigin } from "../floatingOrigin";
 import type { InfiniteChunkBuildResult } from "../workers/wasmWorkerClient";
 
 interface TerrainBuffers {
@@ -8,6 +9,7 @@ interface TerrainBuffers {
   colors: Float32Array;
   biomeWeights: Float32Array;
   indices: Uint32Array;
+  isChunkLocal: boolean;
 }
 
 function writeFloatAttribute(
@@ -65,8 +67,8 @@ function writeIndexBuffer(
 }
 
 /**
- * Pool bộ đệm VRAM phân theo mức `segs` để tái sử dụng BufferGeometry/Mesh khi di chuyển vô hạn,
- * không gây `dispose`/`new` lặp lại và tự điều chỉnh kích thước nếu khác giữa fallback TS & WASM.
+ * Pool bộ đệm VRAM phân theo mức `segs` với tọa độ đỉnh chunk-local `(0..chunkSize)`
+ * và `mesh.position` đặt trong Render Space theo Floating Origin.
  */
 export class TerrainChunkPool {
   private readonly group: THREE.Group;
@@ -79,7 +81,13 @@ export class TerrainChunkPool {
     this.material = material;
   }
 
-  public acquire(segs: number, data: InfiniteChunkBuildResult): THREE.Mesh {
+  public acquire(
+    segs: number,
+    data: InfiniteChunkBuildResult,
+    cx: number,
+    cz: number,
+    chunkSize: number,
+  ): THREE.Mesh {
     const bucket = this.pools.get(segs);
     let mesh = bucket?.pop();
     if (!mesh) {
@@ -89,12 +97,17 @@ export class TerrainChunkPool {
       mesh.castShadow = false;
       mesh.frustumCulled = true;
       mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
       this.group.add(mesh);
       this.allMeshes.add(mesh);
     }
 
-    this.uploadBuffers(mesh.geometry, data);
+    this.uploadBuffers(mesh.geometry, data, cx * chunkSize, cz * chunkSize);
+    mesh.position.set(
+      cx * chunkSize - floatingOrigin.originX,
+      0,
+      cz * chunkSize - floatingOrigin.originZ,
+    );
+    mesh.updateMatrix();
     mesh.visible = true;
     return mesh;
   }
@@ -112,9 +125,23 @@ export class TerrainChunkPool {
   private uploadBuffers(
     geom: THREE.BufferGeometry,
     data: TerrainBuffers,
+    originX: number,
+    originZ: number,
   ): void {
     const vertCount = Math.floor(data.positions.length / 3);
     writeFloatAttribute(geom, "position", data.positions, 3, vertCount * 3);
+
+    // Nếu wasm-pkg chưa rebuild bản chunk-local, trừ (cx*64, cz*64) ngay trước khi tính bounding
+    if (!data.isChunkLocal && (originX !== 0 || originZ !== 0)) {
+      const posAttr = geom.getAttribute("position") as THREE.BufferAttribute;
+      const arr = posAttr.array as Float32Array;
+      for (let i = 0; i < arr.length; i += 3) {
+        arr[i] -= originX;
+        arr[i + 2] -= originZ;
+      }
+      posAttr.needsUpdate = true;
+    }
+
     writeFloatAttribute(geom, "normal", data.normals, 3, vertCount * 3);
     writeFloatAttribute(geom, "uv", data.uvs, 2, vertCount * 2);
     writeFloatAttribute(geom, "color", data.colors, 3, vertCount * 3);

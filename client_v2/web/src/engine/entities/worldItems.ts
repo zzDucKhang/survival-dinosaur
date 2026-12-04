@@ -7,6 +7,7 @@ import {
   localEngineMutable,
 } from "../../store/mutableCache";
 import type { MapWaypoint } from "../../types";
+import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   disposeUnusedStandardMaps,
@@ -188,12 +189,21 @@ export class WorldItemsManager {
     }
   }
 
+  public invalidateOrigin(): void {
+    this.lastFoodsVer = -1;
+    this.lastBloodVer = -1;
+    this.wpLastX = Number.NaN;
+    this.wpLastZ = Number.NaN;
+  }
+
   public update(
     dt: number,
     playerPos: THREE.Vector3,
     effectiveFogEnd: number,
     waypoint: MapWaypoint | null,
   ): void {
+    const ox = floatingOrigin.originX;
+    const oz = floatingOrigin.originZ;
     const cullSq = Math.pow(Math.min(190, effectiveFogEnd + 18), 2);
     const hasFern = this.bushInsts.length > 0;
     const dummy = this.dummy;
@@ -236,9 +246,11 @@ export class WorldItemsManager {
         }
         const ratio = Math.max(0.25, f.amount / Math.max(1, f.maxAmount));
 
+        const rx = f.x - ox;
+        const rz = f.z - oz;
         if (f.type === "plant") {
           if (bushCount >= MAX_BATCH_BUSHES) continue;
-          dummy.position.set(f.x, y, f.z);
+          dummy.position.set(rx, y, rz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.setScalar(ratio);
           dummy.updateMatrix();
@@ -254,9 +266,9 @@ export class WorldItemsManager {
           for (let b = 0; b < BERRY_OFFSETS.length; b++) {
             const off = BERRY_OFFSETS[b];
             dummy.position.set(
-              f.x + off.x * ratio,
+              rx + off.x * ratio,
               y + off.y * ratio,
-              f.z + off.z * ratio,
+              rz + off.z * ratio,
             );
             dummy.rotation.set(0, 0, 0);
             dummy.scale.setScalar(ratio);
@@ -265,22 +277,22 @@ export class WorldItemsManager {
           }
         } else {
           if (boneCount >= MAX_BATCH_BONES) continue;
-          dummy.position.set(f.x, y + 0.35 * ratio, f.z);
+          dummy.position.set(rx, y + 0.35 * ratio, rz);
           dummy.rotation.set(0, 0, 0);
           dummy.scale.set(1.25 * ratio, 0.65 * ratio, 0.95 * ratio);
           dummy.updateMatrix();
           this.batcher.setMeat(meatCount++, dummy.matrix);
 
           dummy.position.set(
-            f.x + 0.55 * ratio,
+            rx + 0.55 * ratio,
             y + 0.24 * ratio,
-            f.z + 0.28 * ratio,
+            rz + 0.28 * ratio,
           );
           dummy.scale.set(0.75 * ratio, 0.5 * ratio, 0.65 * ratio);
           dummy.updateMatrix();
           this.batcher.setMeat(meatCount++, dummy.matrix);
 
-          dummy.position.set(f.x - 0.15 * ratio, y + 0.42 * ratio, f.z);
+          dummy.position.set(rx - 0.15 * ratio, y + 0.42 * ratio, rz);
           dummy.rotation.set(0.3, 0.4, Math.PI / 2);
           dummy.scale.setScalar(ratio);
           dummy.updateMatrix();
@@ -312,7 +324,7 @@ export class WorldItemsManager {
           y = this.math.get_mesh_terrain_height(bt.x, bt.z) + 0.08;
           this.bloodGroundY.set(bt.id, y);
         }
-        dummy.position.set(bt.x, y, bt.z);
+        dummy.position.set(bt.x - ox, y, bt.z - oz);
         dummy.rotation.set(0, 0, 0);
         dummy.scale.setScalar(1);
         dummy.updateMatrix();
@@ -331,7 +343,7 @@ export class WorldItemsManager {
         this.wpLastX = waypoint.x;
         this.wpLastZ = waypoint.z;
         this.wpGroundY = this.math.get_mesh_terrain_height(waypoint.x, waypoint.z);
-        this.wpRoot.position.set(waypoint.x, this.wpGroundY, waypoint.z);
+        this.wpRoot.position.set(waypoint.x - ox, this.wpGroundY, waypoint.z - oz);
       }
       this.wpRoot.visible = true;
       this.wpRing.rotation.z += dt * 1.8;

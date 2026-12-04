@@ -12,8 +12,9 @@ use foliage::{WorldProps, LAYER_COUNT, PROP_CHUNK_GRID};
 use js_sys::Float32Array;
 use mesh_opt::{simplify_mesh_buffers, SimplifiedMeshBuffers};
 use terrain::{
-    build_minimap_rgba, build_terrain_chunk, build_terrain_mesh, get_terrain_height,
-    is_inside_lake, is_near_water, TerrainHeightfield, TerrainMeshBuffers, WorldConfig,
+    build_minimap_region_rgba, build_minimap_rgba, build_terrain_chunk, build_terrain_mesh,
+    get_terrain_height, is_inside_lake, is_near_water, TerrainHeightfield, TerrainMeshBuffers,
+    WorldConfig,
 };
 use wasm_bindgen::prelude::*;
 
@@ -121,6 +122,10 @@ impl WorldEngine {
 
     pub fn take_terrain_min_height(&self) -> f32 {
         self.terrain_mesh.as_ref().map_or(0.0, |m| m.min_height)
+    }
+
+    pub fn has_chunk_local_coords(&self) -> bool {
+        true
     }
 
     pub fn take_terrain_indices(&mut self) -> Vec<u32> {
@@ -398,6 +403,16 @@ impl WorldEngine {
         build_minimap_rgba(&self.cfg, px_size)
     }
 
+    pub fn build_minimap_region_rgba(
+        &self,
+        center_x: f64,
+        center_z: f64,
+        span: f64,
+        px_size: usize,
+    ) -> Vec<u8> {
+        build_minimap_region_rgba(&self.cfg, center_x, center_z, span, px_size)
+    }
+
     pub fn simplify_env_mesh(
         &mut self,
         positions: &[f32],
@@ -516,14 +531,19 @@ mod tests {
         let h2 = eng.get_terrain_height(500.0, -300.0);
         assert!((h1 - h2).abs() > 1e-4);
 
-        let min_h = eng.build_infinite_terrain_chunk(0, 0, 16, 2.0);
+        let min_h = eng.build_infinite_terrain_chunk(2, -3, 16, 2.0);
         assert!(min_h.is_finite());
+        assert!(eng.has_chunk_local_coords());
         let pos = eng.take_terrain_positions();
         let weights = eng.take_terrain_biome_weights();
         let idx = eng.take_terrain_indices();
         let vert_count = pos.len() / 3;
         assert_eq!(weights.len(), vert_count * 4);
         assert!(!idx.is_empty());
+        assert!(pos[0].abs() <= 1e-4 && pos[2].abs() <= 1e-4);
+
+        let region = eng.build_minimap_region_rgba(1280.0, -2560.0, 1024.0, 64);
+        assert_eq!(region.len(), 64 * 64 * 4);
 
         eng.build_chunk_props(2, -3);
         let mut total_mats = 0usize;

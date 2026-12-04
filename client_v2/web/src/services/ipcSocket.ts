@@ -1,4 +1,5 @@
 import { getLoadedWorldMathEngine } from "../engine/wasmBridge";
+import { setWorkerWorldSeed } from "../engine/workers/wasmWorkerClient";
 import { scheduleTerrainPrewarm } from "../features/map/mapRenderer";
 import type { GraphicsQuality, ServerInboundMsg } from "../types";
 import { localEngineMutable, localTransformMutable } from "../store/mutableCache";
@@ -127,6 +128,7 @@ class DirectGameSocket {
       if (typeof msg.worldSeed === "number" && Number.isFinite(msg.worldSeed)) {
         localEngineMutable.worldSeed = msg.worldSeed;
         getLoadedWorldMathEngine()?.set_world_seed(msg.worldSeed);
+        void setWorkerWorldSeed(msg.worldSeed);
       }
       store.setJoined(true);
       scheduleTerrainPrewarm();

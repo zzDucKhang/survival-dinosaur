@@ -14,6 +14,7 @@ interface RawWorkerRust {
   take_terrain_indices?: () => Uint32Array;
   build_chunk_props?: (cx: number, cz: number) => void;
   take_chunk_layer_matrices?: (layerId: number) => Float32Array;
+  has_chunk_local_coords?: () => boolean;
   simplify_env_mesh?: (
     pos: Float32Array,
     norm: Float32Array,
@@ -27,6 +28,12 @@ interface RawWorkerRust {
   take_opt_uvs?: () => Float32Array;
   take_opt_indices?: () => Uint32Array;
   build_minimap_rgba?: (pxSize: number) => Uint8Array;
+  build_minimap_region_rgba?: (
+    centerX: number,
+    centerZ: number,
+    span: number,
+    pxSize: number,
+  ) => Uint8Array;
 }
 
 interface WasmPkgShape {
@@ -46,6 +53,14 @@ type WorkerRequest =
       includeProps: boolean;
     }
   | { id: number; type: "buildProps"; cx: number; cz: number }
+  | {
+      id: number;
+      type: "minimapRegion";
+      centerX: number;
+      centerZ: number;
+      span: number;
+      pxSize: number;
+    }
   | {
       id: number;
       type: "simplify";
@@ -185,6 +200,9 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         return;
       }
 
+      const isChunkLocal =
+        typeof eng.has_chunk_local_coords === "function" &&
+        Boolean(eng.has_chunk_local_coords());
       const propLayers = req.includeProps
         ? takeChunkProps(eng, req.cx, req.cz)
         : undefined;
@@ -209,6 +227,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
           indices,
           minHeight,
           propLayers,
+          isChunkLocal,
         },
         { transfer: transfers },
       );
@@ -220,11 +239,32 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         self.postMessage({ id: req.id, ok: false });
         return;
       }
+      const isChunkLocal =
+        typeof eng.has_chunk_local_coords === "function" &&
+        Boolean(eng.has_chunk_local_coords());
       const propLayers = takeChunkProps(eng, req.cx, req.cz);
       const transfers = collectTransfers(propLayers);
       self.postMessage(
-        { id: req.id, ok: true, propLayers },
+        { id: req.id, ok: true, propLayers, isChunkLocal },
         { transfer: transfers },
+      );
+      return;
+    }
+
+    if (req.type === "minimapRegion") {
+      const rgba = eng.build_minimap_region_rgba?.(
+        req.centerX,
+        req.centerZ,
+        req.span,
+        req.pxSize,
+      );
+      if (!rgba || rgba.length === 0) {
+        self.postMessage({ id: req.id, ok: false });
+        return;
+      }
+      self.postMessage(
+        { id: req.id, ok: true, rgba },
+        { transfer: [rgba.buffer] },
       );
       return;
     }

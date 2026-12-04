@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
+import { floatingOrigin } from "../floatingOrigin";
 import {
   createTslWaterMaterial,
   createWaterDiscGeometry,
@@ -10,28 +11,48 @@ export class WaterSystem {
   private readonly group = new THREE.Group();
   private readonly bundle: WaterMaterialBundle;
   private readonly geometries: THREE.BufferGeometry[] = [];
+  private readonly lakes: Array<{ mesh: THREE.Mesh; x: number; z: number }> = [];
 
   constructor(scene: THREE.Scene) {
     this.bundle = createTslWaterMaterial();
-    const w = WORLD_CONFIG;
-    const specs = [
-      { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 6.2 },
-      { x: w.highlandLakeX, z: w.highlandLakeZ, r: w.highlandLakeRadius + 7.2 },
-    ];
+    if (!WORLD_CONFIG.infiniteWorld) {
+      const w = WORLD_CONFIG;
+      const specs = [
+        { x: w.oasisX, z: w.oasisZ, r: w.oasisRadius + 6.2 },
+        { x: w.highlandLakeX, z: w.highlandLakeZ, r: w.highlandLakeRadius + 7.2 },
+      ];
 
-    for (const sp of specs) {
-      const geom = createWaterDiscGeometry(sp.r, 40, 8);
-      this.geometries.push(geom);
+      for (const sp of specs) {
+        const geom = createWaterDiscGeometry(sp.r, 40, 8);
+        this.geometries.push(geom);
 
-      const mesh = new THREE.Mesh(geom, this.bundle.material);
-      mesh.position.set(sp.x, w.waterLevel, sp.z);
-      mesh.matrixAutoUpdate = false;
-      mesh.updateMatrix();
-      mesh.renderOrder = 2;
-      this.group.add(mesh);
+        const mesh = new THREE.Mesh(geom, this.bundle.material);
+        mesh.position.set(
+          sp.x - floatingOrigin.originX,
+          w.waterLevel,
+          sp.z - floatingOrigin.originZ,
+        );
+        mesh.matrixAutoUpdate = false;
+        mesh.updateMatrix();
+        mesh.renderOrder = 2;
+        this.group.add(mesh);
+        this.lakes.push({ mesh, x: sp.x, z: sp.z });
+      }
     }
 
     scene.add(this.group);
+  }
+
+  public updateOriginOffset(): void {
+    const y = WORLD_CONFIG.waterLevel;
+    for (const lake of this.lakes) {
+      lake.mesh.position.set(
+        lake.x - floatingOrigin.originX,
+        y,
+        lake.z - floatingOrigin.originZ,
+      );
+      lake.mesh.updateMatrix();
+    }
   }
 
   public update(
