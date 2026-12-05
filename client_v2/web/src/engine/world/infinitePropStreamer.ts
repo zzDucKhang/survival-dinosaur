@@ -139,7 +139,7 @@ export class InfinitePropStreamer {
 
     camera.getWorldDirection(this.camDirBuf);
     const camMovedSq = camera.position.distanceToSquared(this.lastCamPos);
-    const camRotated = this.camDirBuf.dot(this.lastCamDir) < 0.994;
+    const camRotated = this.camDirBuf.dot(this.lastCamDir) < 0.998;
     const fogChanged = Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;
 
     if (
@@ -147,7 +147,7 @@ export class InfinitePropStreamer {
       !this.originDirty &&
       !qualityChanged &&
       !fogChanged &&
-      camMovedSq <= 16 &&
+      camMovedSq <= 9 &&
       !camRotated
     ) {
       return;
@@ -245,8 +245,15 @@ export class InfinitePropStreamer {
 
     const ox = floatingOrigin.originX;
     const oz = floatingOrigin.originZ;
-    const camX = camera.position.x + ox;
-    const camZ = camera.position.z + oz;
+    const camRx = camera.position.x;
+    const camRz = camera.position.z;
+    const planes = this.frustum.planes;
+    const p0 = planes[0];
+    const p1 = planes[1];
+    const p2 = planes[2];
+    const p3 = planes[3];
+    const p4 = planes[4];
+    const p5 = planes[5];
 
     this.pool.beginBatch();
 
@@ -263,12 +270,6 @@ export class InfinitePropStreamer {
       );
       if (!this.frustum.intersectsBox(this.testBox)) continue;
 
-      const dx =
-        camX < rec.minX ? rec.minX - camX : camX > rec.maxX ? camX - rec.maxX : 0;
-      const dz =
-        camZ < rec.minZ ? rec.minZ - camZ : camZ > rec.maxZ ? camZ - rec.maxZ : 0;
-      const minDist = Math.hypot(dx, dz);
-
       const offsetX = (rec.isChunkLocal ? rec.minX : 0) - ox;
       const offsetZ = (rec.isChunkLocal ? rec.minZ : 0) - oz;
 
@@ -278,21 +279,48 @@ export class InfinitePropStreamer {
         const count = Math.floor(matrices.length / 16);
 
         const isRock = layerId === 0 || layerId === 1;
+        const isTree = layerId === 2 || layerId === 3;
         const isDetail = layerId >= 4;
         const nearDist = isDetail ? detailDist : isRock ? rockNear : treeNear;
         const farDist = isDetail ? detailDist : isRock ? rockFar : treeFar;
-        if (minDist > farDist) continue;
+        const nearDistSq = nearDist * nearDist;
+        const farDistSq = farDist * farDist;
+        const hasFar = this.pool.hasFarLod(layerId);
+        const margin = isTree ? 24 : isRock ? 7 : 4;
 
-        const lodKind =
-          minDist <= nearDist || !this.pool.hasFarLod(layerId) ? "near" : "far";
-        this.pool.pushChunkLayer(
-          layerId,
-          lodKind,
-          matrices,
-          count,
-          offsetX,
-          offsetZ,
-        );
+        for (let i = 0; i < count; i++) {
+          const o = i * 16;
+          const rx = matrices[o + 12] + offsetX;
+          const ry = matrices[o + 13];
+          const rz = matrices[o + 14] + offsetZ;
+          const testY = isTree ? ry + 6 : ry;
+
+          if (
+            p0.normal.x * rx + p0.normal.y * testY + p0.normal.z * rz + p0.constant < -margin ||
+            p1.normal.x * rx + p1.normal.y * testY + p1.normal.z * rz + p1.constant < -margin ||
+            p2.normal.x * rx + p2.normal.y * testY + p2.normal.z * rz + p2.constant < -margin ||
+            p3.normal.x * rx + p3.normal.y * testY + p3.normal.z * rz + p3.constant < -margin ||
+            p4.normal.x * rx + p4.normal.y * testY + p4.normal.z * rz + p4.constant < -margin ||
+            p5.normal.x * rx + p5.normal.y * testY + p5.normal.z * rz + p5.constant < -margin
+          ) {
+            continue;
+          }
+
+          const dxInst = rx - camRx;
+          const dzInst = rz - camRz;
+          const dSq = dxInst * dxInst + dzInst * dzInst;
+          if (dSq > farDistSq) continue;
+
+          const lodKind = dSq <= nearDistSq || !hasFar ? "near" : "far";
+          this.pool.pushSingleInstance(
+            layerId,
+            lodKind,
+            matrices,
+            i,
+            offsetX,
+            offsetZ,
+          );
+        }
       }
     }
 

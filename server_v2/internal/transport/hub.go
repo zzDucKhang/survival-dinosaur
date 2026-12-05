@@ -69,6 +69,13 @@ func (h *Hub) Broadcast(msg []byte) {
 
 // ForEachClient duyệt qua snapshot các client đang kết nối mà không giữ khóa Hub lúc gọi callback.
 func (h *Hub) ForEachClient(fn func(clientID string, send func([]byte))) {
+	h.ForEachSyncClient(func(clientID string, _ func() int, send func([]byte)) {
+		fn(clientID, send)
+	})
+}
+
+// ForEachSyncClient duyệt qua snapshot các client kèm hàm đọc độ dài hàng đợi gửi để chống dồn ứ SYNC.
+func (h *Hub) ForEachSyncClient(fn func(clientID string, queueLen func() int, send func([]byte))) {
 	h.mu.Lock()
 	if len(h.clients) == 0 {
 		h.mu.Unlock()
@@ -82,7 +89,7 @@ func (h *Hub) ForEachClient(fn func(clientID string, send func([]byte))) {
 
 	for _, client := range snapshot {
 		c := client
-		fn(c.ID, func(msg []byte) {
+		fn(c.ID, c.SendQueueLen, func(msg []byte) {
 			if !c.TrySend(msg) && !c.IsClosed() {
 				h.Unregister(c)
 			}

@@ -10,6 +10,7 @@ import type { MapWaypoint } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
+  cloneAsFloat32Geometry,
   disposeUnusedStandardMaps,
   simplifyGeometryCached,
 } from "../world/meshSimplify";
@@ -130,7 +131,7 @@ export class WorldItemsManager {
         const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
         const std = srcMat as THREE.MeshStandardMaterial;
 
-        const baseGeom = obj.geometry.clone();
+        const baseGeom = cloneAsFloat32Geometry(obj.geometry);
         baseGeom.applyMatrix4(obj.matrixWorld);
         baseGeom.computeBoundingBox();
         if (baseGeom.boundingBox) {
@@ -148,7 +149,7 @@ export class WorldItemsManager {
         const optGeom = await simplifyGeometryCached(
           this.math,
           baseGeom,
-          `${envManifest.fern}:food:${i}:1500:v3`,
+          `${envManifest.fern}:food:${i}:1500:v6`,
           1500,
           true,
         );

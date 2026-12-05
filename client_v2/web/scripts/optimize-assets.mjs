@@ -38,7 +38,8 @@ function hasToktx() {
 
 function runTransform(args) {
   execFileSync(NPX_BIN, ["-y", "@gltf-transform/cli", ...args], {
-    stdio: "inherit",
+    stdio: "inherit", shell: process.platform === "win32",
+    shell: process.platform === "win32",
   });
 }
 
@@ -66,8 +67,7 @@ function optimizeGlb(filePath, canKtx2) {
     "meshopt",
     "--texture-size",
     "1024",
-    "--simplify",
-    "false",
+    "--texture-compress", "webp", "--simplify", "false",
   ]);
 
   if (canKtx2) {

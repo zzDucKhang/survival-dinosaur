@@ -244,6 +244,62 @@ export class ChunkPropPool {
     return Boolean(group && (group.far.length > 0 || group.impostor !== null));
   }
 
+  public pushSingleInstance(
+    layerId: number,
+    lodKind: "near" | "far",
+    matrices: Float32Array,
+    srcIndex: number,
+    offsetX: number,
+    offsetZ: number,
+  ): void {
+    const group = this.layers.get(layerId);
+    if (!group) return;
+    const o = srcIndex * 16;
+
+    if (lodKind === "far" && group.impostor) {
+      const imp = group.impostor;
+      const start = imp.count;
+      const needed = start + 1;
+      this.ensureImpostorCapacity(imp, needed);
+      const posArr = imp.posAttr.array as Float32Array;
+      const fwdArr = imp.fwdAttr.array as Float32Array;
+
+      const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
+      const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
+      const fx = matrices[o + 8];
+      const fz = matrices[o + 10];
+      const fLen = Math.hypot(fx, fz) || 1;
+
+      const p4 = start * 4;
+      posArr[p4] = matrices[o + 12] + offsetX;
+      posArr[p4 + 1] = matrices[o + 13];
+      posArr[p4 + 2] = matrices[o + 14] + offsetZ;
+      posArr[p4 + 3] = sx;
+
+      const f3 = start * 3;
+      fwdArr[f3] = fx / fLen;
+      fwdArr[f3 + 1] = fz / fLen;
+      fwdArr[f3 + 2] = sy;
+      imp.count = needed;
+      return;
+    }
+
+    const targets = lodKind === "near" ? group.near : group.far;
+    for (const batch of targets) {
+      const start = batch.count;
+      const needed = start + 1;
+      this.ensureInstancedCapacity(batch, needed);
+      const dst = batch.mesh.instanceMatrix.array as Float32Array;
+      const doff = start * 16;
+      for (let k = 0; k < 16; k++) {
+        dst[doff + k] = matrices[o + k];
+      }
+      dst[doff + 12] += offsetX;
+      dst[doff + 14] += offsetZ;
+      batch.count = needed;
+    }
+  }
+
   public pushChunkLayer(
     layerId: number,
     lodKind: "near" | "far",

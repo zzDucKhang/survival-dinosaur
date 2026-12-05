@@ -162,7 +162,14 @@ export const useGameStore = create<GameStore>()((...a) => {
         }
         const incomingIds: string[] = [];
         for (const id in players) {
-          playersMutable[id] = players[id];
+          const prev = playersMutable[id];
+          const next = players[id];
+          if (prev) {
+            if (!next.name) next.name = prev.name;
+            if (!next.model) next.model = prev.model;
+            if (!next.diet) next.diet = prev.diet;
+          }
+          playersMutable[id] = next;
           incomingIds.push(id);
         }
 

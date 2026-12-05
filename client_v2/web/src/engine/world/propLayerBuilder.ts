@@ -4,7 +4,9 @@ import {
   mix,
   modelWorldMatrix,
   normalLocal,
+  texture,
   transformNormalToView,
+  uniform,
   varying,
   vec3,
 } from "three/tsl";
@@ -12,6 +14,7 @@ import { MeshLambertNodeMaterial } from "three/webgpu";
 import type { GameRenderer } from "../rendererFactory";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
+  cloneAsFloat32Geometry,
   disposeUnusedStandardMaps,
   getGeometryTriangleCount,
   simplifyGeometryCached,
@@ -49,6 +52,24 @@ function isExcludedMesh(name: string): boolean {
   return EXCLUDED_KEYWORDS.some((k) => low.includes(k));
 }
 
+const uFoliageNightLift = uniform(new THREE.Color(0, 0, 0));
+
+/** Đồng bộ độ nâng sáng ban đêm cho tán lá/bụi dương xỉ/cỏ dại để không bị đen kịt lúc 20:00–04:00. */
+export function syncFoliageNightLift(
+  dayFactor: number,
+  nvStrength: number,
+): void {
+  if (dayFactor >= 0.7 && nvStrength <= 0.01) {
+    uFoliageNightLift.value.setRGB(0, 0, 0);
+    return;
+  }
+  const nightT = Math.max(0, Math.min(1, (0.7 - dayFactor) / 0.55));
+  const r = 0.14 * nightT + 0.08 * nvStrength;
+  const g = 0.21 * nightT + 0.24 * nvStrength;
+  const b = 0.28 * nightT + 0.16 * nvStrength;
+  uFoliageNightLift.value.setRGB(r, g, b);
+}
+
 function createPropMaterial(
   color: THREE.Color,
   map: THREE.Texture | null,
@@ -84,6 +105,9 @@ function createPropMaterial(
   const worldNormal = normalLocal.transformDirection(modelWorldMatrix);
   const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.65));
   mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
+  const uTint = uniform(color.clone());
+  const colorSample = map ? texture(map).rgb.mul(uTint.rgb) : uTint.rgb;
+  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb);
   return mat;
 }
 
@@ -178,8 +202,12 @@ export async function prepareLayerSubMeshes(
   let offsetX = 0;
   let offsetY = 0;
   let offsetZ = 0;
-  // Giữ nguyên gốc (0, 0, 0) cho spruce_tree.glb để thân cây chính khớp 100% tâm va chạm; chỉ căn tâm cho đá/cây khác
-  if (cfg.layerId !== 2 && !anchorBox.isEmpty()) {
+  // Giữ nguyên gốc X/Z = 0 cho spruce_tree.glb để thân cây chính khớp 100% tâm va chạm; vẫn căn đáy Y=0 nếu min.y > 0.001
+  if (cfg.layerId === 2 && !anchorBox.isEmpty()) {
+    if (anchorBox.min.y > 0.001) {
+      offsetY = -anchorBox.min.y;
+    }
+  } else if (cfg.layerId !== 2 && !anchorBox.isEmpty()) {
     const refBox = hasTrunkBox ? trunkBox : anchorBox;
     offsetX = -(refBox.min.x + refBox.max.x) * 0.5;
     offsetZ = -(refBox.min.z + refBox.max.z) * 0.5;
@@ -194,7 +222,7 @@ export async function prepareLayerSubMeshes(
     const obj = keptMeshes[meshIdx];
     const srcMat = Array.isArray(obj.material) ? obj.material[0] : obj.material;
     const std = srcMat as THREE.MeshStandardMaterial;
-    const baseGeom = obj.geometry.clone();
+    const baseGeom = cloneAsFloat32Geometry(obj.geometry);
     baseGeom.applyMatrix4(obj.matrixWorld);
     if (offsetX !== 0 || offsetY !== 0 || offsetZ !== 0) {
       baseGeom.translate(offsetX, offsetY, offsetZ);
@@ -227,7 +255,7 @@ export async function prepareLayerSubMeshes(
     const nearGeom = await simplifyGeometryCached(
       math,
       baseGeom,
-      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v4`,
+      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v6`,
       cfg.nearTargetTris,
       useLeafMask,
     );
@@ -237,7 +265,7 @@ export async function prepareLayerSubMeshes(
       const candidate = await simplifyGeometryCached(
         math,
         baseGeom,
-        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v4`,
+        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v6`,
         cfg.farTargetTris,
         useLeafMask,
       );

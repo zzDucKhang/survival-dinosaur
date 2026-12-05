@@ -39,7 +39,38 @@ var (
 	}
 )
 
-func appendTreeTrunks(obstacles []RockObstacle, x, z, baseY, scale float64, r2, r3, r4 uint64, trunks [3][3]float64) []RockObstacle {
+func sampleTerrainMesh4m(x, z float64, seed uint64, waterLevel, chunkSize float64) float64 {
+	cs := chunkSize
+	if cs <= 0 {
+		cs = 64.0
+	}
+	cell := cs / 16.0
+	gx := math.Floor(x / cell)
+	gz := math.Floor(z / cell)
+	u := x/cell - gx
+	v := z/cell - gz
+	x0 := gx * cell
+	x1 := x0 + cell
+	z0 := gz * cell
+	z1 := z0 + cell
+	hD := GetTerrainHeightSeeded(x1, z0, seed, waterLevel)
+	hB := GetTerrainHeightSeeded(x0, z1, seed, waterLevel)
+	if u+v <= 1.0 {
+		hA := GetTerrainHeightSeeded(x0, z0, seed, waterLevel)
+		return hA + u*(hD-hA) + v*(hB-hA)
+	}
+	hC := GetTerrainHeightSeeded(x1, z1, seed, waterLevel)
+	return hC + (1.0-u)*(hB-hC) + (1.0-v)*(hD-hC)
+}
+
+func validateAndAppendTreeTrunks(
+	obstacles []RockObstacle,
+	x, z, scale, maxY, maxSpread float64,
+	isSwamp bool,
+	cfg domain.WorldConfig,
+	r2, r3, r4 uint64,
+	trunks [3][3]float64,
+) []RockObstacle {
 	yaw := float64(float32(HashToFloat01(r2) * 2.0 * math.Pi))
 	pitch := float64(float32(int(r3%5)-2) * 0.01)
 	roll := float64(float32(int(r4%3)-1) * 0.01)
@@ -51,18 +82,65 @@ func appendTreeTrunks(obstacles []RockObstacle, x, z, baseY, scale float64, r2, 
 	m8 := (sY * cX) * scale
 	m10 := (cY * cX) * scale
 
-	for _, t := range trunks {
+	waterClearance := cfg.WaterLevel + 0.22
+	if isSwamp {
+		waterClearance = cfg.WaterLevel + 0.05
+	}
+
+	minAll := math.Inf(1)
+	maxEff := math.Inf(-1)
+	var trunkCoords [3][3]float64
+
+	for idx, t := range trunks {
+		tx := x + t[0]*m0 + t[1]*m8
+		tz := z + t[0]*m2 + t[1]*m10
+		hRaw := GetTerrainHeightSeeded(tx, tz, cfg.WorldSeed, cfg.WaterLevel)
+		hMesh := sampleTerrainMesh4m(tx, tz, cfg.WorldSeed, cfg.WaterLevel, cfg.ChunkSize)
+		hEff := math.Min(hRaw, hMesh)
+
+		h1 := sampleTerrainMesh4m(tx-1.2, tz, cfg.WorldSeed, cfg.WaterLevel, cfg.ChunkSize)
+		h2 := sampleTerrainMesh4m(tx+1.2, tz, cfg.WorldSeed, cfg.WaterLevel, cfg.ChunkSize)
+		h3 := sampleTerrainMesh4m(tx, tz-1.2, cfg.WorldSeed, cfg.WaterLevel, cfg.ChunkSize)
+		h4 := sampleTerrainMesh4m(tx, tz+1.2, cfg.WorldSeed, cfg.WaterLevel, cfg.ChunkSize)
+		trunkMinH := math.Min(hEff, math.Min(math.Min(h1, h2), math.Min(h3, h4)))
+
+		if trunkMinH < waterClearance || hEff > maxY {
+			return obstacles
+		}
+		if !isSwamp {
+			if IsUnderWaterSeeded(tx-2.5, tz, cfg.WorldSeed, cfg.WaterLevel) ||
+				IsUnderWaterSeeded(tx+2.5, tz, cfg.WorldSeed, cfg.WaterLevel) ||
+				IsUnderWaterSeeded(tx, tz-2.5, cfg.WorldSeed, cfg.WaterLevel) ||
+				IsUnderWaterSeeded(tx, tz+2.5, cfg.WorldSeed, cfg.WaterLevel) {
+				return obstacles
+			}
+		}
+
+		if trunkMinH < minAll {
+			minAll = trunkMinH
+		}
+		if hEff > maxEff {
+			maxEff = hEff
+		}
 		r := t[2] * scale
 		if r < 0.22 {
 			r = 0.22
 		}
+		trunkCoords[idx] = [3]float64{tx, tz, r}
+	}
+
+	if maxEff-minAll > maxSpread {
+		return obstacles
+	}
+
+	for _, tc := range trunkCoords {
 		obstacles = append(obstacles, RockObstacle{
-			X:       x + t[0]*m0 + t[1]*m8,
-			Z:       z + t[0]*m2 + t[1]*m10,
-			Radius:  r,
-			BaseY:   baseY,
-			TopY:    baseY + 25.0,
-			GroundY: baseY,
+			X:       tc[0],
+			Z:       tc[1],
+			Radius:  tc[2],
+			BaseY:   minAll,
+			TopY:    minAll + 25.0,
+			GroundY: minAll,
 			IsTree:  true,
 		})
 	}
@@ -224,7 +302,9 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 				if fp.hMax-fp.hMin > 2.8+s*0.15 {
 					continue
 				}
-				obstacles = appendTreeTrunks(obstacles, x, z, fp.hMin, s, r2, r3, r4, spruceTrunks)
+				obstacles = validateAndAppendTreeTrunks(
+					obstacles, x, z, s, maxY, 0.85, biome.ID == BiomeSwamp, cfg, r2, r3, r4, spruceTrunks,
+				)
 				continue
 			}
 
@@ -248,7 +328,9 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 				if fp.hMax-fp.hMin > 2.6+s*0.05 {
 					continue
 				}
-				obstacles = appendTreeTrunks(obstacles, x, z, fp.hMin, s, r2, r3, r4, pineTrunks)
+				obstacles = validateAndAppendTreeTrunks(
+					obstacles, x, z, s, maxY, 0.65, biome.ID == BiomeSwamp, cfg, r2, r3, r4, pineTrunks,
+				)
 			}
 		}
 	}

@@ -41,6 +41,7 @@ export const VitalsPanel: React.FC = () => {
         bottom: "22px",
         left: "50%",
         transform: "translateX(-50%)",
+        maxWidth: "calc(100vw - 24px)",
         display: "flex",
         flexDirection: "column",
         alignItems: "center",

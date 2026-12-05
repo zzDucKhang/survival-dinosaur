@@ -28,6 +28,7 @@ type ViewerSyncState struct {
 	LastBloodVersion uint64
 	FoodInitialized  bool
 	BloodInitialized bool
+	KnownEntities    map[string]string
 }
 
 type MemoryStore struct {
@@ -137,19 +138,6 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 		vx, vz = viewer.X, viewer.Z
 	}
 
-	pSnap := make(map[string]*protocol.PlayerDTO, len(s.Entities))
-	for id, e := range s.Entities {
-		if id == viewerID || !e.IsAI {
-			pSnap[id] = protocol.EntityToDTO(e)
-			continue
-		}
-		dx := e.X - vx
-		dz := e.Z - vz
-		if dx*dx+dz*dz <= AOIEntityRadiusSq {
-			pSnap[id] = protocol.EntityToDTO(e)
-		}
-	}
-
 	// Không tạo ViewerSyncState khi viewer chưa JOIN hoặc vừa bị RemovePlayer (tránh leak bộ nhớ).
 	var vs *ViewerSyncState
 	needFoods := forceAux || s.FoodsDirty
@@ -157,14 +145,52 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 	if hasViewer {
 		vs = s.ViewerSync[viewerID]
 		if vs == nil {
-			vs = &ViewerSyncState{}
+			vs = &ViewerSyncState{
+				KnownEntities: make(map[string]string, 32),
+			}
 			s.ViewerSync[viewerID] = vs
+		} else if vs.KnownEntities == nil {
+			vs.KnownEntities = make(map[string]string, 32)
 		}
 		movedFood := !vs.FoodInitialized || (vx-vs.LastFoodX)*(vx-vs.LastFoodX)+(vz-vs.LastFoodZ)*(vz-vs.LastFoodZ) > AOIMoveRefreshSq
 		needFoods = needFoods || vs.LastFoodsVersion != s.FoodsVersion || movedFood
 
 		movedBlood := !vs.BloodInitialized || (vx-vs.LastBloodX)*(vx-vs.LastBloodX)+(vz-vs.LastBloodZ)*(vz-vs.LastBloodZ) > AOIMoveRefreshSq
 		needBlood = needBlood || vs.LastBloodVersion != s.BloodVersion || movedBlood
+	}
+
+	pSnap := make(map[string]*protocol.PlayerDTO, len(s.Entities))
+	for id, e := range s.Entities {
+		if id != viewerID && e.IsAI {
+			dx := e.X - vx
+			dz := e.Z - vz
+			if dx*dx+dz*dz > AOIEntityRadiusSq {
+				continue
+			}
+		}
+		dto := protocol.EntityToDTO(e)
+		if vs != nil {
+			sig := e.Name + "|" + e.Model + "|" + e.Diet
+			if !forceAux {
+				if prevSig, known := vs.KnownEntities[id]; known && prevSig == sig {
+					dto.Name = ""
+					dto.Model = ""
+					dto.Diet = ""
+				} else {
+					vs.KnownEntities[id] = sig
+				}
+			} else {
+				vs.KnownEntities[id] = sig
+			}
+		}
+		pSnap[id] = dto
+	}
+	if vs != nil {
+		for knownID := range vs.KnownEntities {
+			if _, ok := pSnap[knownID]; !ok {
+				delete(vs.KnownEntities, knownID)
+			}
+		}
 	}
 
 	var fSnap map[string]*protocol.WorldFoodDTO

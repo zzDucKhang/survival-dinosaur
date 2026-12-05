@@ -10,12 +10,17 @@ import { floatingOrigin } from "../floatingOrigin";
 
 const SCENT_DURATION = 6.5;
 const MAX_BEACONS = 64;
+const MAX_WATER_BEACONS = 3;
+const WATER_SCAN_RADII = [18, 36, 60, 90, 125, 165];
+const WATER_SCAN_ANGLES = 16;
+const WATER_MIN_SEP_SQ = 35 * 35;
 
 function createBeaconInstanced(
   geom: THREE.BufferGeometry,
   mat: THREE.Material,
+  capacity = MAX_BEACONS,
 ): THREE.InstancedMesh {
-  const inst = new THREE.InstancedMesh(geom, mat, MAX_BEACONS);
+  const inst = new THREE.InstancedMesh(geom, mat, capacity);
   inst.count = 0;
   inst.frustumCulled = false;
   inst.visible = false;
@@ -81,6 +86,8 @@ export class ScentFxManager {
   private readonly meatInst: THREE.InstancedMesh;
   private readonly plantInst: THREE.InstancedMesh;
   private readonly bloodInst: THREE.InstancedMesh;
+  private readonly infiniteWaterInst: THREE.InstancedMesh;
+  private readonly infiniteWaterPoints: Array<{ x: number; z: number }> = [];
   private readonly foodGroundY = new Map<string, number>();
   private readonly bloodGroundY = new Map<string, number>();
   private readonly mat4 = new THREE.Matrix4();
@@ -88,6 +95,9 @@ export class ScentFxManager {
   private wasActive = false;
   private lastFoodsVer = -1;
   private lastBloodVer = -1;
+  private lastWaterScanX = 99999;
+  private lastWaterScanZ = 99999;
+  private waterOriginDirty = true;
 
   constructor(scene: THREE.Scene, math: IWorldMathEngine) {
     this.scene = scene;
@@ -108,7 +118,17 @@ export class ScentFxManager {
     this.meatInst = createBeaconInstanced(this.foodGeom, this.meatMat);
     this.plantInst = createBeaconInstanced(this.foodGeom, this.plantMat);
     this.bloodInst = createBeaconInstanced(this.bloodGeom, this.bloodMat);
-    this.scene.add(this.meatInst, this.plantInst, this.bloodInst);
+    this.infiniteWaterInst = createBeaconInstanced(
+      this.waterGeom,
+      this.waterMat,
+      MAX_WATER_BEACONS,
+    );
+    this.scene.add(
+      this.meatInst,
+      this.plantInst,
+      this.bloodInst,
+      this.infiniteWaterInst,
+    );
   }
 
   private syncWaterGroupPositions(): void {
@@ -127,7 +147,39 @@ export class ScentFxManager {
   public invalidateOrigin(): void {
     this.lastFoodsVer = -1;
     this.lastBloodVer = -1;
+    this.waterOriginDirty = true;
     this.syncWaterGroupPositions();
+  }
+
+  private scanInfiniteWater(px: number, pz: number): void {
+    this.infiniteWaterPoints.length = 0;
+    this.lastWaterScanX = px;
+    this.lastWaterScanZ = pz;
+
+    for (let rIdx = 0; rIdx < WATER_SCAN_RADII.length; rIdx++) {
+      const r = WATER_SCAN_RADII[rIdx];
+      const angleOffset = (rIdx % 2) * (Math.PI / WATER_SCAN_ANGLES);
+      for (let a = 0; a < WATER_SCAN_ANGLES; a++) {
+        const ang = (a / WATER_SCAN_ANGLES) * Math.PI * 2 + angleOffset;
+        const wx = px + Math.cos(ang) * r;
+        const wz = pz + Math.sin(ang) * r;
+        if (!this.math.is_under_water(wx, wz)) continue;
+
+        let tooClose = false;
+        for (const existing of this.infiniteWaterPoints) {
+          const dx = wx - existing.x;
+          const dz = wz - existing.z;
+          if (dx * dx + dz * dz < WATER_MIN_SEP_SQ) {
+            tooClose = true;
+            break;
+          }
+        }
+        if (tooClose) continue;
+
+        this.infiniteWaterPoints.push({ x: wx, z: wz });
+        if (this.infiniteWaterPoints.length >= MAX_WATER_BEACONS) return;
+      }
+    }
   }
 
   public update(
@@ -146,6 +198,7 @@ export class ScentFxManager {
         this.meatInst.visible = false;
         this.plantInst.visible = false;
         this.bloodInst.visible = false;
+        this.infiniteWaterInst.visible = false;
         this.wasActive = false;
       }
       return;
@@ -161,6 +214,29 @@ export class ScentFxManager {
 
     const justActivated = !this.wasActive;
     this.wasActive = true;
+
+    if (WORLD_CONFIG.infiniteWorld) {
+      const movedFar =
+        Math.hypot(
+          playerPos.x - this.lastWaterScanX,
+          playerPos.z - this.lastWaterScanZ,
+        ) > 24;
+      if (justActivated || movedFar) {
+        this.scanInfiniteWater(playerPos.x, playerPos.z);
+        this.waterOriginDirty = true;
+      }
+      if (this.waterOriginDirty) {
+        this.waterOriginDirty = false;
+        for (let i = 0; i < this.infiniteWaterPoints.length; i++) {
+          const p = this.infiniteWaterPoints[i];
+          this.mat4.makeTranslation(p.x - ox, 24, p.z - oz);
+          this.infiniteWaterInst.setMatrixAt(i, this.mat4);
+        }
+        commitRange(this.infiniteWaterInst, this.infiniteWaterPoints.length);
+      } else if (justActivated) {
+        this.infiniteWaterInst.visible = this.infiniteWaterInst.count > 0;
+      }
+    }
 
     if (localEngineMutable.foodsVersion !== this.lastFoodsVer) {
       this.lastFoodsVer = localEngineMutable.foodsVersion;
@@ -230,6 +306,7 @@ export class ScentFxManager {
       this.meatInst,
       this.plantInst,
       this.bloodInst,
+      this.infiniteWaterInst,
     );
     this.ringGeom.dispose();
     this.ringMat.dispose();

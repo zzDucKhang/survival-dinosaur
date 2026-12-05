@@ -22,7 +22,7 @@ function shadowConfigFor(quality: GraphicsQuality): {
 } {
   if (quality === "high") return { mapSize: 1536, maxFar: 195 };
   if (quality === "medium") return { mapSize: 1024, maxFar: 150 };
-  return { mapSize: 512, maxFar: 115 };
+  return { mapSize: 512, maxFar: 65 };
 }
 
 export class ShadowCascadeSystem {
@@ -63,6 +63,12 @@ export class ShadowCascadeSystem {
     this.csm.fade = true;
     (this.sunLight.shadow as unknown as { shadowNode?: CSMShadowNode }).shadowNode =
       this.csm;
+    if (initialQuality === "low" && this.csm.lights.length > 1) {
+      this.csm.lights[1].castShadow = false;
+      if (this.csm.lights[1].shadow) {
+        this.csm.lights[1].shadow.needsUpdate = false;
+      }
+    }
 
     this.scene.add(this.sunLight, this.sunLight.target);
     this.lastFov = camera.fov;
@@ -86,7 +92,7 @@ export class ShadowCascadeSystem {
       const sh = light.shadow;
       if (!sh) continue;
       sh.autoUpdate = false;
-      sh.needsUpdate = true;
+      sh.needsUpdate = light.castShadow;
     }
   }
 
@@ -114,6 +120,13 @@ export class ShadowCascadeSystem {
         if (sh.map) {
           sh.map.dispose();
           sh.map = null;
+        }
+      }
+      if (this.csm.lights.length > 1) {
+        const second = this.csm.lights[1];
+        second.castShadow = quality !== "low";
+        if (quality === "low" && second.shadow) {
+          second.shadow.needsUpdate = false;
         }
       }
       frustumDirty = true;

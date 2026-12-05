@@ -45,7 +45,8 @@ export const ActionBar: React.FC = () => {
         alignItems: "center",
         flexWrap: "wrap",
         justifyContent: "center",
-        gap: "8px",
+        maxWidth: "calc(100vw - 24px)",
+        gap: "6px",
         pointerEvents: "auto",
       }}
     >
@@ -64,10 +65,13 @@ export const ActionBar: React.FC = () => {
             ? "1px solid #fbbf24"
             : "1px solid rgba(148, 163, 184, 0.3)",
           color: canUseSpecial ? "#fffbeb" : "#cbd5e1",
-          padding: "6px 14px",
+          padding: "6px 12px",
           borderRadius: "999px",
           fontSize: "12px",
           fontWeight: 800,
+          maxWidth: "100%",
+          whiteSpace: "normal",
+          textAlign: "center",
           cursor: canUseSpecial ? "pointer" : "not-allowed",
           boxShadow: canUseSpecial
             ? "0 4px 16px rgba(245, 158, 11, 0.45)"
@@ -102,10 +106,13 @@ export const ActionBar: React.FC = () => {
             background: "rgba(15, 23, 42, 0.88)",
             border: "1px solid #38bdf8",
             color: "#7dd3fc",
-            padding: "6px 14px",
+            padding: "6px 12px",
             borderRadius: "999px",
             fontSize: "12px",
             fontWeight: 800,
+            maxWidth: "100%",
+            whiteSpace: "normal",
+            textAlign: "center",
             cursor: "pointer",
             boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
           }}
@@ -151,6 +158,9 @@ export const ActionBar: React.FC = () => {
             borderRadius: "999px",
             fontSize: "11.5px",
             fontWeight: 800,
+            maxWidth: "100%",
+            whiteSpace: "normal",
+            textAlign: "center",
           }}
         >
           ⚔️ Giao chiến ({combatTimerLeft}s nữa hồi +5 HP/s)

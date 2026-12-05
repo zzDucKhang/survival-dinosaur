@@ -1,5 +1,6 @@
-import React, { useState } from "react";
+import React, { useEffect, useState } from "react";
 import { DINO_LIST } from "../../config/species";
+import { preloadSpecies } from "../../engine/entities/dinoMaterials";
 import { ipcSocket } from "../../services/ipcSocket";
 import { useGameStore } from "../../store/useGameStore";
 import type { DinoModelType } from "../../types";
@@ -12,6 +13,10 @@ export const LoginScreen: React.FC = () => {
   const setSelectedModel = useGameStore((s) => s.setSelectedModel);
   const [nameInput, setNameInput] = useState(myName || "Apex Predator");
   const [submitting, setSubmitting] = useState(false);
+
+  useEffect(() => {
+    void preloadSpecies(selectedModel);
+  }, [selectedModel]);
 
   const handleStartGame = (e: React.FormEvent) => {
     e.preventDefault();

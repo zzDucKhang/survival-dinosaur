@@ -140,6 +140,7 @@ fn try_thin_foliage_components(
 
     let mut root_to_comp = vec![u32::MAX; vert_count];
     let mut tri_comp = vec![0u32; tri_count];
+    let mut comp_tris: Vec<u32> = Vec::new();
     let mut comp_count = 0usize;
 
     for t in 0..tri_count {
@@ -152,9 +153,11 @@ fn try_thin_foliage_components(
         if cid == u32::MAX {
             cid = comp_count as u32;
             root_to_comp[ra] = cid;
+            comp_tris.push(0);
             comp_count += 1;
         }
         tri_comp[t] = cid;
+        comp_tris[cid as usize] += 1;
     }
 
     // Chỉ dùng lọc cụm lá khi mô hình có nhiều mảnh lá/kim rời nhau (vd: pine_sapling 25k, spruce 622, fern 53)
@@ -195,9 +198,15 @@ fn try_thin_foliage_components(
     let span_x = (max_p[0] - min_p[0]).max(1e-4);
     let span_y = (max_p[1] - min_p[1]).max(1e-4);
     let span_z = (max_p[2] - min_p[2]).max(1e-4);
+    let axis_x = (min_p[0] + max_p[0]) * 0.5;
+    let axis_z = (min_p[2] + max_p[2]) * 0.5;
 
     let mut comp_centroids = vec![[0.0f32; 3]; comp_count];
-    let mut morton_list: Vec<(u32, usize)> = Vec::with_capacity(comp_count);
+    let mut is_large_comp = vec![false; comp_count];
+    let mut keep_comp = vec![false; comp_count];
+    let mut large_tris = 0u32;
+    let mut small_tris = 0u32;
+    let mut small_comps: Vec<(u32, f32, usize)> = Vec::new();
 
     for ci in 0..comp_count {
         let n = comp_vcnt[ci].max(1) as f64;
@@ -206,26 +215,48 @@ fn try_thin_foliage_components(
         let cz = (comp_sum_z[ci] / n) as f32;
         comp_centroids[ci] = [cx, cy, cz];
 
-        let qx = (((cx - min_p[0]) / span_x).clamp(0.0, 1.0) * 1023.0) as u32;
-        let qy = (((cy - min_p[1]) / span_y).clamp(0.0, 1.0) * 1023.0) as u32;
-        let qz = (((cz - min_p[2]) / span_z).clamp(0.0, 1.0) * 1023.0) as u32;
-        let code = expand_morton_10(qx) | (expand_morton_10(qy) << 1) | (expand_morton_10(qz) << 2);
-        morton_list.push((code, ci));
+        if comp_tris[ci] >= 12 {
+            is_large_comp[ci] = true;
+            keep_comp[ci] = true;
+            large_tris += comp_tris[ci];
+        } else {
+            small_tris += comp_tris[ci];
+            let qx = (((cx - min_p[0]) / span_x).clamp(0.0, 1.0) * 1023.0) as u32;
+            let qy = (((cy - min_p[1]) / span_y).clamp(0.0, 1.0) * 1023.0) as u32;
+            let qz = (((cz - min_p[2]) / span_z).clamp(0.0, 1.0) * 1023.0) as u32;
+            let code =
+                expand_morton_10(qx) | (expand_morton_10(qy) << 1) | (expand_morton_10(qz) << 2);
+            let dx = cx - axis_x;
+            let dz = cz - axis_z;
+            small_comps.push((code, dx * dx + dz * dz, ci));
+        }
     }
 
-    morton_list.sort_unstable_by_key(|item| item.0);
+    let small_count = small_comps.len();
+    if small_count == 0 {
+        return None;
+    }
 
-    let avg_tris = (tri_count as f32 / comp_count as f32).max(1.0);
-    let desired_comps = ((target_tris as f32 / avg_tris).round() as usize).clamp(12, comp_count);
-    let keep_ratio = desired_comps as f32 / comp_count as f32;
-    let puff = (1.0 / keep_ratio.powf(0.24)).clamp(1.0, 1.78);
+    let small_target = target_tris.saturating_sub(large_tris);
+    let avg_small_tris = (small_tris as f32 / small_count as f32).max(1.0);
+    let desired_small =
+        ((small_target as f32 / avg_small_tris).round() as usize).clamp(1.min(small_count), small_count);
+    let keep_ratio = desired_small as f32 / small_count as f32;
+    let puff = (1.0 / keep_ratio.powf(0.24)).clamp(1.0, 1.24);
 
-    let mut keep_comp = vec![false; comp_count];
-    for (sorted_idx, &(_, ci)) in morton_list.iter().enumerate() {
-        let b0 = (sorted_idx * desired_comps) / comp_count;
-        let b1 = ((sorted_idx + 1) * desired_comps) / comp_count;
-        if b1 > b0 {
+    if small_count < 64 {
+        small_comps.sort_unstable_by(|a, b| a.1.total_cmp(&b.1));
+        for &(_, _, ci) in small_comps.iter().take(desired_small) {
             keep_comp[ci] = true;
+        }
+    } else {
+        small_comps.sort_unstable_by_key(|item| item.0);
+        for (sorted_idx, &(_, _, ci)) in small_comps.iter().enumerate() {
+            let b0 = (sorted_idx * desired_small) / small_count;
+            let b1 = ((sorted_idx + 1) * desired_small) / small_count;
+            if b1 > b0 {
+                keep_comp[ci] = true;
+            }
         }
     }
 
@@ -242,6 +273,7 @@ fn try_thin_foliage_components(
             continue;
         }
         let centroid = comp_centroids[ci];
+        let comp_puff = if is_large_comp[ci] { 1.0 } else { puff };
         let a = indices[t * 3] as usize;
         let b = indices[t * 3 + 1] as usize;
         let c = indices[t * 3 + 2] as usize;
@@ -255,9 +287,9 @@ fn try_thin_foliage_components(
                 mapped = (out_pos.len() / 3) as u32;
                 old_to_new[orig] = mapped;
 
-                let px = centroid[0] + (positions[orig * 3] - centroid[0]) * puff;
-                let py = centroid[1] + (positions[orig * 3 + 1] - centroid[1]) * puff;
-                let pz = centroid[2] + (positions[orig * 3 + 2] - centroid[2]) * puff;
+                let px = centroid[0] + (positions[orig * 3] - centroid[0]) * comp_puff;
+                let py = centroid[1] + (positions[orig * 3 + 1] - centroid[1]) * comp_puff;
+                let pz = centroid[2] + (positions[orig * 3 + 2] - centroid[2]) * comp_puff;
                 out_pos.extend_from_slice(&[px, py, pz]);
 
                 if has_normals {

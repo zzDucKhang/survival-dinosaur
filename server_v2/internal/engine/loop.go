@@ -21,6 +21,11 @@ type Broadcaster interface {
 	ClientCount() int
 }
 
+type SyncBroadcaster interface {
+	Broadcaster
+	ForEachSyncClient(fn func(clientID string, queueLen func() int, send func([]byte)))
+}
+
 type DeathCallback func(target, attacker *domain.Entity, cause string, now time.Time)
 
 type BotController interface {
@@ -106,8 +111,8 @@ func (e *GameEngine) AddChatMessage(sender, text string, isSystem bool) {
 	if trimmed == "" {
 		return
 	}
-	if len(trimmed) > 140 {
-		trimmed = trimmed[:140]
+	if runes := []rune(trimmed); len(runes) > 140 {
+		trimmed = string(runes[:140])
 	}
 	e.store.Lock()
 	defer e.store.Unlock()
@@ -150,13 +155,15 @@ func (e *GameEngine) Start(ctx context.Context, hub Broadcaster) {
 }
 
 type clientSyncTarget struct {
-	id   string
-	send func([]byte)
+	id       string
+	queueLen func() int
+	send     func([]byte)
 }
 
 type queuedClientSync struct {
-	send func([]byte)
-	msg  protocol.OutboundMessage
+	queueLen func() int
+	send     func([]byte)
+	msg      protocol.OutboundMessage
 }
 
 func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
@@ -165,9 +172,15 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 	var targets []clientSyncTarget
 	if hub.ClientCount() > 0 {
 		targets = make([]clientSyncTarget, 0, hub.ClientCount())
-		hub.ForEachClient(func(clientID string, send func([]byte)) {
-			targets = append(targets, clientSyncTarget{id: clientID, send: send})
-		})
+		if sb, ok := hub.(SyncBroadcaster); ok {
+			sb.ForEachSyncClient(func(clientID string, queueLen func() int, send func([]byte)) {
+				targets = append(targets, clientSyncTarget{id: clientID, queueLen: queueLen, send: send})
+			})
+		} else {
+			hub.ForEachClient(func(clientID string, send func([]byte)) {
+				targets = append(targets, clientSyncTarget{id: clientID, send: send})
+			})
+		}
 	}
 
 	e.store.Lock()
@@ -197,14 +210,19 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 	outbound := make([]queuedClientSync, 0, len(targets))
 	for _, t := range targets {
 		outbound = append(outbound, queuedClientSync{
-			send: t.send,
-			msg:  e.store.BuildClientSyncLocked(t.id, forceAux),
+			queueLen: t.queueLen,
+			send:     t.send,
+			msg:      e.store.BuildClientSyncLocked(t.id, forceAux),
 		})
 	}
 	e.store.ClearPendingTickBuffersLocked()
 	e.store.Unlock()
 
 	for i := range outbound {
+		hasPriority := len(outbound[i].msg.Events) > 0 || len(outbound[i].msg.Chats) > 0
+		if !hasPriority && outbound[i].queueLen != nil && outbound[i].queueLen() > 4 {
+			continue
+		}
 		payload, err := json.Marshal(outbound[i].msg)
 		if err != nil {
 			continue

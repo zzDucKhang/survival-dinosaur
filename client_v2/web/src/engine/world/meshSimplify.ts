@@ -28,6 +28,40 @@ export function getGeometryTriangleCount(geom: THREE.BufferGeometry): number {
   return geom.index ? Math.floor(geom.index.count / 3) : Math.floor(pos.count / 3);
 }
 
+function copyFloat32Attr(
+  src: THREE.BufferGeometry,
+  name: string,
+  itemSize: 2 | 3,
+): THREE.BufferAttribute | null {
+  const attr = src.getAttribute(name);
+  if (!attr || attr.count === 0) return null;
+  const arr = new Float32Array(attr.count * itemSize);
+  for (let i = 0; i < attr.count; i++) {
+    const o = i * itemSize;
+    arr[o] = attr.getX(i);
+    arr[o + 1] = attr.getY(i);
+    if (itemSize === 3) arr[o + 2] = attr.getZ(i);
+  }
+  return new THREE.BufferAttribute(arr, itemSize);
+}
+
+/** Giải nén hình học lượng tử hóa (KHR_mesh_quantization / InterleavedBuffer) sang Float32Array chuẩn. */
+export function cloneAsFloat32Geometry(
+  src: THREE.BufferGeometry,
+): THREE.BufferGeometry {
+  const geom = new THREE.BufferGeometry();
+  const pos = copyFloat32Attr(src, "position", 3);
+  if (pos) geom.setAttribute("position", pos);
+  const norm = copyFloat32Attr(src, "normal", 3);
+  if (norm) geom.setAttribute("normal", norm);
+  const uv = copyFloat32Attr(src, "uv", 2);
+  if (uv) geom.setAttribute("uv", uv);
+  if (src.index) {
+    geom.setIndex(src.index.clone());
+  }
+  return geom;
+}
+
 function extractRawMeshBuffers(srcGeom: THREE.BufferGeometry): {
   positions: Float32Array;
   normals: Float32Array;

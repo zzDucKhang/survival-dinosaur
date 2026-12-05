@@ -39,6 +39,10 @@ func (c *Client) GetName() string {
 	return name
 }
 
+func (c *Client) SendQueueLen() int {
+	return len(c.Send)
+}
+
 func (c *Client) TrySend(msg []byte) bool {
 	c.sendMu.Lock()
 	defer c.sendMu.Unlock()

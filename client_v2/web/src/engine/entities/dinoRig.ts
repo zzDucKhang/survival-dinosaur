@@ -35,6 +35,10 @@ export class DinoRig {
   private disposed = false;
   private quality: GraphicsQuality;
   private isFarLod = false;
+  private proxyGroup: THREE.Group | null = null;
+  private proxyGeoms: THREE.BufferGeometry[] = [];
+  private proxyMat: THREE.Material | null = null;
+  private retryTimer: number | null = null;
 
   private readonly boundMeshes: Array<{
     mesh: THREE.Mesh;
@@ -55,6 +59,7 @@ export class DinoRig {
     speciesId: string,
     cache: DinoAssetCache,
     initialQuality: GraphicsQuality = "low",
+    priorityLoad = false,
   ) {
     this.cache = cache;
     this.quality = initialQuality;
@@ -81,21 +86,82 @@ export class DinoRig {
     this.hpGroup.add(hpBg, this.hpFillMesh);
     this.hpGroup.visible = false;
 
-    this.holder.visible = false;
+    this.buildProxyMesh(spec.diet);
     this.slopePivot.add(this.holder, this.shadow);
     this.root.add(this.slopePivot, this.hpGroup);
 
-    void cache
-      .loadSpecies(this.speciesId)
+    this.loadModel(priorityLoad, priorityLoad);
+  }
+
+  private loadModel(priorityLoad: boolean, canRetry: boolean): void {
+    void this.cache
+      .loadSpecies(this.speciesId, priorityLoad)
       .then((gltf) => {
         if (!this.disposed) this.attachModel(gltf);
       })
       .catch((err) => {
         console.warn(`[DinoRig] Lỗi tải model ${this.speciesId}:`, err);
+        if (!this.disposed && canRetry && this.retryTimer === null) {
+          this.retryTimer = window.setTimeout(() => {
+            this.retryTimer = null;
+            if (!this.disposed) {
+              this.loadModel(true, false);
+            }
+          }, 1000);
+        }
       });
   }
 
+  private buildProxyMesh(diet: string): void {
+    const sz = Math.max(1.4, this.targetSize);
+    const bodyLen = sz * 0.55;
+    const bodyH = sz * 0.24;
+    const bodyW = sz * 0.22;
+
+    const mat = new THREE.MeshLambertMaterial({
+      color: diet === "carnivore" ? 0x8b2626 : 0x4d7c3f,
+    });
+    const group = new THREE.Group();
+
+    const bodyGeom = new THREE.BoxGeometry(bodyW, bodyH, bodyLen);
+    const body = new THREE.Mesh(bodyGeom, mat);
+    body.position.set(0, sz * 0.34, 0);
+
+    const headGeom = new THREE.BoxGeometry(bodyW * 0.72, bodyH * 0.72, bodyLen * 0.38);
+    const head = new THREE.Mesh(headGeom, mat);
+    head.position.set(0, sz * 0.44, bodyLen * 0.62);
+
+    const tailGeom = new THREE.BoxGeometry(bodyW * 0.42, bodyH * 0.44, bodyLen * 0.65);
+    const tail = new THREE.Mesh(tailGeom, mat);
+    tail.position.set(0, sz * 0.32, -bodyLen * 0.68);
+
+    const legGeom = new THREE.BoxGeometry(bodyW * 0.34, sz * 0.3, bodyW * 0.36);
+    const legL = new THREE.Mesh(legGeom, mat);
+    legL.position.set(-bodyW * 0.36, sz * 0.15, 0);
+    const legR = new THREE.Mesh(legGeom, mat);
+    legR.position.set(bodyW * 0.36, sz * 0.15, 0);
+
+    group.add(body, head, tail, legL, legR);
+    this.holder.add(group);
+    this.holder.visible = true;
+    this.proxyGroup = group;
+    this.proxyGeoms = [bodyGeom, headGeom, tailGeom, legGeom];
+    this.proxyMat = mat;
+  }
+
+  private clearProxyMesh(): void {
+    if (this.proxyGroup) {
+      this.holder.remove(this.proxyGroup);
+      this.proxyGroup = null;
+    }
+    for (const g of this.proxyGeoms) g.dispose();
+    this.proxyGeoms.length = 0;
+    this.proxyMat?.dispose();
+    this.proxyMat = null;
+  }
+
   private attachModel(gltf: GLTF): void {
+    this.clearProxyMesh();
     const cloned = cloneSkinned(gltf.scene);
     this.boundMeshes.length = 0;
     cloned.traverse((obj) => {
@@ -108,10 +174,15 @@ export class DinoRig {
     this.applyMeshAppearance();
 
     cloned.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(cloned);
+    let box = new THREE.Box3().setFromObject(cloned);
     const size = new THREE.Vector3();
     box.getSize(size);
-    const maxDim = Math.max(size.x, size.y, size.z);
+    let maxDim = Math.max(size.x, size.y, size.z);
+    if (!Number.isFinite(maxDim) || maxDim <= 0.05) {
+      box = this.computeFallbackBounds(cloned);
+      box.getSize(size);
+      maxDim = Math.max(size.x, size.y, size.z);
+    }
     if (Number.isFinite(maxDim) && maxDim > 0.05) {
       this.baseScale = Math.max(0.005, Math.min(50, this.targetSize / maxDim));
       this.baseOffsetY = Number.isFinite(box.min.y)
@@ -132,6 +203,32 @@ export class DinoRig {
       }
       this.applyAnimation(this.desiredAnim, this.desiredSpeed, true);
     }
+  }
+
+  /** Tính bounding box dự phòng trực tiếp từ các mesh con khi Box3.setFromObject trả về kết quả rỗng/lỗi trên mesh nén Meshopt/quantized. */
+  private computeFallbackBounds(root: THREE.Object3D): THREE.Box3 {
+    const fallback = new THREE.Box3();
+    const meshBox = new THREE.Box3();
+    const v = new THREE.Vector3();
+    root.traverse((obj) => {
+      if (!(obj instanceof THREE.Mesh) || !obj.geometry) return;
+      const geom = obj.geometry;
+      if (!geom.boundingBox) {
+        geom.computeBoundingBox();
+      }
+      if (geom.boundingBox && !geom.boundingBox.isEmpty()) {
+        meshBox.copy(geom.boundingBox).applyMatrix4(obj.matrixWorld);
+        fallback.union(meshBox);
+        return;
+      }
+      const pos = geom.getAttribute("position");
+      if (!pos) return;
+      for (let i = 0; i < pos.count; i++) {
+        v.set(pos.getX(i), pos.getY(i), pos.getZ(i)).applyMatrix4(obj.matrixWorld);
+        fallback.expandByPoint(v);
+      }
+    });
+    return fallback;
   }
 
   public setQuality(quality: GraphicsQuality): void {
@@ -262,6 +359,11 @@ export class DinoRig {
 
   public dispose(parent: THREE.Object3D): void {
     this.disposed = true;
+    if (this.retryTimer !== null) {
+      clearTimeout(this.retryTimer);
+      this.retryTimer = null;
+    }
+    this.clearProxyMesh();
     this.mixer?.stopAllAction();
     this.mixer = null;
     this.actions.clear();

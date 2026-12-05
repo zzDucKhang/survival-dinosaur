@@ -17,6 +17,7 @@ import { InteractiveGrassSystem } from "./grassSystem";
 import { NightFirefliesSystem } from "./nightFireflies";
 import { ProceduralSkyIbl } from "./proceduralIbl";
 import { PropInstancer } from "./propInstancer";
+import { syncFoliageNightLift } from "./propLayerBuilder";
 import { ShadowCascadeSystem } from "./shadowCascades";
 import { TerrainChunkSystem } from "./terrainChunks";
 import { WaterSystem } from "./waterSystem";
@@ -83,6 +84,10 @@ export class WorldManager {
     this.ibl = new ProceduralSkyIbl(scene, renderer);
     this.grass = new InteractiveGrassSystem(scene, math, this.cloudUniforms);
     this.fireflies = new NightFirefliesSystem(scene, math);
+  }
+
+  public startPropLoading(): void {
+    this.props.startLoadingLayers();
   }
 
   public get effectiveFogEnd(): number {
@@ -188,6 +193,10 @@ export class WorldManager {
       elapsed,
     );
     this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);
+    syncFoliageNightLift(
+      this.atmosphere.dayFactor,
+      this.atmosphere.nvStrength,
+    );
     this.props.update(
       camera,
       worldFocusPos,

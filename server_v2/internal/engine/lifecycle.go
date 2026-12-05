@@ -63,15 +63,47 @@ func (e *GameEngine) addPlayerLocked(id, name, model string) {
 	spec := e.reg.GetSpecies(model)
 	const startGrowth = 0.45
 	maxHP := domain.ScaleMaxHP(spec.BaseMaxHP, startGrowth)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, startGrowth)
+
+	spawnX, spawnZ := 0.0, 0.0
+	spawnY := e.world.GetEntityGroundHeight(0.0, 0.0)
+	const minPlayerClearanceSq = 3.5 * 3.5
+	for attempt := 0; attempt < 16; attempt++ {
+		ang := float64(attempt) * (2.0 * math.Pi / 16.0)
+		dist := 4.0 + float64(attempt%4)*5.5
+		cx := math.Cos(ang) * dist
+		cz := math.Sin(ang) * dist
+		rx, rz, ry := e.world.ResolveObstacleCollision3D(cx, cz, radius, stepH)
+		if e.world.IsUnderWater(rx, rz) {
+			continue
+		}
+		tooClose := false
+		for _, ent := range e.store.Entities {
+			if ent.IsAI || ent.IsDead {
+				continue
+			}
+			dx := rx - ent.X
+			dz := rz - ent.Z
+			if dx*dx+dz*dz < minPlayerClearanceSq {
+				tooClose = true
+				break
+			}
+		}
+		if !tooClose {
+			spawnX, spawnY, spawnZ = rx, ry, rz
+			break
+		}
+	}
+
 	p := &domain.Entity{
 		ID:        id,
 		Name:      name,
 		Model:     spec.ID,
 		Diet:      spec.Diet,
 		IsAI:      false,
-		X:         0.0,
-		Y:         e.world.GetEntityGroundHeight(0.0, 0.0),
-		Z:         0.0,
+		X:         spawnX,
+		Y:         spawnY,
+		Z:         spawnZ,
 		Rotation:  0.0,
 		AnimState: "idle",
 		HP:        maxHP,

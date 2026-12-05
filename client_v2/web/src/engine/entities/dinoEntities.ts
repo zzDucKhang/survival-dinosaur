@@ -11,6 +11,17 @@ import { DinoVatManager } from "./dinoVatManager";
 
 const VAT_ENTER_DIST_SQ = 68 * 68;
 const VAT_EXIT_DIST_SQ = 60 * 60;
+const INTERP_DELAY_MS = 105;
+const MAX_EXTRAP_MS = 140;
+const MAX_SNAPSHOTS = 6;
+
+interface RemoteSnapshot {
+  t: number;
+  x: number;
+  y: number;
+  z: number;
+  rot: number;
+}
 
 interface RemoteEntry {
   rig: DinoRig | null;
@@ -22,6 +33,7 @@ interface RemoteEntry {
   y: number;
   z: number;
   rot: number;
+  snapshots: RemoteSnapshot[];
   lastSampleX: number;
   lastSampleZ: number;
   lastSampleRot: number;
@@ -109,7 +121,7 @@ export class DinoEntityManager {
     const clean = modelId.toLowerCase();
     if (!this.localRig || this.localSpecies !== clean) {
       this.localRig?.dispose(this.scene);
-      this.localRig = new DinoRig(clean, this.cache, quality);
+      this.localRig = new DinoRig(clean, this.cache, quality, true);
       this.localSpecies = clean;
       this.scene.add(this.localRig.root);
     } else {
@@ -124,7 +136,7 @@ export class DinoEntityManager {
     quality: GraphicsQuality,
   ): DinoRig {
     if (!entry.rig) {
-      const rig = new DinoRig(entry.speciesId, this.cache, quality);
+      const rig = new DinoRig(entry.speciesId, this.cache, quality, false);
       rig.root.position.set(
         entry.x - floatingOrigin.originX,
         entry.y,
@@ -187,6 +199,7 @@ export class DinoEntityManager {
         y: startY,
         z: p.z,
         rot: p.rot,
+        snapshots: [{ t: now, x: p.x, y: startY, z: p.z, rot: p.rot }],
         lastSampleX: p.x,
         lastSampleZ: p.z,
         lastSampleRot: p.rot,
@@ -210,9 +223,7 @@ export class DinoEntityManager {
 
     const ox = floatingOrigin.originX;
     const oz = floatingOrigin.originZ;
-    const posLerp = Math.min(1, dt * 12);
     const yLerp = Math.min(1, dt * 14);
-    const rotLerp = Math.min(1, dt * 10);
 
     for (const [id, entry] of this.remotes) {
       const p = playersMutable[id];
@@ -238,23 +249,74 @@ export class DinoEntityManager {
         continue;
       }
 
+      const snaps = entry.snapshots;
+      const lastSnap = snaps[snaps.length - 1];
+      const snapY =
+        typeof p.y === "number" && Number.isFinite(p.y) ? p.y : entry.cachedGroundY;
       const wasCulled = entry.wasCulled;
-      if (wasCulled) {
+      const teleported =
+        !lastSnap || Math.hypot(p.x - lastSnap.x, p.z - lastSnap.z) > 22;
+
+      if (wasCulled || teleported) {
         entry.wasCulled = false;
+        snaps.length = 0;
+        snaps.push({ t: now, x: p.x, y: snapY, z: p.z, rot: p.rot });
         entry.x = p.x;
         entry.z = p.z;
         entry.rot = p.rot;
       } else {
-        entry.x += (p.x - entry.x) * posLerp;
-        entry.z += (p.z - entry.z) * posLerp;
-        entry.rot = lerpAngle(entry.rot, p.rot, rotLerp);
+        if (
+          Math.abs(p.x - lastSnap.x) > 1e-4 ||
+          Math.abs(p.z - lastSnap.z) > 1e-4 ||
+          Math.abs(p.rot - lastSnap.rot) > 1e-4
+        ) {
+          snaps.push({ t: now, x: p.x, y: snapY, z: p.z, rot: p.rot });
+          if (snaps.length > MAX_SNAPSHOTS) {
+            snaps.shift();
+          }
+        }
+
+        const renderTime = now - INTERP_DELAY_MS;
+        if (snaps.length === 1 || renderTime <= snaps[0].t) {
+          entry.x = snaps[0].x;
+          entry.z = snaps[0].z;
+          entry.rot = snaps[0].rot;
+        } else {
+          const newest = snaps[snaps.length - 1];
+          if (renderTime >= newest.t) {
+            const prevSnap = snaps[snaps.length - 2];
+            const spanMs = Math.max(1, newest.t - prevSnap.t);
+            const extrapMs = Math.min(MAX_EXTRAP_MS, renderTime - newest.t);
+            const vx = (newest.x - prevSnap.x) / spanMs;
+            const vz = (newest.z - prevSnap.z) / spanMs;
+            entry.x = newest.x + vx * extrapMs;
+            entry.z = newest.z + vz * extrapMs;
+            entry.rot = newest.rot;
+          } else {
+            for (let i = 0; i < snaps.length - 1; i++) {
+              const s0 = snaps[i];
+              const s1 = snaps[i + 1];
+              if (renderTime >= s0.t && renderTime <= s1.t) {
+                const span = Math.max(1, s1.t - s0.t);
+                const alpha = (renderTime - s0.t) / span;
+                entry.x = s0.x + (s1.x - s0.x) * alpha;
+                entry.z = s0.z + (s1.z - s0.z) * alpha;
+                entry.rot = lerpAngle(s0.rot, s1.rot, alpha);
+                break;
+              }
+            }
+          }
+        }
       }
 
       const moved =
         wasCulled ||
+        teleported ||
         Math.hypot(entry.x - entry.lastSampleX, entry.z - entry.lastSampleZ) > 0.08;
       const rotated =
-        wasCulled || Math.abs(entry.rot - entry.lastSampleRot) > 0.02;
+        wasCulled ||
+        teleported ||
+        Math.abs(entry.rot - entry.lastSampleRot) > 0.02;
 
       if (moved) {
         entry.cachedGroundY = this.math.get_entity_ground_height(entry.x, entry.z);
@@ -268,7 +330,7 @@ export class DinoEntityManager {
         typeof p.y === "number" && Number.isFinite(p.y)
           ? Math.max(entry.cachedGroundY, p.y)
           : entry.cachedGroundY;
-      if (wasCulled) {
+      if (wasCulled || teleported) {
         entry.y = targetY;
       } else {
         entry.y =

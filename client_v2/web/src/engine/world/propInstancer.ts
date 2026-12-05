@@ -24,6 +24,8 @@ export class PropInstancer {
   private readonly timers: number[] = [];
 
   private disposed = false;
+  private layersStarted = false;
+  private canLoadLayers = false;
   private dirty = true;
   private lastQuality: GraphicsQuality;
   private lastFogEnd = -9999;
@@ -49,7 +51,7 @@ export class PropInstancer {
 
     if (WORLD_CONFIG.infiniteWorld) {
       this.infiniteStreamer = new InfinitePropStreamer(scene, hasActiveTerrainChunk);
-      this.scheduleLayers();
+      this.canLoadLayers = true;
       return;
     }
 
@@ -60,13 +62,13 @@ export class PropInstancer {
     if (isWebGpu && math.hasGpuExports) {
       this.gpuCuller = new GpuPropCuller(scene, math, renderer, initialQuality);
       console.log("[Props] Bật GPU-Driven Compute Culling + Terrain Horizon Occlusion (WebGPU).");
-      this.scheduleLayers();
+      this.canLoadLayers = true;
       return;
     }
 
     this.legacyGrid = new LegacyStaticPropGrid(scene, math);
     if (this.legacyGrid.hasCells) {
-      this.scheduleLayers();
+      this.canLoadLayers = true;
     }
   }
 
@@ -82,12 +84,21 @@ export class PropInstancer {
     this.dirty = true;
   }
 
-  private scheduleLayers(): void {
+  public startLoadingLayers(): void {
+    if (this.disposed || this.layersStarted || !this.canLoadLayers) return;
+    this.layersStarted = true;
+    void this.loadLayersSequentially();
+  }
+
+  private async loadLayersSequentially(): Promise<void> {
     for (const cfg of PROP_LAYER_CONFIGS) {
-      const id = window.setTimeout(() => {
-        if (!this.disposed) void this.loadLayer(cfg);
-      }, cfg.stageDelayMs);
-      this.timers.push(id);
+      if (this.disposed) return;
+      await this.loadLayer(cfg);
+      if (this.disposed) return;
+      await new Promise<void>((resolve) => {
+        const id = window.setTimeout(resolve, 150);
+        this.timers.push(id);
+      });
     }
   }
 

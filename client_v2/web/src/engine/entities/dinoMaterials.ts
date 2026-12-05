@@ -1,7 +1,36 @@
 import * as THREE from "three";
-import type { GLTF, GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
+import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { getDinoSpec } from "../../config/species";
 import { bindShadowMaterial } from "../world/shadowCascades";
+
+const sharedGltfCache = new Map<string, Promise<GLTF>>();
+let activeDinoCache: DinoAssetCache | null = null;
+let fallbackGltfLoader: GLTFLoader | null = null;
+
+/** Tải trước model .glb của 1 loài khủng long với độ ưu tiên cao nhất (dùng ở màn hình Login). */
+export function preloadSpecies(speciesId: string): Promise<GLTF> {
+  if (activeDinoCache) {
+    return activeDinoCache.preloadSpecies(speciesId);
+  }
+  const key = speciesId.toLowerCase();
+  let promise = sharedGltfCache.get(key);
+  if (!promise) {
+    if (!fallbackGltfLoader) {
+      fallbackGltfLoader = new GLTFLoader();
+      fallbackGltfLoader.setMeshoptDecoder(MeshoptDecoder);
+    }
+    const spec = getDinoSpec(key);
+    promise = fallbackGltfLoader
+      .loadAsync(`/models/dino/${spec.fileName}`)
+      .catch((err) => {
+        sharedGltfCache.delete(key);
+        throw err;
+      });
+    sharedGltfCache.set(key, promise);
+  }
+  return promise;
+}
 
 export interface DinoBodyMetrics {
   visualScale: number;
@@ -33,7 +62,14 @@ export function calcDinoBodyMetrics(
 
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
-  private readonly cache = new Map<string, Promise<GLTF>>();
+  private readonly maxConcurrent = 2;
+  private activeLoads = 0;
+  private readonly queue: Array<{
+    key: string;
+    fileName: string;
+    resolve: (gltf: GLTF) => void;
+    reject: (err: unknown) => void;
+  }> = [];
   private readonly farMatCache = new Map<THREE.Material, THREE.Material>();
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
@@ -43,6 +79,7 @@ export class DinoAssetCache {
 
   constructor(loader: GLTFLoader) {
     this.loader = loader;
+    activeDinoCache = this;
     this.shadowGeom = new THREE.CircleGeometry(1.35, 20);
     this.shadowMat = new THREE.MeshBasicMaterial({
       color: 0x000000,
@@ -61,15 +98,43 @@ export class DinoAssetCache {
     this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
   }
 
-  public loadSpecies(speciesId: string): Promise<GLTF> {
+  public preloadSpecies(speciesId: string): Promise<GLTF> {
+    return this.loadSpecies(speciesId, true);
+  }
+
+  public loadSpecies(speciesId: string, priority = false): Promise<GLTF> {
     const key = speciesId.toLowerCase();
-    let promise = this.cache.get(key);
-    if (!promise) {
-      const spec = getDinoSpec(key);
-      promise = this.loader.loadAsync(`/models/dino/${spec.fileName}`);
-      this.cache.set(key, promise);
-    }
+    const cached = sharedGltfCache.get(key);
+    if (cached) return cached;
+
+    const spec = getDinoSpec(key);
+    const promise = (
+      priority
+        ? this.loader.loadAsync(`/models/dino/${spec.fileName}`)
+        : new Promise<GLTF>((resolve, reject) => {
+            this.queue.push({ key, fileName: spec.fileName, resolve, reject });
+            this.drainQueue();
+          })
+    ).catch((err) => {
+      sharedGltfCache.delete(key);
+      throw err;
+    });
+    sharedGltfCache.set(key, promise);
     return promise;
+  }
+
+  private drainQueue(): void {
+    while (this.activeLoads < this.maxConcurrent && this.queue.length > 0) {
+      const job = this.queue.shift()!;
+      this.activeLoads++;
+      this.loader
+        .loadAsync(`/models/dino/${job.fileName}`)
+        .then(job.resolve, job.reject)
+        .finally(() => {
+          this.activeLoads = Math.max(0, this.activeLoads - 1);
+          this.drainQueue();
+        });
+    }
   }
 
   /** Tái sử dụng 1 bản MeshLambertMaterial duy nhất cho tất cả khủng long cùng loài khi ở xa > 45m. */
@@ -101,6 +166,10 @@ export class DinoAssetCache {
   }
 
   public dispose(): void {
+    if (activeDinoCache === this) {
+      activeDinoCache = null;
+    }
+    this.queue.length = 0;
     this.shadowGeom.dispose();
     this.shadowMat.dispose();
     this.hpBgGeom.dispose();

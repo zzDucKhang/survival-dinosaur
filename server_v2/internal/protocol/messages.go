@@ -4,9 +4,9 @@ import "encoding/json"
 
 type PlayerDTO struct {
 	ID              string  `json:"id"`
-	Name            string  `json:"name"`
-	Model           string  `json:"model"`
-	Diet            string  `json:"diet"`
+	Name            string  `json:"name,omitempty"`
+	Model           string  `json:"model,omitempty"`
+	Diet            string  `json:"diet,omitempty"`
 	X               float64 `json:"x"`
 	Y               float64 `json:"y"`
 	Z               float64 `json:"z"`
@@ -17,19 +17,19 @@ type PlayerDTO struct {
 	Hunger          float64 `json:"hunger"`
 	Thirst          float64 `json:"thirst"`
 	Growth          float64 `json:"growth"`
-	BleedTimer      float64 `json:"bleed"`
-	BoneBreakTimer  float64 `json:"boneBreak"`
-	SpecialCDLeft   float64 `json:"specialCd"`
-	Kills           int     `json:"kills"`
-	IsResting       bool    `json:"isResting"`
-	RestUnlockLeft  float64 `json:"restUnlockLeft"`
-	CombatTimerLeft float64 `json:"combatTimerLeft"`
-	RegenRate       int     `json:"regenRate"`
-	IsCrouching     bool    `json:"isCrouching"`
+	BleedTimer      float64 `json:"bleed,omitempty"`
+	BoneBreakTimer  float64 `json:"boneBreak,omitempty"`
+	SpecialCDLeft   float64 `json:"specialCd,omitempty"`
+	Kills           int     `json:"kills,omitempty"`
+	IsResting       bool    `json:"isResting,omitempty"`
+	RestUnlockLeft  float64 `json:"restUnlockLeft,omitempty"`
+	CombatTimerLeft float64 `json:"combatTimerLeft,omitempty"`
+	RegenRate       int     `json:"regenRate,omitempty"`
+	IsCrouching     bool    `json:"isCrouching,omitempty"`
 	PackID          string  `json:"packId,omitempty"`
 	PackInviteFrom  string  `json:"packInviteFrom,omitempty"`
 	PackInviteName  string  `json:"packInviteName,omitempty"`
-	RespawnSeq      int     `json:"respawnSeq"`
+	RespawnSeq      int     `json:"respawnSeq,omitempty"`
 	LastKilledBy    string  `json:"lastKilledBy,omitempty"`
 	IsDead          bool    `json:"isDead,omitempty"`
 	IsAI            bool    `json:"isAi"`

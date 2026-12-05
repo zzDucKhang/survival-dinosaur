@@ -170,6 +170,7 @@ export const GameCanvas3D: React.FC = () => {
           st.graphicsQuality,
         );
         if (st.isJoined && localRig) {
+          world.startPropLoading();
           movement.update(dt, now, localRig, input);
           const shift = floatingOrigin.maybeShift(movement.pos.x, movement.pos.z);
           if (shift.shifted) {
@@ -305,10 +306,13 @@ export const GameCanvas3D: React.FC = () => {
           }
           if (perfRef.current) {
             const info = renderer.info.render;
+            const drawCalls =
+              (info as unknown as { drawCalls?: number; calls: number })
+                .drawCalls ?? info.calls;
             const kTris = (info.triangles / 1000).toFixed(1);
             const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
             const fxTag = postPipeline.isPostActive ? "+POST" : "";
-            perfRef.current.textContent = `${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | Calls: ${info.calls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
+            perfRef.current.textContent = `${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | Calls: ${drawCalls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };

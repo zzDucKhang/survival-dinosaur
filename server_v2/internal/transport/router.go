@@ -6,10 +6,30 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode"
 
 	"dino-server-v2/internal/engine"
 	"dino-server-v2/internal/protocol"
 )
+
+func sanitizePlayerName(raw string) string {
+	trimmed := strings.TrimSpace(raw)
+	runes := make([]rune, 0, 20)
+	for _, r := range trimmed {
+		if r < 32 || unicode.IsControl(r) {
+			continue
+		}
+		runes = append(runes, r)
+		if len(runes) >= 20 {
+			break
+		}
+	}
+	name := strings.TrimSpace(string(runes))
+	if name == "" {
+		return "Wild Raptor"
+	}
+	return name
+}
 
 type WSRouter struct {
 	engine   *engine.GameEngine
@@ -45,10 +65,7 @@ func (r *WSRouter) HandleMessage(
 		if err := json.Unmarshal(inbound.Payload, &payload); err != nil {
 			return
 		}
-		name := strings.TrimSpace(payload.Name)
-		if name == "" {
-			name = "Wild Raptor"
-		}
+		name := sanitizePlayerName(payload.Name)
 		if setName != nil {
 			setName(name)
 		}

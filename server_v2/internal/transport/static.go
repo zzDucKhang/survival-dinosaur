@@ -1,6 +1,7 @@
 package transport
 
 import (
+	"compress/gzip"
 	"encoding/json"
 	"fmt"
 	"mime"
@@ -10,7 +11,10 @@ import (
 	"strings"
 )
 
-const immutableCacheControl = "public, max-age=31536000, immutable"
+const (
+	immutableCacheControl = "public, max-age=31536000, immutable"
+	maxGzipAssetSize      = 15 * 1024 * 1024
+)
 
 func init() {
 	_ = mime.AddExtensionType(".wasm", "application/wasm")
@@ -66,13 +70,79 @@ func newPublicAssetHandler(publicDir string) http.Handler {
 			w.WriteHeader(http.StatusNoContent)
 			return
 		}
-		if f, info, ok := openRegularFile(fs, sanitizeURLPath(r.URL.Path)); ok {
+		cleanPath := sanitizeURLPath(r.URL.Path)
+		var gzipSize int64
+		if f, info, ok := openRegularFile(fs, cleanPath); ok {
 			_ = f.Close()
+			gzipSize = info.Size()
 			w.Header().Set("Cache-Control", immutableCacheControl)
 			w.Header().Set("ETag", buildETag(info))
 		}
+		if shouldGzipAsset(cleanPath, gzipSize, r) {
+			gzw := &gzipAssetResponseWriter{ResponseWriter: w}
+			defer gzw.Close()
+			fileServer.ServeHTTP(gzw, r)
+			return
+		}
 		fileServer.ServeHTTP(w, r)
 	})
+}
+
+func shouldGzipAsset(cleanPath string, size int64, r *http.Request) bool {
+	if r.Method != http.MethodGet || size <= 0 || size >= maxGzipAssetSize {
+		return false
+	}
+	if r.Header.Get("Range") != "" {
+		return false
+	}
+	if !strings.Contains(r.Header.Get("Accept-Encoding"), "gzip") {
+		return false
+	}
+	ext := strings.ToLower(path.Ext(cleanPath))
+	return ext == ".glb" || ext == ".wasm"
+}
+
+type gzipAssetResponseWriter struct {
+	http.ResponseWriter
+	gw          *gzip.Writer
+	wroteHeader bool
+	bypass      bool
+}
+
+func (g *gzipAssetResponseWriter) WriteHeader(statusCode int) {
+	if g.wroteHeader {
+		return
+	}
+	g.wroteHeader = true
+	if statusCode != http.StatusOK {
+		g.bypass = true
+		g.ResponseWriter.WriteHeader(statusCode)
+		return
+	}
+	g.Header().Del("Content-Length")
+	g.Header().Set("Content-Encoding", "gzip")
+	g.Header().Add("Vary", "Accept-Encoding")
+	g.ResponseWriter.WriteHeader(statusCode)
+}
+
+func (g *gzipAssetResponseWriter) Write(p []byte) (int, error) {
+	if !g.wroteHeader {
+		g.WriteHeader(http.StatusOK)
+	}
+	if g.bypass {
+		return g.ResponseWriter.Write(p)
+	}
+	if g.gw == nil {
+		g.gw = gzip.NewWriter(g.ResponseWriter)
+	}
+	return g.gw.Write(p)
+}
+
+func (g *gzipAssetResponseWriter) Close() {
+	if g.gw != nil {
+		_ = g.gw.Close()
+		g.gw = nil
+	}
 }
 
 func newWebDistHandler(webDistDir string) http.Handler {
