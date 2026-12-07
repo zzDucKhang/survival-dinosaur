@@ -129,7 +129,7 @@ func TestDynamicMobSpawnerAndSteerInfiniteWorld(t *testing.T) {
 		ID: "flee-bot", IsAI: true, Model: "tricera", X: 0, Z: 0, Rotation: 0,
 		AI: domain.AIControl{State: StateFlee, StateTimer: 3.0},
 	}
-	ctrl.steerAndMove(fleeBot, 0, 50000, 10.0, 4.0, 0.1)
+	ctrl.steerAndMove(fleeBot, 0, 50000, 10.0, 4.0, nil, 0, 0.1)
 	if fleeBot.AI.StateTimer != 3.0 {
 		t.Fatalf("expected StateFlee StateTimer untouched by steerAndMove, got %.2f", fleeBot.AI.StateTimer)
 	}

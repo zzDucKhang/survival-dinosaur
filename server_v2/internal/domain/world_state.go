@@ -62,3 +62,100 @@ type ChatMessage struct {
 	IsSystem  bool
 	Timestamp int64
 }
+
+type NestEgg struct {
+	ID          string      `json:"id"`
+	Species     string      `json:"species"`
+	Generation  int         `json:"generation"`
+	Mutations   []string    `json:"mutations,omitempty"`
+	Traits      []TraitSlot `json:"traits,omitempty"`
+	IncubatePct float64     `json:"incubatePct"`
+	IsReady     bool        `json:"isReady"`
+	ClaimedBy   string      `json:"claimedBy,omitempty"`
+}
+
+type PlayerNest struct {
+	ID           string    `json:"id"`
+	OwnerID      string    `json:"ownerId"`
+	OwnerName    string    `json:"ownerName"`
+	Species      string    `json:"species"`
+	Diet         string    `json:"diet"`
+	X            float64   `json:"x"`
+	Y            float64   `json:"y"`
+	Z            float64   `json:"z"`
+	BuildPct     float64   `json:"buildPct"`
+	HP           int       `json:"hp"`
+	MaxHP        int       `json:"maxHp"`
+	FoodStock    int       `json:"foodStock"`
+	CatalystBuff float64   `json:"catalystBuff"`
+	Eggs         []NestEgg `json:"eggs"`
+	CreatedAt    int64     `json:"createdAt"`
+}
+
+type NestMaterialNode struct {
+	ID   string  `json:"id"`
+	Kind string  `json:"kind"` // "stick" | "stone"
+	X    float64 `json:"x"`
+	Z    float64 `json:"z"`
+}
+
+type WildNest struct {
+	ID        string   `json:"id"`
+	BiomeID   uint8    `json:"biomeId"`
+	Species   string   `json:"species"`
+	Tier      int      `json:"tier"`
+	X         float64  `json:"x"`
+	Y         float64  `json:"y"`
+	Z         float64  `json:"z"`
+	HP        int      `json:"hp"`
+	MaxHP     int      `json:"maxHp"`
+	EggCount  int      `json:"eggCount"`
+	GuardIDs  []string `json:"guardIds,omitempty"`
+	RewardDNA int      `json:"rewardDna"`
+	RespawnAt int64    `json:"respawnAt,omitempty"`
+}
+
+type WorldTrophy struct {
+	ID          string  `json:"id"`
+	Kind        string  `json:"kind"` // "skull" | "stolen_egg" | "meat_chunk"
+	Label       string  `json:"label"`
+	ValueDNA    int     `json:"valueDna"`
+	GrowthBonus float64 `json:"growthBonus"`
+	X           float64 `json:"x"`
+	Y           float64 `json:"y"`
+	Z           float64 `json:"z"`
+	CarrierID   string  `json:"carrierId,omitempty"`
+	ExpiresAt   int64   `json:"expiresAt"`
+}
+
+type MigrationZone struct {
+	Active      bool    `json:"active"`
+	BiomeID     uint8   `json:"biomeId"`
+	BiomeName   string  `json:"biomeName"`
+	X           float64 `json:"x"`
+	Z           float64 `json:"z"`
+	Radius      float64 `json:"radius"`
+	TimeLeftSec float64 `json:"timeLeftSec"`
+}
+
+type WorldEventState struct {
+	BloodMoonActive bool    `json:"bloodMoonActive"`
+	BloodMoonLeft   float64 `json:"bloodMoonLeft"`
+	BossID          string  `json:"bossId,omitempty"`
+	BossName        string  `json:"bossName,omitempty"`
+	BossX           float64 `json:"bossX,omitempty"`
+	BossZ           float64 `json:"bossZ,omitempty"`
+	BossHP          int     `json:"bossHp,omitempty"`
+	BossMaxHP       int     `json:"bossMaxHp,omitempty"`
+}
+
+type PlayerQuest struct {
+	ID        string  `json:"id"`
+	Kind      string  `json:"kind"`
+	Title     string  `json:"title"`
+	Target    int     `json:"target"`
+	Progress  int     `json:"progress"`
+	RewardDNA int     `json:"rewardDna"`
+	RewardAge float64 `json:"rewardAge"`
+	Completed bool    `json:"completed"`
+}

@@ -73,7 +73,7 @@ export const ControlsHelp: React.FC = () => {
           • <b>Phím G:</b> Uống nước tại hồ / Ăn thịt &amp; quả (+Lớn)
         </div>
         <div>
-          • <b>Phím H / Nút HUD:</b> Nghỉ ngơi (+20 HP/s, khóa hành động, mở sau
+          • <b>Phím H / Nút HUD:</b> Nghỉ ngơi (+15 HP/s, khóa hành động, mở sau
           3s)
         </div>
         <div>

@@ -1,5 +1,13 @@
 import type { StateCreator } from "zustand";
-import type { DeathInfo } from "../../types";
+import type {
+  DeathInfo,
+  DualModChoice,
+  EggInvite,
+  MigrationZone,
+  PlayerQuest,
+  TraitSlot,
+  WorldEventState,
+} from "../../types";
 import type { GameStore } from "../useGameStore";
 
 export interface VitalsSlice {
@@ -9,6 +17,21 @@ export interface VitalsSlice {
   hunger: number;
   thirst: number;
   growth: number;
+  agePct: number;
+  generation: number;
+  mutations: string[];
+  traits: TraitSlot[];
+  dualMods: string[];
+  pendingDualChoices: DualModChoice[];
+  genePoints: number;
+  safeLogProgress: number;
+  holdingBuildMat: boolean;
+  nestsVersion: number;
+  eggInvite: EggInvite | null;
+  isNestPanelOpen: boolean;
+  migrationZone: MigrationZone | null;
+  worldEvents: WorldEventState | null;
+  quests: PlayerQuest[];
   bleed: number;
   boneBreak: number;
   specialCd: number;
@@ -27,6 +50,8 @@ export interface VitalsSlice {
   actionHint: string | null;
 
   dismissDeathOverlay: () => void;
+  setEggInvite: (invite: EggInvite | null) => void;
+  setNestPanelOpen: (open: boolean) => void;
 }
 
 export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
@@ -37,7 +62,22 @@ export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
   maxHealth: 100,
   hunger: 90,
   thirst: 90,
-  growth: 0.45,
+  growth: 0.43,
+  agePct: 15,
+  generation: 1,
+  mutations: [],
+  traits: [],
+  dualMods: [],
+  pendingDualChoices: [],
+  genePoints: 0,
+  safeLogProgress: 0,
+  holdingBuildMat: false,
+  nestsVersion: 0,
+  eggInvite: null,
+  isNestPanelOpen: false,
+  migrationZone: null,
+  worldEvents: null,
+  quests: [],
   bleed: 0,
   boneBreak: 0,
   specialCd: 0,
@@ -56,4 +96,6 @@ export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
   actionHint: null,
 
   dismissDeathOverlay: () => set({ deathInfo: null }),
+  setEggInvite: (eggInvite) => set({ eggInvite }),
+  setNestPanelOpen: (isNestPanelOpen) => set({ isNestPanelOpen }),
 });

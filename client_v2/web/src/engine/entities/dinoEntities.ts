@@ -42,9 +42,22 @@ interface RemoteEntry {
   cachedRoll: number;
   restBlend: number;
   crouchBlend: number;
+  movedToDying: boolean;
   animAccum: number;
+  dripAccum: number;
+  dustAccum: number;
   lastHp: number;
   combatShowUntil: number;
+}
+
+interface DyingRigEntry {
+  rig: DinoRig;
+  elapsed: number;
+  visualMult: number;
+  extraYaw: number;
+  pitch: number;
+  roll: number;
+  baseY: number;
 }
 
 function parseAnimState(raw?: string): AnimState {
@@ -53,6 +66,8 @@ function parseAnimState(raw?: string): AnimState {
       return "walk";
     case "run":
       return "run";
+    case "swim":
+      return "swim";
     case "bite":
       return "bite";
     case "roar":
@@ -61,6 +76,14 @@ function parseAnimState(raw?: string): AnimState {
       return "tail";
     case "rest":
       return "rest";
+    case "eat":
+      return "eat";
+    case "drink":
+      return "drink";
+    case "hit":
+      return "hit";
+    case "death":
+      return "death";
     default:
       return "idle";
   }
@@ -89,6 +112,7 @@ export class DinoEntityManager {
   private localRig: DinoRig | null = null;
   private localSpecies = "";
   private readonly remotes = new Map<string, RemoteEntry>();
+  private readonly dyingRigs: DyingRigEntry[] = [];
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMat = new THREE.Matrix4();
   private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
@@ -103,6 +127,10 @@ export class DinoEntityManager {
     this.math = math;
     this.cache = new DinoAssetCache(loader);
     this.vat = new DinoVatManager(scene, this.cache);
+  }
+
+  public syncLiveTuning(quality: GraphicsQuality): void {
+    this.cache.syncLiveTuning(quality);
   }
 
   public ensureLocalRig(
@@ -136,7 +164,7 @@ export class DinoEntityManager {
     quality: GraphicsQuality,
   ): DinoRig {
     if (!entry.rig) {
-      const rig = new DinoRig(entry.speciesId, this.cache, quality, false);
+      const rig = new DinoRig(entry.speciesId, this.cache, quality, false, true);
       rig.root.position.set(
         entry.x - floatingOrigin.originX,
         entry.y,
@@ -161,11 +189,32 @@ export class DinoEntityManager {
     const now = performance.now();
     this.vat.beginFrame();
 
+    for (let i = this.dyingRigs.length - 1; i >= 0; i--) {
+      const d = this.dyingRigs[i];
+      d.elapsed += dt;
+      if (d.elapsed >= 2.0) {
+        d.rig.dispose(this.scene);
+        this.dyingRigs.splice(i, 1);
+        continue;
+      }
+      if (d.elapsed > 1.6) {
+        const sinkT = (d.elapsed - 1.6) / 0.4;
+        d.rig.root.position.y = d.baseY - sinkT * 0.45 * d.visualMult;
+      }
+      d.rig.updateVisual(dt, d.visualMult, 0, 0, d.extraYaw, d.pitch, d.roll);
+    }
+
     for (const [id, entry] of this.remotes) {
       const p = playersMutable[id];
       const nextSpecies = (p?.model || "trex").toLowerCase();
       if (!p || id === myId || entry.speciesId !== nextSpecies) {
-        entry.rig?.dispose(this.scene);
+        const killedRecently =
+          !p && (localEngineMutable.recentKillTargets[id] ?? 0) > now - 3000;
+        if (killedRecently && entry.rig && !entry.movedToDying) {
+          this.enqueueDyingRig(entry, dinoScaleMultiplier);
+        } else {
+          entry.rig?.dispose(this.scene);
+        }
         this.remotes.delete(id);
       }
     }
@@ -208,7 +257,10 @@ export class DinoEntityManager {
         cachedRoll: 0,
         restBlend: 0,
         crouchBlend: 0,
+        movedToDying: false,
         animAccum: 0,
+        dripAccum: 0,
+        dustAccum: 0,
         lastHp: p.hp ?? p.maxHp ?? 100,
         combatShowUntil: 0,
       });
@@ -231,7 +283,9 @@ export class DinoEntityManager {
 
       const curHp = p.hp ?? entry.lastHp;
       const maxHp = Math.max(1, p.maxHp ?? 100);
-      if (curHp < entry.lastHp) entry.combatShowUntil = now + 6000;
+      if (curHp < entry.lastHp) {
+        entry.combatShowUntil = now + 6000;
+      }
       entry.lastHp = curHp;
       if (p.aiState === "ATTACK" || p.anim === "bite" || p.anim === "tail") {
         entry.combatShowUntil = Math.max(entry.combatShowUntil, now + 6000);
@@ -243,11 +297,20 @@ export class DinoEntityManager {
       const isPackmate = Boolean(!p.isAi && myPackId && p.packId === myPackId);
       const cullDist = isPackmate ? 220 : baseCull;
 
-      if (distSq > cullDist * cullDist || p.isDead) {
+      if (distSq > cullDist * cullDist) {
         if (entry.rig) entry.rig.root.visible = false;
         entry.wasCulled = true;
         continue;
       }
+
+      if (p.isDead) {
+        if (entry.rig && !entry.movedToDying) {
+          entry.movedToDying = true;
+          this.enqueueDyingRig(entry, dinoScaleMultiplier, p.growth);
+        }
+        continue;
+      }
+      entry.movedToDying = false;
 
       const snaps = entry.snapshots;
       const lastSnap = snaps[snaps.length - 1];
@@ -270,6 +333,9 @@ export class DinoEntityManager {
           Math.abs(p.z - lastSnap.z) > 1e-4 ||
           Math.abs(p.rot - lastSnap.rot) > 1e-4
         ) {
+          if (now - lastSnap.t > 350) {
+            lastSnap.t = now - 50;
+          }
           snaps.push({ t: now, x: p.x, y: snapY, z: p.z, rot: p.rot });
           if (snaps.length > MAX_SNAPSHOTS) {
             snaps.shift();
@@ -366,7 +432,7 @@ export class DinoEntityManager {
 
       if (
         wantVat &&
-        this.vat.isReady(entry.speciesId) &&
+        this.vat.isReady(entry.speciesId, this.remotes.size) &&
         this.vat.pushInstance(
           entry.speciesId,
           renderX,
@@ -390,6 +456,10 @@ export class DinoEntityManager {
       rig.root.rotation.y = entry.rot;
       rig.root.visible = true;
       rig.setQuality(quality);
+      rig.setMutations(p.mutations);
+      rig.setSkinId(p.skinId);
+      rig.setCarryingKind(p.carryingKind);
+      rig.setAuxLodHidden(distSq > 42 * 42);
       rig.setDistanceLod(distSq > 45 * 45);
 
       entry.restBlend += ((p.isResting ? 1 : 0) - entry.restBlend) * Math.min(1, dt * 7);
@@ -419,10 +489,18 @@ export class DinoEntityManager {
         roll = entry.cachedRoll;
       }
 
+      rig.setBonePoseInput({
+        lookYaw: 0,
+        lookPitch: 0,
+        turnInput: 0,
+        isResting: Boolean(p.isResting),
+        isDead: false,
+        isSwimming: anim === "swim",
+      });
       rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
       let animDt = dt;
-      if (distSq > 45 * 45) {
-        const stepInterval = distSq > 95 * 95 ? 0.1 : 0.066;
+      if (distSq > 26 * 26) {
+        const stepInterval = distSq > 50 * 50 ? 0.066 : 0.033;
         entry.animAccum += dt;
         if (entry.animAccum < stepInterval) {
           animDt = 0;
@@ -442,16 +520,93 @@ export class DinoEntityManager {
         extraYaw,
         pitch,
         roll,
+        distSq < 26 * 26,
       );
       rig.updateHealthBar(showHp, curHp / maxHp, visualMult, camera);
+
+      if (distSq < 55 * 55) {
+        if ((p.bleed ?? 0) > 0) {
+          entry.dripAccum += dt;
+          if (entry.dripAccum >= 0.45) {
+            entry.dripAccum = 0;
+            localEngineMutable.pendingVfxEvents.push({
+              id: `rdrip-${id}-${now}`,
+              attackerId: id,
+              targetId: id,
+              damage: 0,
+              targetHp: 0,
+              isKill: false,
+              attackType: "bleed_drip",
+              x: entry.x,
+              y: entry.y + body.stepHeight * 0.9,
+              z: entry.z,
+            });
+          }
+        }
+        if ((p.boneBreak ?? 0) > 0 && (anim === "walk" || anim === "run")) {
+          entry.dustAccum += dt;
+          if (entry.dustAccum >= 0.35) {
+            entry.dustAccum = 0;
+            localEngineMutable.pendingVfxEvents.push({
+              id: `rdust-${id}-${now}`,
+              attackerId: id,
+              targetId: id,
+              damage: 0,
+              targetHp: 0,
+              isKill: false,
+              attackType: "dust",
+              x: entry.x,
+              y: entry.y + 0.15,
+              z: entry.z,
+            });
+          }
+        }
+      }
     }
 
     this.vat.commit(now * 0.001);
   }
 
+  private enqueueDyingRig(
+    entry: RemoteEntry,
+    dinoScaleMultiplier: number,
+    growthOverride?: number,
+  ): void {
+    const rig = entry.rig;
+    if (!rig) return;
+    entry.rig = null;
+    const growth = growthOverride && growthOverride > 0 ? growthOverride : 0.9;
+    const spec = getDinoSpec(entry.speciesId);
+    const body = calcDinoBodyMetrics(spec.client.targetSize, growth);
+    const visualMult = body.visualScale * dinoScaleMultiplier;
+    const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
+    rig.root.visible = true;
+    rig.updateHealthBar(false, 0, visualMult, new THREE.PerspectiveCamera());
+    rig.setBonePoseInput({
+      lookYaw: 0,
+      lookPitch: 0,
+      turnInput: 0,
+      isDead: true,
+    });
+    rig.setAnimation("death", 1.0);
+    this.dyingRigs.push({
+      rig,
+      elapsed: 0,
+      visualMult,
+      extraYaw,
+      pitch: entry.cachedPitch,
+      roll: entry.cachedRoll,
+      baseY: rig.root.position.y,
+    });
+  }
+
   public dispose(): void {
     this.localRig?.dispose(this.scene);
     this.localRig = null;
+    for (const d of this.dyingRigs) {
+      d.rig.dispose(this.scene);
+    }
+    this.dyingRigs.length = 0;
     for (const entry of this.remotes.values()) {
       entry.rig?.dispose(this.scene);
     }

@@ -1,5 +1,7 @@
 import * as THREE from "three";
 import { getDinoSpec } from "../../config/species";
+import { liveTuningMutable } from "../../store/liveTuning";
+import { localEngineMutable } from "../../store/mutableCache";
 import type { AnimState } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
@@ -15,6 +17,11 @@ export class OrbitCameraController {
   private lobbyAngle = 0;
   private smoothPivotY = 0;
   private currentFov = 45;
+  private shakeTrauma = 0;
+  private shakeTime = 0;
+  private jolt = 0;
+  private punchX = 0;
+  private punchZ = 0;
 
   constructor(math: IWorldMathEngine) {
     this.math = math;
@@ -23,6 +30,17 @@ export class OrbitCameraController {
   public resetForSpecies(modelId: string): void {
     const spec = getDinoSpec(modelId);
     this.zoomDist = spec.client.camDistance;
+  }
+
+  public getRelativeLook(
+    playerRot: number,
+    rightMouseHeld: boolean,
+  ): { yaw: number; pitch: number } {
+    if (!rightMouseHeld) return { yaw: 0, pitch: 0 };
+    let diff = (this.yaw - playerRot) % (Math.PI * 2);
+    if (diff > Math.PI) diff -= Math.PI * 2;
+    if (diff < -Math.PI) diff += Math.PI * 2;
+    return { yaw: diff, pitch: (this.pitch - 0.28) * 0.65 };
   }
 
   public updateLobby(
@@ -92,7 +110,8 @@ export class OrbitCameraController {
     }
 
     // FOV mở rộng nhẹ khi chạy nhanh
-    const targetFov = anim === "run" ? 50.85 : 45;
+    const baseFov = liveTuningMutable.fovBase;
+    const targetFov = anim === "run" ? baseFov + 5.85 : baseFov;
     this.currentFov += (targetFov - this.currentFov) * Math.min(1, dt * 6);
     if (Math.abs(camera.fov - this.currentFov) > 0.05) {
       camera.fov = this.currentFov;
@@ -111,7 +130,7 @@ export class OrbitCameraController {
         (rawPivotY - this.smoothPivotY) * Math.min(1, dt * 14);
     }
 
-    const dist = this.zoomDist * (0.7 + 0.35 * totalMult);
+    const dist = this.zoomDist * liveTuningMutable.camDistMult * (0.7 + 0.35 * totalMult);
     const horiz = Math.cos(this.pitch) * dist;
     const camX = playerPos.x - Math.sin(this.yaw) * horiz;
     const camZ = playerPos.z - Math.cos(this.yaw) * horiz;
@@ -130,9 +149,52 @@ export class OrbitCameraController {
     } else {
       camera.position.lerp(this.targetPos, Math.min(1, dt * 12));
     }
+
+    if (localEngineMutable.cameraShakeIntensity > 0) {
+      this.shakeTrauma = Math.min(
+        1,
+        this.shakeTrauma + localEngineMutable.cameraShakeIntensity,
+      );
+      localEngineMutable.cameraShakeIntensity = 0;
+    }
+    if (localEngineMutable.cameraJolt > 0) {
+      this.jolt = Math.min(0.26, this.jolt + localEngineMutable.cameraJolt);
+      localEngineMutable.cameraJolt = 0;
+    }
+    if (localEngineMutable.cameraPunchX !== 0 || localEngineMutable.cameraPunchZ !== 0) {
+      this.punchX = localEngineMutable.cameraPunchX;
+      this.punchZ = localEngineMutable.cameraPunchZ;
+      localEngineMutable.cameraPunchX = 0;
+      localEngineMutable.cameraPunchZ = 0;
+    }
+    this.shakeTrauma = Math.max(0, this.shakeTrauma - dt * 2.4);
+    this.jolt = Math.max(0, this.jolt - dt * 7.5);
+    const punchDecay = Math.max(0, 1 - dt * 10);
+    this.punchX *= punchDecay;
+    this.punchZ *= punchDecay;
+    this.shakeTime += dt;
+
+    let shakeX = 0;
+    let shakeY = 0;
+    if (this.shakeTrauma > 0.005) {
+      const shake = this.shakeTrauma * this.shakeTrauma * 0.48;
+      shakeX = Math.sin(this.shakeTime * 53.0) * shake;
+      shakeY = Math.sin(this.shakeTime * 41.0 + 1.3) * shake * 0.8;
+      camera.position.x += shakeX;
+      camera.position.y += shakeY;
+    }
+    if (this.jolt > 0.001) {
+      camera.position.x += Math.sin(this.shakeTime * 48) * this.jolt * 0.18;
+      camera.position.y += Math.cos(this.shakeTime * 54) * this.jolt * 0.14;
+    }
+    if (Math.abs(this.punchX) > 0.001 || Math.abs(this.punchZ) > 0.001) {
+      camera.position.x += this.punchX;
+      camera.position.z += this.punchZ;
+    }
+
     camera.lookAt(
-      playerPos.x - floatingOrigin.originX,
-      this.smoothPivotY + skyTilt,
+      playerPos.x - floatingOrigin.originX + shakeX * 0.45,
+      this.smoothPivotY + skyTilt + shakeY * 0.45,
       playerPos.z - floatingOrigin.originZ,
     );
   }

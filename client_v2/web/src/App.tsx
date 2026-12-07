@@ -1,4 +1,4 @@
-import React, { useEffect } from "react";
+import React, { useEffect, useState } from "react";
 import { GameCanvas3D } from "./engine/GameCanvas3D";
 import { ChatBox } from "./features/chat/ChatBox";
 import { LeaderboardModal } from "./features/leaderboard/LeaderboardModal";
@@ -10,7 +10,11 @@ import { DamageOverlay } from "./features/overlays/DamageOverlay";
 import { DeathOverlay } from "./features/overlays/DeathOverlay";
 import { NightVisionOverlay } from "./features/overlays/NightVisionOverlay";
 import { SettingsModal } from "./features/settings/SettingsModal";
+import { TuningStudioPanel } from "./features/tuning/TuningStudioPanel";
 import { TopStatusBar } from "./features/topbar/TopStatusBar";
+import { QuestTracker } from "./features/quests/QuestTracker";
+import { NestPanel } from "./features/nesting/NestPanel";
+import { EvolutionOverlay } from "./features/vitals/EvolutionOverlay";
 import { VitalsPanel } from "./features/vitals/VitalsPanel";
 import { RadarMinimap } from "./features/radar/RadarMinimap";
 import { ipcSocket } from "./services/ipcSocket";
@@ -18,6 +22,13 @@ import { useGameStore } from "./store/useGameStore";
 
 export const App: React.FC = () => {
   const isJoined = useGameStore((s) => s.isJoined);
+  const [tuningOpen, setTuningOpen] = useState(false);
+
+  useEffect(() => {
+    const onToggleTuning = () => setTuningOpen((v) => !v);
+    window.addEventListener("toggle-tuning-studio", onToggleTuning);
+    return () => window.removeEventListener("toggle-tuning-studio", onToggleTuning);
+  }, []);
 
   useEffect(() => {
     ipcSocket.connect();
@@ -36,6 +47,11 @@ export const App: React.FC = () => {
       )
         return;
 
+      if (e.code === "F2" && !e.repeat) {
+        e.preventDefault();
+        setTuningOpen((v) => !v);
+        return;
+      }
       if (e.code === "Escape") {
         if (st.isMapOpen) st.setMapOpen(false);
         else if (st.isSettingsOpen) st.setSettingsOpen(false);
@@ -110,15 +126,19 @@ export const App: React.FC = () => {
           <NightVisionOverlay />
           <DamageOverlay />
           <TopStatusBar />
+          <QuestTracker />
           <ChatBox />
           <CombatFeed />
           <ControlsHelp />
+          <EvolutionOverlay />
+          <NestPanel />
           <VitalsPanel />
           <RadarMinimap />
           <WorldMapModal />
           <LeaderboardModal />
           <DeathOverlay />
           <SettingsModal />
+          <TuningStudioPanel isOpen={tuningOpen} onClose={() => setTuningOpen(false)} />
         </div>
       )}
     </div>

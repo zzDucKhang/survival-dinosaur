@@ -53,7 +53,10 @@ export class DinoVatManager {
     this.cache = cache;
   }
 
-  public isReady(speciesId: string): boolean {
+  public isReady(speciesId: string, activeBotCount = 0): boolean {
+    if (activeBotCount < 16) {
+      return false;
+    }
     const key = speciesId.toLowerCase();
     const pool = this.pools.get(key);
     if (!pool) {
@@ -81,6 +84,17 @@ export class DinoVatManager {
       .loadSpecies(key)
       .then((gltf) => {
         if (this.disposed) return;
+        let totalVerts = 0;
+        gltf.scene.traverse((obj) => {
+          if (obj instanceof THREE.SkinnedMesh && obj.geometry) {
+            const pos = obj.geometry.getAttribute("position");
+            if (pos) totalVerts += pos.count;
+          }
+        });
+        if (totalVerts === 0 || totalVerts > 10000) {
+          pool.status = "unsupported";
+          return;
+        }
         this.bakeQueue.push({ key, pool, gltf });
         this.scheduleNextBake();
       })

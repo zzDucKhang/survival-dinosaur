@@ -12,7 +12,7 @@ const (
 	OutOfCombatSeconds = 30.0
 	RestUnlockSeconds  = 3.0
 	OutOfCombatHealPS  = 5
-	RestHealPS         = 20
+	RestHealPS         = 15
 )
 
 func (e *GameEngine) ToggleRest(playerID string) {
@@ -92,6 +92,14 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 		if e.plantSpawnAccum >= 3.0 {
 			e.plantSpawnAccum = 0
 			e.maintainDynamicPlantsLocked()
+		}
+	}
+
+	// Dọn WorldTrophy hết hạn
+	for id, t := range e.store.WorldTrophies {
+		if t.CarrierID == "" && t.ExpiresAt > 0 && nowUnix >= t.ExpiresAt {
+			delete(e.store.WorldTrophies, id)
+			e.store.NestsDirty = true
 		}
 	}
 
@@ -176,11 +184,17 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	}
 
 	// Tiêu hao Đói / Khát (mưa/bão giảm 55% tốc độ tụt khát)
+	mods := CalcEffectiveModifiers(p)
+	inMigration := e.isInMigrationZone(p.X, p.Z)
+	bloodMoon := e.store.WorldEvents.BloodMoonActive
 	drainMult := 1.0
 	if p.IsResting {
 		drainMult = 0.5
 	} else if p.IsCrouching {
 		drainMult = 0.8
+	}
+	if inMigration {
+		drainMult *= 0.75
 	}
 	thirstWeatherMult := 1.0
 	if isRaining {
@@ -188,22 +202,63 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	}
 	// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
 	const baseDrainPerSec = 1.0 / 60.0
-	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult)
-	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
+	p.Hunger = math.Max(0, p.Hunger-dt*baseDrainPerSec*drainMult*mods.HungerDrainMult)
+	p.Thirst = math.Max(0, p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult*mods.HungerDrainMult)
 
-	// Tăng trưởng tự nhiên tới Apex Titan (125%)
-	if p.Growth < 1.25 && p.Hunger > 20 && p.Thirst > 20 {
-		growRate := 0.0065
-		if p.IsResting {
-			growRate = 0.0105
+	// Safe-Log 15s khi đang nghỉ và không giao chiến/chảy máu
+	if p.IsResting && p.CombatTimerLeft <= 0 && p.BleedTimer <= 0 {
+		p.SafeLogProgress = math.Min(15.0, math.Round((p.SafeLogProgress+dt)*10)/10)
+	} else {
+		p.SafeLogProgress = 0
+	}
+
+	e.checkTrophyDeliveryLocked(p, now)
+
+	// Nhiệm vụ sinh tồn & khám phá biome
+	e.ensurePlayerQuestsLocked(p, dt)
+	if inMigration {
+		e.advanceQuestLocked(p, "visit_migration", 1, now)
+	}
+	curBiome := uint8(e.world.SampleBiome(p.X, p.Z).ID)
+	if p.LastBiomeID != curBiome {
+		if p.LastBiomeID != 0 || curBiome != 0 {
+			e.advanceQuestLocked(p, "explore_biome", 1, now)
 		}
-		p.Growth = math.Min(1.25, p.Growth+dt*growRate)
-		newMax := domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)
+		p.LastBiomeID = curBiome
+	}
+	if p.IsResting {
+		p.RestQuestAccum += dt
+		if p.RestQuestAccum >= 1.0 {
+			secs := int(p.RestQuestAccum)
+			p.RestQuestAccum -= float64(secs)
+			e.advanceQuestLocked(p, "rest_15", secs, now)
+		}
+	} else {
+		p.RestQuestAccum = 0
+	}
+
+	// Tăng trưởng vòng đời 1% -> 100% ánh xạ Growth 0.28..1.25
+	nearNestStorm := p.IsResting && e.store.Weather == domain.WeatherStorm && e.isNearOwnCompletedNestLocked(p)
+	if p.AgePct < 100.0 && p.Hunger > 20 && p.Thirst > 20 {
+		ageRate := 0.75
+		if p.IsResting {
+			ageRate = 1.25
+		}
+		if nearNestStorm {
+			ageRate *= 2.0
+		}
+		if bloodMoon && p.Diet == domain.DietHerbivore {
+			ageRate *= 1.25
+		}
+		p.AgePct = math.Min(100.0, p.AgePct+dt*ageRate*mods.GrowRateMult)
+		p.Growth = domain.AgePctToGrowth(p.AgePct)
+		newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 		if newMax > p.MaxHP {
 			diff := newMax - p.MaxHP
 			p.MaxHP = newMax
 			p.HP = int(math.Min(float64(p.MaxHP), float64(p.HP+diff)))
 		}
+		e.checkEvolutionMilestonesLocked(p)
 	}
 
 	// Sát thương chảy máu
@@ -271,8 +326,14 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	healPerSec := 0
 	if p.IsResting {
 		healPerSec = RestHealPS
+		if nearNestStorm {
+			healPerSec *= 2
+		}
 	} else if p.CombatTimerLeft <= 0 && p.BleedTimer <= 0 {
 		healPerSec = OutOfCombatHealPS
+	}
+	if bloodMoon && p.Diet == domain.DietHerbivore && healPerSec > 0 {
+		healPerSec = int(math.Round(float64(healPerSec) * 1.25))
 	}
 
 	if healPerSec > 0 && p.HP < p.MaxHP {

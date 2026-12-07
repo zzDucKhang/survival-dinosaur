@@ -51,6 +51,7 @@ export class InfinitePropStreamer {
   private lastPcz = 0;
   private lastEvictRadius = 6;
   private lastFogEnd = -9999;
+  private lastRebuildMs = 0;
   public dirty = true;
 
   constructor(
@@ -138,20 +139,25 @@ export class InfinitePropStreamer {
     this.evictAndFill(focusPos, quality);
 
     camera.getWorldDirection(this.camDirBuf);
+    const forceRebuild = this.dirty || this.originDirty || qualityChanged;
     const camMovedSq = camera.position.distanceToSquared(this.lastCamPos);
-    const camRotated = this.camDirBuf.dot(this.lastCamDir) < 0.998;
+    const camRotated = this.camDirBuf.dot(this.lastCamDir) < 0.994;
     const fogChanged = Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;
 
     if (
-      !this.dirty &&
-      !this.originDirty &&
-      !qualityChanged &&
+      !forceRebuild &&
       !fogChanged &&
-      camMovedSq <= 9 &&
+      camMovedSq <= 16 &&
       !camRotated
     ) {
       return;
     }
+
+    const nowMs = performance.now();
+    if (!forceRebuild && nowMs - this.lastRebuildMs < 85) {
+      return;
+    }
+    this.lastRebuildMs = nowMs;
 
     this.dirty = false;
     this.originDirty = false;

@@ -1,9 +1,12 @@
 import * as THREE from "three";
+import { attribute, float, positionLocal, texture, uniform, uv, vec3 } from "three/tsl";
+import { MeshBasicNodeMaterial } from "three/webgpu";
+import { liveTuningMutable } from "../../store/liveTuning";
 import { localEngineMutable } from "../../store/mutableCache";
 import type { CombatEvent } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 
-interface FxParticle {
+interface FxPuff {
   x: number;
   y: number;
   z: number;
@@ -11,10 +14,15 @@ interface FxParticle {
   vy: number;
   vz: number;
   gravity: number;
+  drag: number;
   life: number;
   maxLife: number;
-  baseScale: number;
-  color: THREE.Color;
+  startScale: number;
+  endScale: number;
+  baseAlpha: number;
+  r: number;
+  g: number;
+  b: number;
 }
 
 interface FxRing {
@@ -25,65 +33,239 @@ interface FxRing {
   maxLife: number;
   startScale: number;
   endScale: number;
-  color: THREE.Color;
+  baseAlpha: number;
+  r: number;
+  g: number;
+  b: number;
 }
 
-const MAX_SPARKS = 64;
+const MAX_PUFFS = 96;
 const MAX_RINGS = 16;
 
-const COLOR_BLOOD = new THREE.Color(0xe01f24);
-const COLOR_HEAL = new THREE.Color(0x3deb85);
-const COLOR_ROAR = new THREE.Color(0xfac73d);
-const COLOR_SPECIAL = new THREE.Color(0xfa612e);
+const COLOR_BLOOD_DARK = new THREE.Color(0x7f1d1d);
+const COLOR_BLOOD_DEEP = new THREE.Color(0x450a0a);
+const COLOR_DUST = new THREE.Color(0xa89f91);
+const COLOR_WATER = new THREE.Color(0xbae6fd);
+const COLOR_ROAR = new THREE.Color(0xfde68a);
+const COLOR_SPECIAL = new THREE.Color(0xf97316);
+const COLOR_HEAL = new THREE.Color(0x4ade80);
+const COLOR_EAT = new THREE.Color(0xb45309);
 
+function createSoftPuffTexture(): THREE.CanvasTexture {
+  const size = 64;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, size, size);
+
+  const blobs = [
+    { x: 32, y: 32, r: 24, a: 0.72 },
+    { x: 24, y: 26, r: 16, a: 0.5 },
+    { x: 40, y: 28, r: 15, a: 0.45 },
+    { x: 30, y: 40, r: 16, a: 0.45 },
+  ];
+  for (const b of blobs) {
+    const grad = ctx.createRadialGradient(b.x, b.y, 0, b.x, b.y, b.r);
+    grad.addColorStop(0, `rgba(255,255,255,${b.a})`);
+    grad.addColorStop(0.55, `rgba(255,255,255,${b.a * 0.4})`);
+    grad.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.fillStyle = grad;
+    ctx.beginPath();
+    ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+    ctx.fill();
+  }
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+function createSoftRingTexture(): THREE.CanvasTexture {
+  const size = 128;
+  const canvas = document.createElement("canvas");
+  canvas.width = size;
+  canvas.height = size;
+  const ctx = canvas.getContext("2d")!;
+  ctx.clearRect(0, 0, size, size);
+
+  const c = size / 2;
+  const grad = ctx.createRadialGradient(c, c, size * 0.28, c, c, size * 0.48);
+  grad.addColorStop(0, "rgba(255,255,255,0)");
+  grad.addColorStop(0.45, "rgba(255,255,255,0.65)");
+  grad.addColorStop(0.72, "rgba(255,255,255,0.95)");
+  grad.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = grad;
+  ctx.beginPath();
+  ctx.arc(c, c, size * 0.49, 0, Math.PI * 2);
+  ctx.fill();
+
+  const tex = new THREE.CanvasTexture(canvas);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.needsUpdate = true;
+  return tex;
+}
+
+/**
+ * Bộ quản lý VFX Billboard Texture mềm (đúng 2 Draw Calls cho toàn bộ hạt & sóng).
+ */
 export class CombatFxManager {
   private readonly scene: THREE.Scene;
-  private readonly sparkGeom = new THREE.SphereGeometry(0.22, 8, 6);
-  private readonly sparkMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-  private readonly ringGeom = new THREE.RingGeometry(0.78, 1.0, 28);
-  private readonly ringMat = new THREE.MeshBasicMaterial({
-    color: 0xffffff,
-    transparent: true,
-    opacity: 0.62,
-    side: THREE.DoubleSide,
-    depthWrite: false,
-  });
+  private readonly softPuffTex: THREE.CanvasTexture;
+  private readonly softRingTex: THREE.CanvasTexture;
 
-  private readonly sparkInst: THREE.InstancedMesh;
-  private readonly ringInst: THREE.InstancedMesh;
-  private readonly dummy = new THREE.Object3D();
-  private readonly particles: FxParticle[] = [];
+  private readonly uCamRight = uniform(new THREE.Vector3(1, 0, 0));
+  private readonly uCamUp = uniform(new THREE.Vector3(0, 1, 0));
+
+  private readonly puffPoseData = new Float32Array(MAX_PUFFS * 4);
+  private readonly puffColorData = new Float32Array(MAX_PUFFS * 4);
+  private readonly puffPoseAttr: THREE.InstancedBufferAttribute;
+  private readonly puffColorAttr: THREE.InstancedBufferAttribute;
+  private readonly puffGeom: THREE.InstancedBufferGeometry;
+  private readonly puffMat: MeshBasicNodeMaterial;
+  private readonly puffMesh: THREE.Mesh;
+
+  private readonly ringPoseData = new Float32Array(MAX_RINGS * 4);
+  private readonly ringColorData = new Float32Array(MAX_RINGS * 4);
+  private readonly ringPoseAttr: THREE.InstancedBufferAttribute;
+  private readonly ringColorAttr: THREE.InstancedBufferAttribute;
+  private readonly ringGeom: THREE.InstancedBufferGeometry;
+  private readonly ringMat: MeshBasicNodeMaterial;
+  private readonly ringMesh: THREE.Mesh;
+
+  private readonly puffs: FxPuff[] = [];
   private readonly rings: FxRing[] = [];
+  private lastFootDustMs = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
-    // Xoay sẵn vòng nằm trên mặt phẳng XZ để mỗi frame chỉ cần scale (s, 1, s)
-    this.ringGeom.rotateX(-Math.PI / 2);
+    this.softPuffTex = createSoftPuffTexture();
+    this.softRingTex = createSoftRingTexture();
 
-    this.sparkInst = new THREE.InstancedMesh(
-      this.sparkGeom,
-      this.sparkMat,
-      MAX_SPARKS,
+    // 1. Billboard Puffs (1 Draw Call)
+    const quad = new THREE.PlaneGeometry(1, 1);
+    this.puffPoseAttr = new THREE.InstancedBufferAttribute(this.puffPoseData, 4);
+    this.puffPoseAttr.setUsage(THREE.DynamicDrawUsage);
+    this.puffColorAttr = new THREE.InstancedBufferAttribute(this.puffColorData, 4);
+    this.puffColorAttr.setUsage(THREE.DynamicDrawUsage);
+
+    this.puffGeom = new THREE.InstancedBufferGeometry();
+    this.puffGeom.index = quad.index;
+    this.puffGeom.setAttribute("position", quad.getAttribute("position"));
+    this.puffGeom.setAttribute("uv", quad.getAttribute("uv"));
+    this.puffGeom.setAttribute("aFxPose", this.puffPoseAttr);
+    this.puffGeom.setAttribute("aFxColor", this.puffColorAttr);
+    this.puffGeom.instanceCount = 0;
+
+    const aPuffPose = attribute("aFxPose", "vec4");
+    const aPuffColor = attribute("aFxColor", "vec4");
+    const puffSample = texture(this.softPuffTex, uv());
+
+    this.puffMat = new MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.puffMat.positionNode = aPuffPose.xyz
+      .add(this.uCamRight.mul(positionLocal.x.mul(aPuffPose.w)))
+      .add(this.uCamUp.mul(positionLocal.y.mul(aPuffPose.w)));
+    this.puffMat.colorNode = puffSample.rgb.mul(aPuffColor.rgb);
+    this.puffMat.opacityNode = puffSample.a.mul(aPuffColor.a);
+
+    this.puffMesh = new THREE.Mesh(this.puffGeom, this.puffMat);
+    this.puffMesh.visible = false;
+    this.puffMesh.frustumCulled = false;
+    this.puffMesh.renderOrder = 8;
+
+    // 2. Ground Shockwave / Ripple Rings (1 Draw Call)
+    const flatQuad = new THREE.PlaneGeometry(1, 1);
+    flatQuad.rotateX(-Math.PI / 2);
+    this.ringPoseAttr = new THREE.InstancedBufferAttribute(this.ringPoseData, 4);
+    this.ringPoseAttr.setUsage(THREE.DynamicDrawUsage);
+    this.ringColorAttr = new THREE.InstancedBufferAttribute(this.ringColorData, 4);
+    this.ringColorAttr.setUsage(THREE.DynamicDrawUsage);
+
+    this.ringGeom = new THREE.InstancedBufferGeometry();
+    this.ringGeom.index = flatQuad.index;
+    this.ringGeom.setAttribute("position", flatQuad.getAttribute("position"));
+    this.ringGeom.setAttribute("uv", flatQuad.getAttribute("uv"));
+    this.ringGeom.setAttribute("aFxPose", this.ringPoseAttr);
+    this.ringGeom.setAttribute("aFxColor", this.ringColorAttr);
+    this.ringGeom.instanceCount = 0;
+
+    const aRingPose = attribute("aFxPose", "vec4");
+    const aRingColor = attribute("aFxColor", "vec4");
+    const ringSample = texture(this.softRingTex, uv());
+
+    this.ringMat = new MeshBasicNodeMaterial({
+      transparent: true,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.ringMat.positionNode = aRingPose.xyz.add(
+      vec3(
+        positionLocal.x.mul(aRingPose.w),
+        float(0),
+        positionLocal.z.mul(aRingPose.w),
+      ),
     );
-    this.sparkInst.count = 0;
-    this.sparkInst.visible = false;
-    this.sparkInst.frustumCulled = false;
-    this.sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    // Cấp phát sẵn buffer instanceColor tránh biên dịch lại shader ở cú cắn đầu tiên
-    this.sparkInst.setColorAt(0, COLOR_BLOOD);
+    this.ringMat.colorNode = ringSample.rgb.mul(aRingColor.rgb);
+    this.ringMat.opacityNode = ringSample.a.mul(aRingColor.a);
 
-    this.ringInst = new THREE.InstancedMesh(
-      this.ringGeom,
-      this.ringMat,
-      MAX_RINGS,
+    this.ringMesh = new THREE.Mesh(this.ringGeom, this.ringMat);
+    this.ringMesh.visible = false;
+    this.ringMesh.frustumCulled = false;
+    this.ringMesh.renderOrder = 7;
+
+    this.scene.add(this.puffMesh, this.ringMesh);
+  }
+
+  public spawnFootDust(
+    worldX: number,
+    worldY: number,
+    worldZ: number,
+    inWater: boolean,
+    scale = 1,
+  ): void {
+    const now = performance.now();
+    if (now - this.lastFootDustMs < 220) return;
+    this.lastFootDustMs = now;
+
+    const intensity = liveTuningMutable.dustIntensity;
+    if (intensity <= 0.02) return;
+
+    const ox = worldX - floatingOrigin.originX;
+    const oz = worldZ - floatingOrigin.originZ;
+    if (inWater) {
+      this.spawnRing(
+        ox,
+        worldY + 0.06,
+        oz,
+        0.9 * scale,
+        3.6 * scale,
+        0.55,
+        Math.min(1, 0.42 * intensity * liveTuningMutable.shockwaveOpacity),
+        COLOR_WATER,
+      );
+      return;
+    }
+
+    this.spawnPuff(
+      ox,
+      worldY + 0.25,
+      oz,
+      (Math.random() - 0.5) * 0.9,
+      0.8 + Math.random() * 0.6,
+      (Math.random() - 0.5) * 0.9,
+      0.8,
+      2.4,
+      0.48,
+      0.75 * scale,
+      1.65 * scale,
+      Math.min(1, 0.36 * intensity),
+      COLOR_DUST,
     );
-    this.ringInst.count = 0;
-    this.ringInst.visible = false;
-    this.ringInst.frustumCulled = false;
-    this.ringInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    this.ringInst.setColorAt(0, COLOR_ROAR);
-
-    this.scene.add(this.sparkInst, this.ringInst);
   }
 
   private spawnEvent(ev: CombatEvent): void {
@@ -91,75 +273,174 @@ export class CombatFxManager {
     const oy = ev.y;
     const oz = ev.z - floatingOrigin.originZ;
 
+    const bloodScale = liveTuningMutable.bloodScale;
+    const bloodAlpha = liveTuningMutable.bloodOpacity;
+    const ringAlpha = liveTuningMutable.shockwaveOpacity;
+    const dustMult = liveTuningMutable.dustIntensity;
+
     if (ev.attackType === "roar") {
       this.spawnRing(
         ox,
-        Math.max(0.2, oy - 2.0),
+        Math.max(0.2, oy - 1.8),
         oz,
-        1.8,
-        18.0,
-        0.75,
+        2.4,
+        19.0,
+        0.72,
+        ringAlpha,
         COLOR_ROAR,
       );
+      return;
+    }
+
+    if (ev.attackType === "ripple") {
+      this.spawnRing(ox, oy + 0.05, oz, 0.8, 3.6, 0.6, ringAlpha * 0.75, COLOR_WATER);
+      return;
+    }
+
+    if (ev.attackType === "bleed_drip") {
       return;
     }
 
     if (ev.attackType === "heal") {
       for (let i = 0; i < 3; i++) {
         const ang = i * 2.1;
-        this.spawnParticle(
-          ox,
+        this.spawnPuff(
+          ox + Math.cos(ang) * 0.5,
           oy,
-          oz,
-          Math.cos(ang) * 0.8,
-          3.2 + i * 0.4,
-          Math.sin(ang) * 0.8,
-          -1.5,
+          oz + Math.sin(ang) * 0.5,
+          Math.cos(ang) * 0.5,
+          2.2 + i * 0.3,
+          Math.sin(ang) * 0.5,
+          -0.6,
+          1.5,
           0.55,
-          0.75,
+          0.6,
+          1.1,
+          0.55,
           COLOR_HEAL,
         );
       }
       return;
     }
 
-    const isSpecial =
-      ev.attackType === "special" || ev.attackType === "bonebreak";
-    const count = isSpecial ? 7 : 4;
-    for (let i = 0; i < count; i++) {
-      const ang = (i / count) * Math.PI * 2 + ev.x * 0.37;
-      const spd = isSpecial ? 5.4 : 3.6;
-      this.spawnParticle(
+    if (ev.attackType === "drink" || ev.attackType === "eat") {
+      const col = ev.attackType === "drink" ? COLOR_WATER : COLOR_EAT;
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + ev.x * 0.25;
+        this.spawnPuff(
+          ox,
+          oy,
+          oz,
+          Math.cos(ang) * 1.4,
+          1.5 + i * 0.4,
+          Math.sin(ang) * 1.4,
+          3.5,
+          2.0,
+          0.42,
+          0.55,
+          1.1,
+          0.5,
+          col,
+        );
+      }
+      return;
+    }
+
+    if (ev.attackType === "dust") {
+      if (dustMult <= 0.02) return;
+      for (let i = 0; i < 2; i++) {
+        const ang = i * 3.14 + ev.x * 0.5;
+        this.spawnPuff(
+          ox + Math.cos(ang) * 0.35,
+          oy + 0.15,
+          oz + Math.sin(ang) * 0.35,
+          Math.cos(ang) * 1.1,
+          0.9 + i * 0.4,
+          Math.sin(ang) * 1.1,
+          0.9,
+          2.5,
+          0.42,
+          0.7,
+          1.5,
+          Math.min(1, 0.38 * dustMult),
+          COLOR_DUST,
+        );
+      }
+      return;
+    }
+
+    if (ev.attackType === "tail") {
+      this.spawnRing(ox, Math.max(0.15, oy - 1.4), oz, 1.8, 9.2, 0.34, ringAlpha * 0.9, COLOR_ROAR);
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + ev.x * 0.2;
+        const isBlood = i === 0;
+        this.spawnPuff(
+          ox,
+          oy,
+          oz,
+          Math.cos(ang) * 3.2,
+          1.4 + i * 0.4,
+          Math.sin(ang) * 3.2,
+          2.5,
+          3.2,
+          0.4,
+          (isBlood ? 1.1 : 0.9) * bloodScale,
+          (isBlood ? 2.2 : 1.9) * bloodScale,
+          isBlood ? bloodAlpha : Math.min(1, 0.45 * dustMult),
+          isBlood ? COLOR_BLOOD_DARK : COLOR_DUST,
+        );
+      }
+      return;
+    }
+
+    if (ev.attackType === "bonebreak" || ev.attackType === "special") {
+      this.spawnRing(ox, Math.max(0.15, oy - 1.6), oz, 1.6, 11.0, 0.42, ringAlpha, COLOR_SPECIAL);
+      for (let i = 0; i < 3; i++) {
+        const ang = (i / 3) * Math.PI * 2 + ev.z * 0.3;
+        this.spawnPuff(
+          ox,
+          oy,
+          oz,
+          Math.cos(ang) * 3.4,
+          2.1 + i * 0.5,
+          Math.sin(ang) * 3.4,
+          3.5,
+          3.0,
+          0.45,
+          1.2 * bloodScale,
+          2.5 * bloodScale,
+          bloodAlpha,
+          i % 2 === 0 ? COLOR_BLOOD_DARK : COLOR_BLOOD_DEEP,
+        );
+      }
+      return;
+    }
+
+    // Mặc định "bite": sương máu đỏ sẫm tự nhiên tan mượt
+    for (let i = 0; i < 3; i++) {
+      const ang = (i / 3) * Math.PI * 2 + ev.x * 0.37;
+      this.spawnPuff(
         ox,
         oy,
         oz,
-        Math.cos(ang) * spd,
-        3.6 + (i % 3) * 1.1,
-        Math.sin(ang) * spd,
-        14.0,
-        0.45,
-        isSpecial ? 1.1 : 0.85,
-        COLOR_BLOOD,
-      );
-    }
-
-    if (isSpecial) {
-      this.spawnRing(
-        ox,
-        Math.max(0.2, oy - 2.4),
-        oz,
-        1.5,
-        10.5,
-        0.45,
-        COLOR_SPECIAL,
+        Math.cos(ang) * 2.4,
+        1.6 + i * 0.4,
+        Math.sin(ang) * 2.4,
+        3.2,
+        3.4,
+        0.38,
+        0.95 * bloodScale,
+        2.0 * bloodScale,
+        bloodAlpha,
+        i === 0 ? COLOR_BLOOD_DARK : COLOR_BLOOD_DEEP,
       );
     }
   }
 
   public shiftOrigin(dx: number, dz: number): void {
-    for (let i = 0; i < this.particles.length; i++) {
-      this.particles[i].x -= dx;
-      this.particles[i].z -= dz;
+    for (let i = 0; i < this.puffs.length; i++) {
+      this.puffs[i].x -= dx;
+      this.puffs[i].z -= dz;
     }
     for (let i = 0; i < this.rings.length; i++) {
       this.rings[i].x -= dx;
@@ -167,7 +448,7 @@ export class CombatFxManager {
     }
   }
 
-  private spawnParticle(
+  private spawnPuff(
     x: number,
     y: number,
     z: number,
@@ -175,12 +456,15 @@ export class CombatFxManager {
     vy: number,
     vz: number,
     gravity: number,
+    drag: number,
     life: number,
-    baseScale: number,
+    startScale: number,
+    endScale: number,
+    baseAlpha: number,
     color: THREE.Color,
   ): void {
-    if (this.particles.length >= MAX_SPARKS) return;
-    this.particles.push({
+    if (this.puffs.length >= MAX_PUFFS) return;
+    this.puffs.push({
       x,
       y,
       z,
@@ -188,10 +472,15 @@ export class CombatFxManager {
       vy,
       vz,
       gravity,
+      drag,
       life,
       maxLife: life,
-      baseScale,
-      color,
+      startScale,
+      endScale,
+      baseAlpha,
+      r: color.r,
+      g: color.g,
+      b: color.b,
     });
   }
 
@@ -202,6 +491,7 @@ export class CombatFxManager {
     startScale: number,
     endScale: number,
     life: number,
+    baseAlpha: number,
     color: THREE.Color,
   ): void {
     if (this.rings.length >= MAX_RINGS) return;
@@ -213,11 +503,19 @@ export class CombatFxManager {
       maxLife: life,
       startScale,
       endScale,
-      color,
+      baseAlpha,
+      r: color.r,
+      g: color.g,
+      b: color.b,
     });
   }
 
-  public update(dt: number): void {
+  public update(dt: number, camera?: THREE.Camera): void {
+    if (camera) {
+      this.uCamRight.value.setFromMatrixColumn(camera.matrixWorld, 0);
+      this.uCamUp.value.setFromMatrixColumn(camera.matrixWorld, 1);
+    }
+
     const queue = localEngineMutable.pendingVfxEvents;
     if (queue.length > 0) {
       for (let i = 0; i < queue.length; i++) {
@@ -226,49 +524,53 @@ export class CombatFxManager {
       queue.length = 0;
     }
 
-    const dummy = this.dummy;
-
-    // 1. Cập nhật InstancedMesh hạt máu / hồi máu
-    let sparkCount = 0;
-    for (let i = this.particles.length - 1; i >= 0; i--) {
-      const p = this.particles[i];
+    // 1. Billboard Puffs
+    for (let i = this.puffs.length - 1; i >= 0; i--) {
+      const p = this.puffs[i];
       p.life -= dt;
       if (p.life <= 0) {
-        this.particles.splice(i, 1);
+        this.puffs.splice(i, 1);
         continue;
       }
+      const damp = Math.max(0, 1 - p.drag * dt);
+      p.vx *= damp;
+      p.vz *= damp;
       p.vy -= p.gravity * dt;
       p.x += p.vx * dt;
       p.y += p.vy * dt;
       p.z += p.vz * dt;
     }
-    sparkCount = this.particles.length;
-    if (sparkCount > 0) {
-      for (let i = 0; i < sparkCount; i++) {
-        const p = this.particles[i];
-        const t = Math.max(0, Math.min(1, p.life / p.maxLife));
-        const s = p.baseScale * (0.35 + 0.65 * t);
-        dummy.position.set(p.x, p.y, p.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.setScalar(s);
-        dummy.updateMatrix();
-        this.sparkInst.setMatrixAt(i, dummy.matrix);
-        this.sparkInst.setColorAt(i, p.color);
+    const puffCount = this.puffs.length;
+    if (puffCount > 0) {
+      for (let i = 0; i < puffCount; i++) {
+        const p = this.puffs[i];
+        const progress = 1 - Math.max(0, Math.min(1, p.life / p.maxLife));
+        const s = p.startScale + (p.endScale - p.startScale) * progress;
+        const alpha = p.baseAlpha * (1 - progress * progress);
+        const o = i * 4;
+        this.puffPoseData[o] = p.x;
+        this.puffPoseData[o + 1] = p.y;
+        this.puffPoseData[o + 2] = p.z;
+        this.puffPoseData[o + 3] = s;
+        this.puffColorData[o] = p.r;
+        this.puffColorData[o + 1] = p.g;
+        this.puffColorData[o + 2] = p.b;
+        this.puffColorData[o + 3] = alpha;
       }
-      this.sparkInst.count = sparkCount;
-      this.sparkInst.visible = true;
-      this.sparkInst.instanceMatrix.clearUpdateRanges();
-      this.sparkInst.instanceMatrix.addUpdateRange(0, sparkCount * 16);
-      this.sparkInst.instanceMatrix.needsUpdate = true;
-      if (this.sparkInst.instanceColor) {
-        this.sparkInst.instanceColor.needsUpdate = true;
-      }
-    } else if (this.sparkInst.visible) {
-      this.sparkInst.count = 0;
-      this.sparkInst.visible = false;
+      this.puffGeom.instanceCount = puffCount;
+      this.puffMesh.visible = true;
+      this.puffPoseAttr.clearUpdateRanges();
+      this.puffPoseAttr.addUpdateRange(0, puffCount * 4);
+      this.puffPoseAttr.needsUpdate = true;
+      this.puffColorAttr.clearUpdateRanges();
+      this.puffColorAttr.addUpdateRange(0, puffCount * 4);
+      this.puffColorAttr.needsUpdate = true;
+    } else if (this.puffMesh.visible) {
+      this.puffGeom.instanceCount = 0;
+      this.puffMesh.visible = false;
     }
 
-    // 2. Cập nhật InstancedMesh vòng sóng gầm / chiêu đặc biệt
+    // 2. Ground Rings
     for (let i = this.rings.length - 1; i >= 0; i--) {
       const r = this.rings[i];
       r.life -= dt;
@@ -282,34 +584,40 @@ export class CombatFxManager {
         const r = this.rings[i];
         const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
         const s = r.startScale + (r.endScale - r.startScale) * progress;
-        dummy.position.set(r.x, r.y, r.z);
-        dummy.rotation.set(0, 0, 0);
-        dummy.scale.set(s, 1, s);
-        dummy.updateMatrix();
-        this.ringInst.setMatrixAt(i, dummy.matrix);
-        this.ringInst.setColorAt(i, r.color);
+        const alpha = r.baseAlpha * (1 - progress);
+        const o = i * 4;
+        this.ringPoseData[o] = r.x;
+        this.ringPoseData[o + 1] = r.y;
+        this.ringPoseData[o + 2] = r.z;
+        this.ringPoseData[o + 3] = s;
+        this.ringColorData[o] = r.r;
+        this.ringColorData[o + 1] = r.g;
+        this.ringColorData[o + 2] = r.b;
+        this.ringColorData[o + 3] = alpha;
       }
-      this.ringInst.count = ringCount;
-      this.ringInst.visible = true;
-      this.ringInst.instanceMatrix.clearUpdateRanges();
-      this.ringInst.instanceMatrix.addUpdateRange(0, ringCount * 16);
-      this.ringInst.instanceMatrix.needsUpdate = true;
-      if (this.ringInst.instanceColor) {
-        this.ringInst.instanceColor.needsUpdate = true;
-      }
-    } else if (this.ringInst.visible) {
-      this.ringInst.count = 0;
-      this.ringInst.visible = false;
+      this.ringGeom.instanceCount = ringCount;
+      this.ringMesh.visible = true;
+      this.ringPoseAttr.clearUpdateRanges();
+      this.ringPoseAttr.addUpdateRange(0, ringCount * 4);
+      this.ringPoseAttr.needsUpdate = true;
+      this.ringColorAttr.clearUpdateRanges();
+      this.ringColorAttr.addUpdateRange(0, ringCount * 4);
+      this.ringColorAttr.needsUpdate = true;
+    } else if (this.ringMesh.visible) {
+      this.ringGeom.instanceCount = 0;
+      this.ringMesh.visible = false;
     }
   }
 
   public dispose(): void {
-    this.scene.remove(this.sparkInst, this.ringInst);
-    this.particles.length = 0;
+    this.scene.remove(this.puffMesh, this.ringMesh);
+    this.puffs.length = 0;
     this.rings.length = 0;
-    this.sparkGeom.dispose();
-    this.sparkMat.dispose();
+    this.puffGeom.dispose();
+    this.puffMat.dispose();
     this.ringGeom.dispose();
     this.ringMat.dispose();
+    this.softPuffTex.dispose();
+    this.softRingTex.dispose();
   }
 }

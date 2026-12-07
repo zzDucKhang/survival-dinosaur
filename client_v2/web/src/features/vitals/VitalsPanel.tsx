@@ -1,4 +1,5 @@
 import React from "react";
+import { MUTATION_LABELS } from "../../config/genetics";
 import { useGameStore } from "../../store/useGameStore";
 import { ActionBar } from "./ActionBar";
 import { PackInviteToast } from "./PackInviteToast";
@@ -11,6 +12,11 @@ export const VitalsPanel: React.FC = () => {
   const hunger = useGameStore((s) => s.hunger);
   const thirst = useGameStore((s) => s.thirst);
   const growth = useGameStore((s) => s.growth);
+  const agePct = useGameStore((s) => s.agePct);
+  const generation = useGameStore((s) => s.generation);
+  const mutations = useGameStore((s) => s.mutations);
+  const traits = useGameStore((s) => s.traits);
+  const genePoints = useGameStore((s) => s.genePoints);
   const bleed = useGameStore((s) => s.bleed);
   const boneBreak = useGameStore((s) => s.boneBreak);
   const isResting = useGameStore((s) => s.isResting);
@@ -24,13 +30,13 @@ export const VitalsPanel: React.FC = () => {
     Math.min(100, (health / Math.max(1, maxHealth)) * 100),
   );
   const isCritical = hpPercent < 25 || bleed > 0 || hunger < 18 || thirst < 18;
-  const growthPct = Math.round(growth * 100);
+  const ageDisplay = Math.round(agePct || growth * 80);
   const stageLabel =
-    growthPct >= 115
+    ageDisplay >= 100
       ? "APEX TITAN"
-      : growthPct >= 95
+      : ageDisplay >= 70
         ? "ADULT"
-        : growthPct >= 65
+        : ageDisplay >= 35
           ? "SUB-ADULT"
           : "JUVENILE";
 
@@ -112,6 +118,7 @@ export const VitalsPanel: React.FC = () => {
             >
               {myName}
             </span>
+            <StatusTag bg="rgba(234, 179, 8, 0.25)" color="#fde047" text={`F${generation}`} />
             {packId && (
               <StatusTag bg="#0369a1" color="#e0f2fe" text="🐾 BẦY ĐÀN" />
             )}
@@ -144,9 +151,44 @@ export const VitalsPanel: React.FC = () => {
               whiteSpace: "nowrap",
             }}
           >
-            🧬 {stageLabel} ({growthPct}%)
+            🧬 {stageLabel} ({ageDisplay}%) • {genePoints} DNA
           </span>
         </div>
+
+        {(mutations.length > 0 || traits.length > 0) && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "5px",
+              marginBottom: "8px",
+            }}
+          >
+            {mutations.map((m) => {
+              const info = MUTATION_LABELS[m] ?? {
+                label: m,
+                bg: "rgba(168, 85, 247, 0.25)",
+                color: "#e9d5ff",
+              };
+              return (
+                <StatusTag key={m} bg={info.bg} color={info.color} text={`✨ ${info.label}`} />
+              );
+            })}
+            {traits.map((t) => {
+              const tierColor =
+                t.tier >= 3 ? "#fde047" : t.tier === 2 ? "#4ade80" : "#cbd5e1";
+              const tierBg =
+                t.tier >= 3
+                  ? "rgba(234, 179, 8, 0.2)"
+                  : t.tier === 2
+                    ? "rgba(34, 197, 94, 0.18)"
+                    : "rgba(148, 163, 184, 0.18)";
+              return (
+                <StatusTag key={t.key} bg={tierBg} color={tierColor} text={`◆ ${t.name} T${t.tier}`} />
+              );
+            })}
+          </div>
+        )}
 
         <div
           style={{

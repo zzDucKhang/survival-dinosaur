@@ -24,6 +24,24 @@ type AIControl struct {
 	ProvokedByID   string
 	ProvokedTimer  float64
 	StateTimer     float64
+	LastX          float64
+	LastZ          float64
+	StuckTimer     float64
+	HomeNestID     string
+}
+
+type TraitSlot struct {
+	Key   string  `json:"key"`
+	Name  string  `json:"name"`
+	Tier  int     `json:"tier"`
+	Value float64 `json:"value"`
+}
+
+type DualModChoice struct {
+	ID         string `json:"id"`
+	Name       string `json:"name"`
+	BuffDesc   string `json:"buffDesc"`
+	DebuffDesc string `json:"debuffDesc"`
 }
 
 type Entity struct {
@@ -32,6 +50,29 @@ type Entity struct {
 	Model     string
 	Diet      string
 	IsAI      bool
+	IsBoss    bool
+
+	AccountKey         string
+	SlotIndex          int
+	SkinID             string
+	AgePct             float64
+	Generation         int
+	Mutations          []string
+	Traits             []TraitSlot
+	DualMods           []string
+	PendingDualChoices []DualModChoice
+	DualModMilestones  int
+	MutRollMilestones  int
+	GenePoints         int
+	MutationLuck       float64
+	SafeLogProgress    float64
+	HoldingBuildMat    bool
+	CarryingTrophyID   string
+	CarryingKind       string
+	Quests             []PlayerQuest
+	LastBiomeID        uint8
+	QuestRefreshAccum  float64
+	RestQuestAccum     float64
 
 	X         float64
 	Y         float64
@@ -92,4 +133,7 @@ func (e *Entity) ResetCombatAndStatus() {
 	e.AI.TargetPlayerID = ""
 	e.AI.TargetX = 0
 	e.AI.TargetZ = 0
+	e.AI.LastX = 0
+	e.AI.LastZ = 0
+	e.AI.StuckTimer = 0
 }

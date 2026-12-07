@@ -30,18 +30,28 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	}
 	attacker.Timers.LastAttack = now
 	attacker.AnimState = attackType
+	if attackType == "bite" {
+		e.DropCarryingTrophyLocked(attacker, true)
+	}
 
+	mods := CalcEffectiveModifiers(attacker)
 	spec := e.reg.GetSpecies(attacker.Model)
 	baseDamage := float64(spec.BiteDamage)
 	attackRange := 7.2 + attacker.Growth*1.5
 	bleedSec := spec.BleedSec
+	if bleedSec > 0 || mods.BleedBonusSec > 0 {
+		bleedSec += mods.BleedBonusSec
+	}
 	if attackType == "tail" {
 		baseDamage *= spec.TailMult
 		attackRange += 1.5
 	}
 
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
-	baseFinalDamage := baseDamage * growthScale
+	baseFinalDamage := baseDamage * growthScale * mods.DamageMult
+	if e.store.WorldEvents.BloodMoonActive && attacker.Diet == domain.DietCarnivore {
+		baseFinalDamage *= 1.12
+	}
 	attackRangeSq := attackRange * attackRange
 	forwardX := math.Sin(attacker.Rotation)
 	forwardZ := math.Cos(attacker.Rotation)
@@ -74,8 +84,13 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 			dmgFloat *= 1.4
 		}
 		finalDamage := int(math.Round(dmgFloat))
-		hitX, hitY, hitZ := target.X, target.Y, target.Z
+		targetSpec := e.reg.GetSpecies(target.Model)
+		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
+		hitX, hitY, hitZ := target.X, target.Y+math.Max(0.7, tStepH*1.15), target.Z
 		target.HP -= finalDamage
+		if target.IsBoss && !attacker.IsAI && e.bossDamagers != nil {
+			e.bossDamagers[attacker.ID] = now.Unix()
+		}
 
 		if bleedSec > 0 && attackType == "bite" {
 			target.BleedTimer = math.Max(target.BleedTimer, bleedSec)
@@ -100,10 +115,12 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 			IsKill:     isKill,
 			AttackType: attackType,
 			X:          hitX,
-			Y:          hitY + 3.0,
+			Y:          hitY,
 			Z:          hitZ,
 		})
 	}
+	e.damageNearbyNestsLocked(attacker, attackRangeSq, baseFinalDamage, now)
+	e.damageNearbyWildNestsLocked(attacker, attackRangeSq, baseFinalDamage, now)
 }
 
 // ProcessPlayerSpecial xử lý chiêu đặc trưng [V] hoàn toàn data-driven từ species.json (va chạm đá 3D).
@@ -124,6 +141,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	}
 	attacker.Timers.LastSpecial = now
 	attacker.SpecialCDLeft = sp.Cooldown
+	e.DropCarryingTrophyLocked(attacker, true)
 
 	forwardX := math.Sin(attacker.Rotation)
 	forwardZ := math.Cos(attacker.Rotation)
@@ -146,9 +164,13 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 		attacker.AnimState = "bite"
 	}
 
+	mods := CalcEffectiveModifiers(attacker)
 	attackRange := 8.5 + attacker.Growth*1.8 + sp.RangeBonus
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
-	baseFinalDamage := sp.Damage * growthScale
+	baseFinalDamage := sp.Damage * growthScale * mods.DamageMult
+	if e.store.WorldEvents.BloodMoonActive && attacker.Diet == domain.DietCarnivore {
+		baseFinalDamage *= 1.12
+	}
 	rangeSq := attackRange * attackRange
 
 	for id, target := range e.store.Entities {
@@ -179,18 +201,23 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 			dmgFloat *= 1.4
 		}
 		finalDamage := int(math.Round(dmgFloat))
-		hitX, hitY, hitZ := target.X, target.Y, target.Z
+		targetSpec := e.reg.GetSpecies(target.Model)
+		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
+		hitX, hitY, hitZ := target.X, target.Y+math.Max(0.7, tStepH*1.15), target.Z
 		target.HP -= finalDamage
+		if target.IsBoss && !attacker.IsAI && e.bossDamagers != nil {
+			e.bossDamagers[attacker.ID] = now.Unix()
+		}
 
 		if sp.BleedSec > 0 {
-			target.BleedTimer = math.Max(target.BleedTimer, sp.BleedSec)
+			target.BleedTimer = math.Max(target.BleedTimer, sp.BleedSec+mods.BleedBonusSec)
 		}
 		if sp.BoneBreakSec > 0 {
-			target.BoneBreakTimer = math.Max(target.BoneBreakTimer, sp.BoneBreakSec)
+			target.BoneBreakTimer = math.Max(target.BoneBreakTimer, sp.BoneBreakSec+mods.BoneBreakBonusSec)
 		}
 		if sp.Knockback > 0 {
-			targetSpec := e.reg.GetSpecies(target.Model)
-			tRad, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
+			e.DropCarryingTrophyLocked(target, false)
+			tRad, _ := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
 			kx, kz, ky := e.world.ResolveObstacleCollision3D(
 				target.X+(dx/dist)*sp.Knockback,
 				target.Z+(dz/dist)*sp.Knockback,
@@ -225,8 +252,10 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 			IsKill:     isKill,
 			AttackType: evtType,
 			X:          hitX,
-			Y:          hitY + 3.2,
+			Y:          hitY,
 			Z:          hitZ,
 		})
 	}
+	e.damageNearbyNestsLocked(attacker, rangeSq, baseFinalDamage, now)
+	e.damageNearbyWildNestsLocked(attacker, rangeSq, baseFinalDamage, now)
 }

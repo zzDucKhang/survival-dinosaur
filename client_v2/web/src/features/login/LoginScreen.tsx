@@ -4,12 +4,16 @@ import { preloadSpecies } from "../../engine/entities/dinoMaterials";
 import { ipcSocket } from "../../services/ipcSocket";
 import { useGameStore } from "../../store/useGameStore";
 import type { DinoModelType } from "../../types";
+import { GeneWarehouseBar } from "./GeneWarehouseBar";
 
 export const LoginScreen: React.FC = () => {
   const serverConnected = useGameStore((s) => s.serverConnected);
   const myName = useGameStore((s) => s.myName);
   const selectedModel = useGameStore((s) => s.selectedModel);
+  const selectedSlot = useGameStore((s) => s.selectedSlot);
+  const selectedSkin = useGameStore((s) => s.selectedSkin);
   const setMyName = useGameStore((s) => s.setMyName);
+  const setAccountKey = useGameStore((s) => s.setAccountKey);
   const setSelectedModel = useGameStore((s) => s.setSelectedModel);
   const [nameInput, setNameInput] = useState(myName || "Apex Predator");
   const [submitting, setSubmitting] = useState(false);
@@ -18,13 +22,24 @@ export const LoginScreen: React.FC = () => {
     void preloadSpecies(selectedModel);
   }, [selectedModel]);
 
+  useEffect(() => {
+    if (!serverConnected) return;
+    const key = nameInput.trim() || "guest";
+    const t = window.setTimeout(() => {
+      setAccountKey(key);
+      ipcSocket.requestProfile(key);
+    }, 250);
+    return () => window.clearTimeout(t);
+  }, [nameInput, serverConnected, setAccountKey]);
+
   const handleStartGame = (e: React.FormEvent) => {
     e.preventDefault();
     if (!serverConnected || submitting) return;
     const trimmed = nameInput.trim() || "Wild Raptor";
     setMyName(trimmed);
+    setAccountKey(trimmed);
     setSubmitting(true);
-    ipcSocket.join(trimmed, selectedModel);
+    ipcSocket.join(trimmed, selectedModel, trimmed, selectedSlot, selectedSkin);
     window.setTimeout(() => setSubmitting(false), 1500);
   };
 
@@ -242,7 +257,7 @@ export const LoginScreen: React.FC = () => {
             </div>
           </div>
 
-          <div style={{ textAlign: "left", marginBottom: "16px" }}>
+          <div style={{ textAlign: "left", marginBottom: "12px" }}>
             <label
               style={{
                 display: "block",
@@ -275,6 +290,8 @@ export const LoginScreen: React.FC = () => {
               }}
             />
           </div>
+
+          <GeneWarehouseBar accountKey={nameInput.trim() || "guest"} />
 
           <button
             type="submit"

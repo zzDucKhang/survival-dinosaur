@@ -1,6 +1,10 @@
 package protocol
 
-import "encoding/json"
+import (
+	"encoding/json"
+
+	"dino-server-v2/internal/domain"
+)
 
 type PlayerDTO struct {
 	ID              string  `json:"id"`
@@ -32,8 +36,59 @@ type PlayerDTO struct {
 	RespawnSeq      int     `json:"respawnSeq,omitempty"`
 	LastKilledBy    string  `json:"lastKilledBy,omitempty"`
 	IsDead          bool    `json:"isDead,omitempty"`
-	IsAI            bool    `json:"isAi"`
-	AIState         string  `json:"aiState,omitempty"`
+	IsAI               bool                   `json:"isAi"`
+	AIState            string                 `json:"aiState,omitempty"`
+	AgePct             float64                `json:"agePct,omitempty"`
+	Generation         int                    `json:"generation,omitempty"`
+	Mutations          []string               `json:"mutations,omitempty"`
+	Traits             []domain.TraitSlot     `json:"traits,omitempty"`
+	DualMods           []string               `json:"dualMods,omitempty"`
+	PendingDualChoices []domain.DualModChoice `json:"pendingDualChoices,omitempty"`
+	GenePoints         int                    `json:"genePoints,omitempty"`
+	SafeLogProgress    float64                `json:"safeLogProgress,omitempty"`
+	HoldingBuildMat    bool                   `json:"holdingBuildMat,omitempty"`
+	CarryingKind       string                 `json:"carryingKind,omitempty"`
+	SkinID             string                 `json:"skinId,omitempty"`
+}
+
+type EggInviteDTO struct {
+	NestID     string             `json:"nestId"`
+	EggID      string             `json:"eggId"`
+	OwnerName  string             `json:"ownerName"`
+	Species    string             `json:"species"`
+	Generation int                `json:"generation"`
+	Mutations  []string           `json:"mutations,omitempty"`
+	Traits     []domain.TraitSlot `json:"traits,omitempty"`
+}
+
+type NestEggPayload struct {
+	EggID  string `json:"eggId"`
+	NestID string `json:"nestId,omitempty"`
+}
+
+type DinoSlotDTO struct {
+	SlotIndex  int                `json:"slotIndex"`
+	Model      string             `json:"model"`
+	Name       string             `json:"name"`
+	SkinID     string             `json:"skinId,omitempty"`
+	AgePct     float64            `json:"agePct"`
+	Generation int                `json:"generation"`
+	Mutations  []string           `json:"mutations,omitempty"`
+	Traits     []domain.TraitSlot `json:"traits,omitempty"`
+	DualMods   []string           `json:"dualMods,omitempty"`
+	HP         int                `json:"hp"`
+	Hunger     float64            `json:"hunger"`
+	Thirst     float64            `json:"thirst"`
+	Kills      int                `json:"kills"`
+	UpdatedAt  int64              `json:"updatedAt"`
+}
+
+type ProfileDTO struct {
+	AccountKey    string        `json:"accountKey"`
+	GenePoints    int           `json:"genePoints"`
+	UnlockedSkins []string      `json:"unlockedSkins"`
+	MaxSlots      int           `json:"maxSlots"`
+	Slots         []DinoSlotDTO `json:"slots"`
 }
 
 type WorldFoodDTO struct {
@@ -78,8 +133,25 @@ type InboundMessage struct {
 }
 
 type JoinPayload struct {
-	Name  string `json:"name"`
-	Model string `json:"model,omitempty"`
+	Name       string `json:"name"`
+	Model      string `json:"model,omitempty"`
+	AccountKey string `json:"accountKey,omitempty"`
+	SlotIndex  int    `json:"slotIndex,omitempty"`
+	SkinID     string `json:"skinId,omitempty"`
+}
+
+type ProfileReqPayload struct {
+	AccountKey string `json:"accountKey"`
+}
+
+type ChooseDualModPayload struct {
+	ModID string `json:"modId"`
+}
+
+type BuyGeneShopPayload struct {
+	AccountKey string `json:"accountKey"`
+	ItemType   string `json:"itemType"`
+	ItemID     string `json:"itemId,omitempty"`
 }
 
 type MovePayload struct {
@@ -110,28 +182,48 @@ type PackPayload struct {
 	TargetID string `json:"targetId"`
 }
 
+type TuningPayload struct {
+	BotVsBot       bool    `json:"botVsBot"`
+	BotAggroScale  float64 `json:"botAggroScale"`
+	BotFleeHpRatio float64 `json:"botFleeHpRatio"`
+	BotSeparation  float64 `json:"botSeparation"`
+}
+
 type OutboundMessage struct {
 	Type        string                   `json:"type"`
 	ID          string                   `json:"id,omitempty"`
 	WorldSeed   uint64                   `json:"worldSeed,omitempty"`
 	Players     map[string]*PlayerDTO    `json:"players,omitempty"`
-	Foods       map[string]*WorldFoodDTO `json:"foods,omitempty"`
+	Foods         map[string]*WorldFoodDTO            `json:"foods,omitempty"`
+	Nests         map[string]*domain.PlayerNest       `json:"nests,omitempty"`
+	NestMaterials map[string]*domain.NestMaterialNode `json:"nestMaterials,omitempty"`
+	WildNests     map[string]*domain.WildNest         `json:"wildNests,omitempty"`
+	WorldTrophies map[string]*domain.WorldTrophy      `json:"worldTrophies,omitempty"`
 	BloodTrails []BloodTrailDTO          `json:"bloodTrails,omitempty"`
 	Events      []CombatEventDTO         `json:"events,omitempty"`
 	Chats       []ChatMessageDTO         `json:"chats,omitempty"`
-	WorldTime   float64                  `json:"worldTime"`
-	Weather     string                   `json:"weather,omitempty"`
-	Message     string                   `json:"message,omitempty"`
+	WorldTime     float64                             `json:"worldTime"`
+	Weather       string                              `json:"weather,omitempty"`
+	Message       string                              `json:"message,omitempty"`
+	Profile       *ProfileDTO                         `json:"profile,omitempty"`
+	EggInvite     *EggInviteDTO                       `json:"eggInvite,omitempty"`
+	MigrationZone *domain.MigrationZone               `json:"migrationZone,omitempty"`
+	WorldEvents   *domain.WorldEventState             `json:"worldEvents,omitempty"`
+	Quests        []domain.PlayerQuest                `json:"quests,omitempty"`
 }
 
 // MarshalJSON giữ nguyên field type trên Go struct nhưng vẫn phát `{}` / `[]` khi non-nil rỗng
-// để client dọn trạng thái Foods / BloodTrails ngoài vùng AOI, còn nil vẫn được omit như cũ.
+// để client dọn trạng thái Foods / BloodTrails / Nests ngoài vùng AOI, còn nil vẫn được omit như cũ.
 func (m OutboundMessage) MarshalJSON() ([]byte, error) {
 	type outboundAlias OutboundMessage
 	wire := struct {
 		outboundAlias
-		Foods       *map[string]*WorldFoodDTO `json:"foods,omitempty"`
-		BloodTrails *[]BloodTrailDTO          `json:"bloodTrails,omitempty"`
+		Foods         *map[string]*WorldFoodDTO            `json:"foods,omitempty"`
+		BloodTrails   *[]BloodTrailDTO                     `json:"bloodTrails,omitempty"`
+		Nests         *map[string]*domain.PlayerNest       `json:"nests,omitempty"`
+		NestMaterials *map[string]*domain.NestMaterialNode `json:"nestMaterials,omitempty"`
+		WildNests     *map[string]*domain.WildNest         `json:"wildNests,omitempty"`
+		WorldTrophies *map[string]*domain.WorldTrophy      `json:"worldTrophies,omitempty"`
 	}{
 		outboundAlias: outboundAlias(m),
 	}
@@ -142,6 +234,22 @@ func (m OutboundMessage) MarshalJSON() ([]byte, error) {
 	if m.BloodTrails != nil {
 		trails := m.BloodTrails
 		wire.BloodTrails = &trails
+	}
+	if m.Nests != nil {
+		nests := m.Nests
+		wire.Nests = &nests
+	}
+	if m.NestMaterials != nil {
+		mats := m.NestMaterials
+		wire.NestMaterials = &mats
+	}
+	if m.WildNests != nil {
+		wn := m.WildNests
+		wire.WildNests = &wn
+	}
+	if m.WorldTrophies != nil {
+		tr := m.WorldTrophies
+		wire.WorldTrophies = &tr
 	}
 	return json.Marshal(wire)
 }

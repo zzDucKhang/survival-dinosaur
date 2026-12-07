@@ -5,6 +5,10 @@ import {
   bloodTrailsMutable,
   foodsMutable,
   localEngineMutable,
+  nestMaterialsMutable,
+  nestsMutable,
+  wildNestsMutable,
+  worldTrophiesMutable,
 } from "../../store/mutableCache";
 import type { MapWaypoint } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
@@ -18,6 +22,9 @@ import { bindShadowMaterial } from "../world/shadowCascades";
 import {
   MAX_BATCH_BUSHES,
   MAX_BATCH_BONES,
+  MAX_BATCH_EGGS,
+  MAX_BATCH_NESTS,
+  MAX_BATCH_NMATS,
   WorldItemBatcher,
 } from "./itemBatcher";
 
@@ -72,8 +79,12 @@ export class WorldItemsManager {
   });
 
   private disposed = false;
-  private lastFoodsVer = -1;
+  private lastRenderedFoodsVer = -1;
+  private lastRenderedNestsVer = -1;
+  private lastRenderedWildNestsVer = -1;
+  private lastRenderedTrophiesVer = -1;
   private lastBloodVer = -1;
+  private lastOriginHash = "";
   private lastCullX = 99999;
   private lastCullZ = 99999;
   private lastHasFern = false;
@@ -191,8 +202,12 @@ export class WorldItemsManager {
   }
 
   public invalidateOrigin(): void {
-    this.lastFoodsVer = -1;
+    this.lastRenderedFoodsVer = -1;
+    this.lastRenderedNestsVer = -1;
+    this.lastRenderedWildNestsVer = -1;
+    this.lastRenderedTrophiesVer = -1;
     this.lastBloodVer = -1;
+    this.lastOriginHash = "";
     this.wpLastX = Number.NaN;
     this.wpLastZ = Number.NaN;
   }
@@ -212,15 +227,28 @@ export class WorldItemsManager {
     const dzCull = playerPos.z - this.lastCullZ;
     const movedFar = dxCull * dxCull + dzCull * dzCull > 144;
 
+    const originHash = `${ox}:${oz}`;
+    const originChanged = originHash !== this.lastOriginHash;
+    if (originChanged) {
+      this.lastOriginHash = originHash;
+    }
+
     const foodsDirty =
-      localEngineMutable.foodsVersion !== this.lastFoodsVer ||
+      localEngineMutable.foodsVersion !== this.lastRenderedFoodsVer ||
+      originChanged ||
       movedFar ||
       hasFern !== this.lastHasFern;
+    const nestsDirty =
+      localEngineMutable.nestsVersion !== this.lastRenderedNestsVer ||
+      localEngineMutable.wildNestsVersion !== this.lastRenderedWildNestsVer ||
+      localEngineMutable.trophiesVersion !== this.lastRenderedTrophiesVer ||
+      originChanged ||
+      movedFar;
     const bloodDirty =
-      localEngineMutable.bloodVersion !== this.lastBloodVer || movedFar;
+      localEngineMutable.bloodVersion !== this.lastBloodVer || originChanged || movedFar;
 
     if (foodsDirty) {
-      this.lastFoodsVer = localEngineMutable.foodsVersion;
+      this.lastRenderedFoodsVer = localEngineMutable.foodsVersion;
       this.lastHasFern = hasFern;
 
       for (const id of this.foodGroundY.keys()) {
@@ -309,6 +337,115 @@ export class WorldItemsManager {
       } else {
         this.batcher.commitCounts(bushCount, berryCount, meatCount, boneCount);
       }
+    }
+
+    if (nestsDirty) {
+      this.lastRenderedNestsVer = localEngineMutable.nestsVersion;
+      this.lastRenderedWildNestsVer = localEngineMutable.wildNestsVersion;
+      this.lastRenderedTrophiesVer = localEngineMutable.trophiesVersion;
+      let nestCount = 0;
+      let eggCount = 0;
+      let nmatCount = 0;
+
+      for (const id in nestsMutable) {
+        if (nestCount >= MAX_BATCH_NESTS) break;
+        const n = nestsMutable[id];
+        if (!n) continue;
+        const dx = n.x - playerPos.x;
+        const dz = n.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+
+        const y = this.math.get_mesh_terrain_height(n.x, n.z);
+        const rx = n.x - ox;
+        const rz = n.z - oz;
+        const s = 0.45 + 0.55 * Math.min(1, n.buildPct / 100);
+        dummy.position.set(rx, y, rz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(s);
+        dummy.updateMatrix();
+        this.batcher.setNest(nestCount++, dummy.matrix);
+
+        if (n.eggs) {
+          for (let i = 0; i < n.eggs.length && eggCount < MAX_BATCH_EGGS; i++) {
+            const egg = n.eggs[i];
+            const ang = (i / Math.max(1, n.eggs.length)) * Math.PI * 2;
+            dummy.position.set(rx + Math.cos(ang) * 0.45, y + 0.05, rz + Math.sin(ang) * 0.45);
+            dummy.rotation.set(0.12, ang, 0);
+            dummy.scale.setScalar(0.85 + 0.15 * (egg.incubatePct / 100));
+            dummy.updateMatrix();
+            this.batcher.setEgg(eggCount++, dummy.matrix, Boolean(egg.isReady && egg.mutations && egg.mutations.length > 0));
+          }
+        }
+      }
+
+      for (const id in nestMaterialsMutable) {
+        if (nmatCount >= MAX_BATCH_NMATS) break;
+        const m = nestMaterialsMutable[id];
+        if (!m) continue;
+        const dx = m.x - playerPos.x;
+        const dz = m.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+
+        const y = this.math.get_mesh_terrain_height(m.x, m.z);
+        dummy.position.set(m.x - ox, y, m.z - oz);
+        dummy.rotation.set(0, (m.x + m.z) * 0.5, 0);
+        dummy.scale.setScalar(1);
+        dummy.updateMatrix();
+        this.batcher.setNestMat(nmatCount++, dummy.matrix, m.kind === "stone");
+      }
+
+      for (const id in wildNestsMutable) {
+        if (nestCount >= MAX_BATCH_NESTS) break;
+        const wn = wildNestsMutable[id];
+        if (!wn) continue;
+        const dx = wn.x - playerPos.x;
+        const dz = wn.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+
+        const y = this.math.get_mesh_terrain_height(wn.x, wn.z);
+        const rx = wn.x - ox;
+        const rz = wn.z - oz;
+        dummy.position.set(rx, y, rz);
+        dummy.rotation.set(0, 0, 0);
+        dummy.scale.setScalar(1.15 + wn.tier * 0.15);
+        dummy.updateMatrix();
+        this.batcher.setNest(nestCount++, dummy.matrix);
+
+        for (let i = 0; i < wn.eggCount && eggCount < MAX_BATCH_EGGS; i++) {
+          const ang = (i / Math.max(1, wn.eggCount)) * Math.PI * 2;
+          dummy.position.set(rx + Math.cos(ang) * 0.55, y + 0.06, rz + Math.sin(ang) * 0.55);
+          dummy.rotation.set(0.1, ang, 0);
+          dummy.scale.setScalar(1.05);
+          dummy.updateMatrix();
+          this.batcher.setEgg(eggCount++, dummy.matrix, wn.tier >= 3);
+        }
+      }
+
+      for (const id in worldTrophiesMutable) {
+        if (nmatCount >= MAX_BATCH_NMATS) break;
+        const t = worldTrophiesMutable[id];
+        if (!t || t.carrierId) continue;
+        const dx = t.x - playerPos.x;
+        const dz = t.z - playerPos.z;
+        if (dx * dx + dz * dz > cullSq) continue;
+
+        const y = this.math.get_mesh_terrain_height(t.x, t.z);
+        if (t.kind === "stolen_egg" && eggCount < MAX_BATCH_EGGS) {
+          dummy.position.set(t.x - ox, y, t.z - oz);
+          dummy.rotation.set(0.15, 0, 0);
+          dummy.scale.setScalar(1.15);
+          dummy.updateMatrix();
+          this.batcher.setEgg(eggCount++, dummy.matrix, true);
+        } else {
+          dummy.position.set(t.x - ox, y + 0.1, t.z - oz);
+          dummy.rotation.set(0, 0, 0);
+          dummy.scale.setScalar(1.45);
+          dummy.updateMatrix();
+          this.batcher.setNestMat(nmatCount++, dummy.matrix, t.kind === "skull");
+        }
+      }
+
+      this.batcher.commitNestCounts(nestCount, eggCount, nmatCount);
     }
 
     if (bloodDirty) {

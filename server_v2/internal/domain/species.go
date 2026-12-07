@@ -46,6 +46,15 @@ type SpeciesSpec struct {
 	Client     ClientRenderSpec `json:"client"`
 }
 
+func AgePctToGrowth(agePct float64) float64 {
+	if agePct < 1.0 {
+		agePct = 1.0
+	} else if agePct > 100.0 {
+		agePct = 100.0
+	}
+	return 0.28 + (agePct/100.0)*0.97
+}
+
 func ScaleMaxHP(baseHP int, growth float64) int {
 	if baseHP <= 0 {
 		baseHP = 100

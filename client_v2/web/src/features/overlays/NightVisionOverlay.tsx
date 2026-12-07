@@ -1,11 +1,13 @@
 import React, { useEffect, useState } from "react";
 import { getDinoSpec } from "../../config/species";
-import { worldTimeMutable } from "../../store/mutableCache";
+import { getPlayerModifiers } from "../../config/genetics";
+import { playersMutable, worldTimeMutable } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 
 export const NightVisionOverlay: React.FC = () => {
   const nightVision = useGameStore((s) => s.nightVision);
   const selectedModel = useGameStore((s) => s.selectedModel);
+  const myId = useGameStore((s) => s.myId);
   const [isDaytime, setIsDaytime] = useState(false);
 
   useEffect(() => {
@@ -22,7 +24,10 @@ export const NightVisionOverlay: React.FC = () => {
   if (!nightVision) return null;
 
   const dino = getDinoSpec(selectedModel);
-  const nvRadius = dino.diet === "carnivore" ? 55 : 42;
+  const me = myId ? playersMutable[myId] : undefined;
+  const mods = getPlayerModifiers(me);
+  const baseRadius = dino.diet === "carnivore" ? 55 : 42;
+  const nvRadius = Math.round(baseRadius * (1 + mods.nightVisionBonus));
 
   return (
     <div

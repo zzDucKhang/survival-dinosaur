@@ -60,7 +60,13 @@ func (c *Controller) isSteerHazard(bot *domain.Entity, nx, nz float64) bool {
 	return false
 }
 
-func (c *Controller) steerAndMove(bot *domain.Entity, targetX, targetZ, speed, turnRate, dt float64) {
+func (c *Controller) steerAndMove(
+	bot *domain.Entity,
+	targetX, targetZ, speed, turnRate float64,
+	entities map[string]*domain.Entity,
+	separationForce float64,
+	dt float64,
+) {
 	if c.world == nil {
 		return
 	}
@@ -70,7 +76,44 @@ func (c *Controller) steerAndMove(bot *domain.Entity, targetX, targetZ, speed, t
 	}
 	dx := targetX - bot.X
 	dz := targetZ - bot.Z
-	desiredYaw := math.Atan2(dx, dz)
+	dirLen := math.Hypot(dx, dz)
+	dirX, dirZ := 0.0, 0.0
+	if dirLen > 1e-4 {
+		dirX = dx / dirLen
+		dirZ = dz / dirLen
+	}
+
+	spec := c.reg.GetSpecies(bot.Model)
+	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
+
+	// Lực tách đàn mềm (Separation) tránh Bot chồng lên nhau
+	if separationForce > 0 && entities != nil {
+		sepX, sepZ := 0.0, 0.0
+		for _, other := range entities {
+			if other.ID == bot.ID || other.IsDead {
+				continue
+			}
+			oSpec := c.reg.GetSpecies(other.Model)
+			oRad, _ := domain.CalcEntityBody(oSpec.Client.TargetSize, other.Growth)
+			minSep := radius + oRad + 1.4
+			ox := bot.X - other.X
+			oz := bot.Z - other.Z
+			dSq := ox*ox + oz*oz
+			if dSq < minSep*minSep && dSq > 1e-6 {
+				d := math.Sqrt(dSq)
+				weight := ((minSep - d) / minSep) * separationForce
+				sepX += (ox / d) * weight
+				sepZ += (oz / d) * weight
+			}
+		}
+		dirX += sepX
+		dirZ += sepZ
+	}
+
+	desiredYaw := bot.Rotation
+	if dirX*dirX+dirZ*dirZ > 1e-6 {
+		desiredYaw = math.Atan2(dirX, dirZ)
+	}
 	yaw := lerpAngle(bot.Rotation, desiredYaw, math.Min(1.0, dt*turnRate))
 	nextX := bot.X + math.Sin(yaw)*speed*dt
 	nextZ := bot.Z + math.Cos(yaw)*speed*dt
@@ -101,10 +144,35 @@ func (c *Controller) steerAndMove(bot *domain.Entity, targetX, targetZ, speed, t
 		}
 	}
 
+	prevX, prevZ := bot.X, bot.Z
 	bot.Rotation = yaw
-	spec := c.reg.GetSpecies(bot.Model)
-	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
 	bot.X, bot.Z, bot.Y = c.world.ResolveObstacleCollision3D(nextX, nextZ, radius, stepH)
+
+	// Chống kẹt vật cản (Unstuck): nếu dịch chuyển < 20% dự kiến trong 0.65s thì tự né
+	if bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateChase || bot.AI.State == StateFlee {
+		expectedStep := speed * dt
+		movedStep := math.Hypot(bot.X-prevX, bot.Z-prevZ)
+		if expectedStep > 0.01 && movedStep < expectedStep*0.2 {
+			bot.AI.StuckTimer += dt
+			if bot.AI.StuckTimer >= 0.65 {
+				bot.AI.StuckTimer = 0
+				if bot.AI.State == StateChase || bot.AI.State == StateFlee {
+					dodgeSign := 1.0
+					if rand.Float64() < 0.5 {
+						dodgeSign = -1.0
+					}
+					bot.Rotation += dodgeSign * (75.0 * math.Pi / 180.0)
+				} else {
+					c.pickRandomWaypoint(bot)
+				}
+			}
+		} else {
+			bot.AI.StuckTimer = 0
+		}
+		bot.AI.LastX = bot.X
+		bot.AI.LastZ = bot.Z
+	}
+
 	if !c.world.Cfg.InfiniteWorld && (math.Abs(bot.X) >= 380.0 || math.Abs(bot.Z) >= 380.0) {
 		c.pickRandomWaypoint(bot)
 	}

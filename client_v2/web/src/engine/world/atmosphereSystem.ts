@@ -2,6 +2,9 @@ import * as THREE from "three";
 import { clamp, float, max, mix, positionLocal, pow, uniform } from "three/tsl";
 import { MeshBasicNodeMaterial } from "three/webgpu";
 import { getDinoSpec } from "../../config/species";
+import { getPlayerModifiers } from "../../config/genetics";
+import { playersMutable, worldEventsMutable } from "../../store/mutableCache";
+import { useGameStore } from "../../store/useGameStore";
 import type { GraphicsQuality, WeatherType } from "../../types";
 import type { GameRenderer } from "../rendererFactory";
 import type { ShadowCascadeSystem } from "./shadowCascades";
@@ -190,7 +193,10 @@ export class AtmosphereSystem {
     this.dayFactor = day;
     this.nvStrength = nv;
 
-    const nvRadius = getDinoSpec(myModel).diet === "carnivore" ? 55 : 42;
+    const myId = useGameStore.getState().myId;
+    const me = myId ? playersMutable[myId] : undefined;
+    const baseNvRadius = getDinoSpec(myModel).diet === "carnivore" ? 55 : 42;
+    const nvRadius = Math.round(baseNvRadius * (1 + getPlayerModifiers(me).nightVisionBonus));
     const flash = this.lightningFlash;
     const storm = this.stormBlend;
 
@@ -211,6 +217,14 @@ export class AtmosphereSystem {
     if (flash > 0.01) {
       horizon = lerp3(horizon, [0.88, 0.94, 1.0], flash * 0.55);
       zenith = lerp3(zenith, [0.75, 0.86, 1.0], flash * 0.45);
+    }
+    const bloodMoon = worldEventsMutable.bloodMoonActive && night > 0.05;
+    if (bloodMoon) {
+      horizon = lerp3(horizon, [0.32, 0.07, 0.09], night * 0.52);
+      horizon[0] = Math.max(horizon[0], 0.11);
+      horizon[1] = Math.max(horizon[1], 0.035);
+      horizon[2] = Math.max(horizon[2], 0.045);
+      zenith = lerp3(zenith, [0.16, 0.03, 0.05], night * 0.5);
     }
 
     this.fog.color.setRGB(horizon[0], horizon[1], horizon[2]);
@@ -247,7 +261,10 @@ export class AtmosphereSystem {
       this.lightDirVec.set(sunDirX * 0.5, -Math.max(42, Math.abs(sunDirY)), 27.5).normalize();
       sunInt =
         0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;
-      sunCol = [0.72, 0.83, 1.0];
+      if (bloodMoon) {
+        sunInt = Math.max(0.48, sunInt);
+      }
+      sunCol = bloodMoon ? lerp3([0.72, 0.83, 1.0], [0.98, 0.32, 0.32], night * 0.68) : [0.72, 0.83, 1.0];
     }
 
     this.sunLightColor.setRGB(sunCol[0], sunCol[1], sunCol[2]);
@@ -264,7 +281,10 @@ export class AtmosphereSystem {
       sunInt,
     );
 
-    const hemiInt = (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7;
+    const hemiInt = Math.max(
+      bloodMoon ? 0.48 : 0,
+      (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7,
+    );
     this.hemiLight.intensity = hemiInt;
     const hc: [number, number, number] =
       nv > 0.25
@@ -302,6 +322,9 @@ export class AtmosphereSystem {
 
     this.moonOrb.visible = -sunDirY > -18 && storm < 0.65;
     if (this.moonOrb.visible) {
+      (this.moonOrb.material as THREE.MeshBasicMaterial).color.setHex(
+        worldEventsMutable.bloodMoonActive ? 0xdc2626 : 0xf2faff,
+      );
       this.moonOrb.position.set(
         focusPos.x - sunDirX * 2.5,
         Math.max(36, -sunDirY * 2.5),

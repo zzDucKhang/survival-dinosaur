@@ -1,8 +1,25 @@
+import { getDinoSpec } from "../../config/species";
 import { ipcSocket } from "../../services/ipcSocket";
 import { soundEngine } from "../../services/soundEngine";
-import { localEngineMutable, playersMutable } from "../../store/mutableCache";
+import {
+  foodsMutable,
+  localEngineMutable,
+  localTransformMutable,
+  playersMutable,
+} from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
+import { getLoadedWorldMathEngine } from "../wasmBridge";
+
+export type QueuedAction =
+  | "bite"
+  | "tail"
+  | "special"
+  | "interact"
+  | "roar1"
+  | "roar2"
+  | "roar3"
+  | "roar4";
 
 export class PlayerInputController {
   public forward = false;
@@ -15,12 +32,21 @@ export class PlayerInputController {
   public mouseDeltaX = 0;
   public mouseDeltaY = 0;
   public wheelDelta = 0;
-  public pendingOneShot: { anim: AnimState; duration: number } | null = null;
+  public pendingOneShot: {
+    anim: AnimState;
+    duration?: number;
+    callType?: number;
+  } | null = null;
+  public sniffTriggeredAt = 0;
 
   private readonly canvas: HTMLCanvasElement;
   private lastMouseX = 0;
   private lastMouseY = 0;
   private localSpecialLockUntil = 0;
+  private lastBiteAt = 0;
+  private lastTailAt = 0;
+  private lastInteractAt = 0;
+  private queuedAction: QueuedAction | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
     this.canvas = canvas;
@@ -40,6 +66,91 @@ export class PlayerInputController {
     this.left = false;
     this.right = false;
     this.sprint = false;
+    this.queuedAction = null;
+  }
+
+  public flushQueuedAction(): void {
+    if (!this.queuedAction) return;
+    const next = this.queuedAction;
+    this.queuedAction = null;
+    const st = useGameStore.getState();
+    const me = this.getLocalPlayer();
+    if (!st.isJoined || localEngineMutable.inputBlockedByUi || !me || me.isDead || me.isResting) {
+      return;
+    }
+    this.executeAction(next);
+  }
+
+  private tryTriggerOrQueue(action: QueuedAction): void {
+    const rem = localEngineMutable.activeActionRemaining;
+    if (rem > 0) {
+      if (rem <= 0.22) {
+        this.queuedAction = action;
+      }
+      return;
+    }
+    this.executeAction(action);
+  }
+
+  private executeAction(action: QueuedAction): void {
+    const st = useGameStore.getState();
+    const me = this.getLocalPlayer();
+    const specialCd = me?.specialCd ?? 0;
+    const now = performance.now();
+
+    switch (action) {
+      case "bite":
+        if (now - this.lastBiteAt >= 750) {
+          this.lastBiteAt = now;
+          this.pendingOneShot = { anim: "bite" };
+          ipcSocket.sendAttack("bite");
+        }
+        break;
+      case "tail":
+        if (now - this.lastTailAt >= 1100) {
+          this.lastTailAt = now;
+          this.pendingOneShot = { anim: "tail" };
+          ipcSocket.sendAttack("tail");
+        }
+        break;
+      case "special":
+        if (specialCd <= 0 && now >= this.localSpecialLockUntil) {
+          this.localSpecialLockUntil = now + 450;
+          ipcSocket.markLocalSpecialAudio();
+          localEngineMutable.pendingSpecialFromHud = true;
+          soundEngine.playSpecial();
+        }
+        break;
+      case "interact":
+        if (now - this.lastInteractAt >= 850) {
+          const interactAnim = this.detectNearbyInteractAnim(
+            st.selectedModel,
+            me?.thirst ?? 90,
+          );
+          if (interactAnim) {
+            this.lastInteractAt = now;
+            this.pendingOneShot = { anim: interactAnim };
+            ipcSocket.sendInteract();
+          }
+        }
+        break;
+      case "roar1":
+        this.pendingOneShot = { anim: "roar", callType: 1 };
+        ipcSocket.sendRoar(1);
+        break;
+      case "roar2":
+        this.pendingOneShot = { anim: "roar", callType: 2 };
+        ipcSocket.sendRoar(2);
+        break;
+      case "roar3":
+        this.pendingOneShot = { anim: "roar", callType: 3 };
+        ipcSocket.sendRoar(3);
+        break;
+      case "roar4":
+        this.pendingOneShot = { anim: "roar", callType: 4 };
+        ipcSocket.sendRoar(4);
+        break;
+    }
   }
 
   public consumeCameraDeltas(): { dx: number; dy: number; wheel: number } {
@@ -79,6 +190,7 @@ export class PlayerInputController {
 
     if (!e.repeat) {
       if (e.code === "KeyH") {
+        if (localEngineMutable.activeActionRemaining > 0) return;
         if (!isResting) {
           this.clearMovement();
           ipcSocket.sendToggleRest();
@@ -143,41 +255,33 @@ export class PlayerInputController {
     if (e.repeat) return;
 
     // Chiến đấu, tương tác, đánh hơi, gầm
+    const now = performance.now();
     if (e.code === "Space" || e.code === "KeyF") {
       e.preventDefault();
-      this.pendingOneShot = { anim: "bite", duration: 0.55 };
-      ipcSocket.sendAttack("bite");
+      this.tryTriggerOrQueue("bite");
     } else if (e.code === "KeyE") {
-      this.pendingOneShot = { anim: "tail", duration: 0.7 };
-      ipcSocket.sendAttack("tail");
-    } else if (
-      e.code === "KeyV" &&
-      specialCd <= 0 &&
-      performance.now() >= this.localSpecialLockUntil
-    ) {
-      this.localSpecialLockUntil = performance.now() + 450;
-      ipcSocket.markLocalSpecialAudio();
-      localEngineMutable.pendingSpecialFromHud = true;
-      soundEngine.playSpecial();
+      this.tryTriggerOrQueue("tail");
+    } else if (e.code === "KeyV") {
+      if (specialCd <= 0 && now >= this.localSpecialLockUntil) {
+        this.tryTriggerOrQueue("special");
+      }
     } else if (e.code === "KeyG") {
-      this.pendingOneShot = { anim: "bite", duration: 0.5 };
-      ipcSocket.sendInteract();
+      this.tryTriggerOrQueue("interact");
+    } else if (e.code === "KeyX") {
+      ipcSocket.sendCarryToggle();
     } else if (e.code === "KeyC") {
       ipcSocket.sendCrouch(!isCrouching);
     } else if (e.code === "KeyQ") {
+      this.sniffTriggeredAt = now;
       ipcSocket.triggerScent();
     } else if (e.code === "KeyR" || e.code === "Digit1") {
-      this.pendingOneShot = { anim: "roar", duration: 0.9 };
-      ipcSocket.sendRoar(1);
+      this.tryTriggerOrQueue("roar1");
     } else if (e.code === "Digit2") {
-      this.pendingOneShot = { anim: "roar", duration: 0.8 };
-      ipcSocket.sendRoar(2);
+      this.tryTriggerOrQueue("roar2");
     } else if (e.code === "Digit3") {
-      this.pendingOneShot = { anim: "roar", duration: 0.9 };
-      ipcSocket.sendRoar(3);
+      this.tryTriggerOrQueue("roar3");
     } else if (e.code === "Digit4") {
-      this.pendingOneShot = { anim: "roar", duration: 0.8 };
-      ipcSocket.sendRoar(4);
+      this.tryTriggerOrQueue("roar4");
     }
   };
 
@@ -219,11 +323,36 @@ export class PlayerInputController {
     } else if (e.button === 0 && !this.rightMouseHeld) {
       const me = this.getLocalPlayer();
       if (!me?.isResting) {
-        this.pendingOneShot = { anim: "bite", duration: 0.55 };
-        ipcSocket.sendAttack("bite");
+        this.tryTriggerOrQueue("bite");
       }
     }
   };
+
+  private detectNearbyInteractAnim(
+    modelId: string,
+    thirst: number,
+  ): "drink" | "eat" | null {
+    const px = localTransformMutable.x;
+    const pz = localTransformMutable.z;
+    const nearWater = getLoadedWorldMathEngine()?.is_near_water(px, pz) ?? false;
+    if (nearWater && thirst < 99) {
+      return "drink";
+    }
+    const spec = getDinoSpec(modelId);
+    const desiredFood = spec.diet === "carnivore" ? "meat" : "plant";
+    for (const id in foodsMutable) {
+      const f = foodsMutable[id];
+      if (
+        f &&
+        f.type === desiredFood &&
+        f.amount > 0 &&
+        (f.x - px) ** 2 + (f.z - pz) ** 2 < 64
+      ) {
+        return "eat";
+      }
+    }
+    return null;
+  }
 
   private readonly onMouseMove = (e: MouseEvent): void => {
     if (!this.rightMouseHeld) return;

@@ -4,7 +4,8 @@
     "name": "T-Rex Apex",
     "species": "Tyrannosaurus Rex (Adult)",
     "diet": "carnivore",
-    "fileName": "trex.glb",
+    "fileName": "t-rex.glb",
+    "tintColor": "#c8b5a0",
     "badge": "ĂN THỊT",
     "icon": "🦖",
     "description": "Bạo chúa đỉnh chuỗi thức ăn (150 HP), cú cắn gây chảy máu nặng.",
@@ -32,7 +33,7 @@
       "baseDamage": 21.0
     },
     "client": {
-      "targetSize": 4.4,
+      "targetSize": 4.55,
       "rotationOffset": 0.0,
       "nametagHeight": 3.4,
       "camDistance": 10.5,
@@ -42,6 +43,25 @@
       "walkSpeed": 7.5,
       "sprintSpeed": 14.5,
       "backSpeed": 5.5
+    },
+    "animClips": {
+      "idle": "look forward",
+      "walk": "walk loop",
+      "walkBack": "walk back",
+      "turnLeft": "turn 90 left",
+      "turnRight": "turn 90 right",
+      "crouchWalk": "walk head low",
+      "crouchRun": "run head low",
+      "run": "sprint loop",
+      "bite": "chase bite",
+      "tail": "bite 90 left",
+      "roar": "ROAR",
+      "sniff": "idle investigate",
+      "rest": "look forward",
+      "eat": "idle investigate",
+      "drink": "idle investigate",
+      "hit": "hit head 2",
+      "death": "death"
     }
   },
   {
@@ -77,7 +97,7 @@
       "baseDamage": 18.0
     },
     "client": {
-      "targetSize": 4.0,
+      "targetSize": 3.95,
       "rotationOffset": 0.0,
       "nametagHeight": 3.1,
       "camDistance": 9.5,
@@ -87,6 +107,25 @@
       "walkSpeed": 8.0,
       "sprintSpeed": 15.0,
       "backSpeed": 6.0
+    },
+    "animClips": {
+      "idle": "look forward",
+      "walk": "walk loop",
+      "walkBack": "walk back",
+      "turnLeft": "turn 90 left",
+      "turnRight": "turn 90 right",
+      "crouchWalk": "walk head low",
+      "crouchRun": "run head low",
+      "run": "sprint loop",
+      "bite": "chase bite",
+      "tail": "bite 90 left",
+      "roar": "ROAR",
+      "sniff": "idle investigate",
+      "rest": "look forward",
+      "eat": "idle investigate",
+      "drink": "idle investigate",
+      "hit": "hit head 2",
+      "death": "death"
     }
   },
   {
@@ -132,6 +171,15 @@
       "walkSpeed": 9.0,
       "sprintSpeed": 17.0,
       "backSpeed": 6.8
+    },
+    "animClips": {
+      "idle": "Idle",
+      "walk": "Walk",
+      "run": "Run",
+      "bite": "Attack",
+      "tail": "TailWhip",
+      "roar": "Roar",
+      "death": "Fall"
     }
   },
   {
@@ -177,6 +225,21 @@
       "walkSpeed": 8.2,
       "sprintSpeed": 15.8,
       "backSpeed": 6.0
+    },
+    "animClips": {
+      "idle": "idle",
+      "walk": "walk",
+      "walkLeft": "walk_left",
+      "walkRight": "walk_right",
+      "run": "run",
+      "runLeft": "run_lean_left",
+      "runRight": "run_lean_right",
+      "bite": "attack",
+      "biteSpeed": 1.5,
+      "roar": "alert_start",
+      "hit": "wounded_hit_react",
+      "wounded": "wounded",
+      "death": "idle_death_front"
     }
   },
   {
@@ -222,6 +285,17 @@
       "walkSpeed": 6.8,
       "sprintSpeed": 13.0,
       "backSpeed": 4.8
+    },
+    "animClips": {
+      "idle": "Idle",
+      "walk": "Walk",
+      "run": "Run",
+      "bite": "Attack",
+      "tail": "Attack3",
+      "roar": "NoseDirt",
+      "eat": "NoseDirt",
+      "drink": "NoseDirt",
+      "death": "Fall"
     }
   },
   {
@@ -267,6 +341,15 @@
       "walkSpeed": 6.5,
       "sprintSpeed": 12.2,
       "backSpeed": 4.5
+    },
+    "animClips": {
+      "idle": "Idle",
+      "walk": "Slowwalk",
+      "run": "Run",
+      "bite": "Attack",
+      "tail": "TailWhip",
+      "roar": "Shake",
+      "death": "Fall"
     }
   },
   {
@@ -312,6 +395,16 @@
       "walkSpeed": 6.4,
       "sprintSpeed": 12.0,
       "backSpeed": 4.4
+    },
+    "animClips": {
+      "idle": "IDLE",
+      "walk": "Walk",
+      "run": "Run",
+      "bite": "SideSwipe",
+      "tail": "Gesture",
+      "roar": "Bellow",
+      "restReverseClip": "GetUp",
+      "death": "Die"
     }
   }
 ]

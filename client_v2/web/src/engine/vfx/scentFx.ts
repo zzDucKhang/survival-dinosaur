@@ -4,7 +4,10 @@ import {
   bloodTrailsMutable,
   foodsMutable,
   localEngineMutable,
+  migrationZoneMutable,
+  nestsMutable,
 } from "../../store/mutableCache";
+import { useGameStore } from "../../store/useGameStore";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { floatingOrigin } from "../floatingOrigin";
 
@@ -82,10 +85,24 @@ export class ScentFxManager {
     opacity: 0.52,
     depthWrite: false,
   });
+  private readonly nestMat = new THREE.MeshBasicMaterial({
+    color: 0xfb923c,
+    transparent: true,
+    opacity: 0.38,
+    depthWrite: false,
+  });
+  private readonly migMat = new THREE.MeshBasicMaterial({
+    color: 0xfacc15,
+    transparent: true,
+    opacity: 0.32,
+    depthWrite: false,
+  });
+  private readonly migrationMesh: THREE.Mesh;
 
   private readonly meatInst: THREE.InstancedMesh;
   private readonly plantInst: THREE.InstancedMesh;
   private readonly bloodInst: THREE.InstancedMesh;
+  private readonly nestInst: THREE.InstancedMesh;
   private readonly infiniteWaterInst: THREE.InstancedMesh;
   private readonly infiniteWaterPoints: Array<{ x: number; z: number }> = [];
   private readonly foodGroundY = new Map<string, number>();
@@ -95,6 +112,7 @@ export class ScentFxManager {
   private wasActive = false;
   private lastFoodsVer = -1;
   private lastBloodVer = -1;
+  private lastNestsVer = -1;
   private lastWaterScanX = 99999;
   private lastWaterScanZ = 99999;
   private waterOriginDirty = true;
@@ -118,6 +136,9 @@ export class ScentFxManager {
     this.meatInst = createBeaconInstanced(this.foodGeom, this.meatMat);
     this.plantInst = createBeaconInstanced(this.foodGeom, this.plantMat);
     this.bloodInst = createBeaconInstanced(this.bloodGeom, this.bloodMat);
+    this.nestInst = createBeaconInstanced(this.foodGeom, this.nestMat, 32);
+    this.migrationMesh = new THREE.Mesh(this.waterGeom, this.migMat);
+    this.migrationMesh.visible = false;
     this.infiniteWaterInst = createBeaconInstanced(
       this.waterGeom,
       this.waterMat,
@@ -127,6 +148,8 @@ export class ScentFxManager {
       this.meatInst,
       this.plantInst,
       this.bloodInst,
+      this.nestInst,
+      this.migrationMesh,
       this.infiniteWaterInst,
     );
   }
@@ -147,6 +170,7 @@ export class ScentFxManager {
   public invalidateOrigin(): void {
     this.lastFoodsVer = -1;
     this.lastBloodVer = -1;
+    this.lastNestsVer = -1;
     this.waterOriginDirty = true;
     this.syncWaterGroupPositions();
   }
@@ -198,6 +222,8 @@ export class ScentFxManager {
         this.meatInst.visible = false;
         this.plantInst.visible = false;
         this.bloodInst.visible = false;
+        this.nestInst.visible = false;
+        this.migrationMesh.visible = false;
         this.infiniteWaterInst.visible = false;
         this.wasActive = false;
       }
@@ -297,6 +323,37 @@ export class ScentFxManager {
     } else if (justActivated) {
       this.bloodInst.visible = this.bloodInst.count > 0;
     }
+
+    if (localEngineMutable.nestsVersion !== this.lastNestsVer) {
+      this.lastNestsVer = localEngineMutable.nestsVersion;
+      const myId = useGameStore.getState().myId;
+      let nestCount = 0;
+      for (const id in nestsMutable) {
+        if (nestCount >= 32) break;
+        const n = nestsMutable[id];
+        if (!n || n.ownerId === myId || !n.eggs || n.eggs.length === 0) continue;
+        const y = this.math.get_mesh_terrain_height(n.x, n.z);
+        this.mat4.makeTranslation(n.x - ox, y + 16, n.z - oz);
+        this.nestInst.setMatrixAt(nestCount++, this.mat4);
+      }
+      commitRange(this.nestInst, nestCount);
+    } else if (justActivated) {
+      this.nestInst.visible = this.nestInst.count > 0;
+    }
+
+    const mz = migrationZoneMutable.value;
+    if (mz && mz.active) {
+      const dxM = mz.x - playerPos.x;
+      const dzM = mz.z - playerPos.z;
+      if (dxM * dxM + dzM * dzM <= 450 * 450) {
+        this.migrationMesh.visible = true;
+        this.migrationMesh.position.set(mz.x - ox, 24, mz.z - oz);
+      } else {
+        this.migrationMesh.visible = false;
+      }
+    } else {
+      this.migrationMesh.visible = false;
+    }
   }
 
   public dispose(): void {
@@ -306,6 +363,8 @@ export class ScentFxManager {
       this.meatInst,
       this.plantInst,
       this.bloodInst,
+      this.nestInst,
+      this.migrationMesh,
       this.infiniteWaterInst,
     );
     this.ringGeom.dispose();
@@ -317,5 +376,7 @@ export class ScentFxManager {
     this.plantMat.dispose();
     this.bloodGeom.dispose();
     this.bloodMat.dispose();
+    this.nestMat.dispose();
+    this.migMat.dispose();
   }
 }

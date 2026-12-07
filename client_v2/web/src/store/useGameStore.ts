@@ -6,8 +6,15 @@ import type {
   CombatEvent,
   FoodItem,
   LocalTelemetryMsg,
+  MigrationZone,
+  NestMaterialNode,
   PlayerData,
+  PlayerNest,
+  PlayerQuest,
   WeatherType,
+  WildNest,
+  WorldEventState,
+  WorldTrophy,
 } from "../types";
 import {
   bloodTrailsMutable,
@@ -15,9 +22,15 @@ import {
   foodsMutable,
   localEngineMutable,
   localTransformMutable,
+  migrationZoneMutable,
+  nestMaterialsMutable,
+  nestsMutable,
   playersMutable,
   syncGuardsMutable,
+  wildNestsMutable,
+  worldEventsMutable,
   worldTimeMutable,
+  worldTrophiesMutable,
 } from "./mutableCache";
 import {
   createConnectionSlice,
@@ -36,11 +49,18 @@ interface SyncActions {
   syncFromServer: (payload: {
     players?: Record<string, PlayerData>;
     foods?: Record<string, FoodItem>;
+    nests?: Record<string, PlayerNest>;
+    nestMaterials?: Record<string, NestMaterialNode>;
+    wildNests?: Record<string, WildNest>;
+    worldTrophies?: Record<string, WorldTrophy>;
     bloodTrails?: BloodTrail[];
     events?: CombatEvent[];
     chats?: ChatMessage[];
     worldTime?: number;
     weather?: WeatherType;
+    migrationZone?: MigrationZone;
+    worldEvents?: WorldEventState;
+    quests?: PlayerQuest[];
   }) => void;
 }
 
@@ -50,6 +70,10 @@ export type GameStore = ConnectionSlice &
   UiSlice &
   SettingsSlice &
   SyncActions;
+
+let lastQuestsSig = "";
+let lastMigrationSig = "";
+let lastWorldEventsSig = "";
 
 function arraysEqual(a: string[], b: string[]): boolean {
   if (a.length !== b.length) return false;
@@ -139,11 +163,18 @@ export const useGameStore = create<GameStore>()((...a) => {
     syncFromServer: ({
       players,
       foods,
+      nests,
+      nestMaterials,
+      wildNests,
+      worldTrophies,
       bloodTrails,
       events,
       chats,
       worldTime,
       weather,
+      migrationZone,
+      worldEvents,
+      quests,
     }) => {
       if (typeof worldTime === "number") {
         worldTimeMutable.value = worldTime;
@@ -191,6 +222,26 @@ export const useGameStore = create<GameStore>()((...a) => {
             typeof me.growth === "number"
               ? Math.round(me.growth * 100) / 100
               : state.growth;
+          const nextAgePct =
+            typeof me.agePct === "number"
+              ? Math.round(me.agePct * 10) / 10
+              : state.agePct;
+          const nextGen =
+            typeof me.generation === "number" && me.generation > 0
+              ? me.generation
+              : state.generation;
+          const nextGenePoints =
+            typeof me.genePoints === "number"
+              ? me.genePoints
+              : state.genePoints;
+          const nextSafeLog =
+            typeof me.safeLogProgress === "number"
+              ? Math.round(me.safeLogProgress * 10) / 10
+              : 0;
+          const nextMutations = me.mutations ?? [];
+          const nextTraits = me.traits ?? [];
+          const nextDualMods = me.dualMods ?? [];
+          const nextPendingChoices = me.pendingDualChoices ?? [];
           const nextBleed =
             typeof me.bleed === "number" ? Math.ceil(me.bleed) : state.bleed;
           const nextBoneBreak =
@@ -227,7 +278,21 @@ export const useGameStore = create<GameStore>()((...a) => {
           if (nextMaxHp !== state.maxHealth) patch.maxHealth = nextMaxHp;
           if (nextHunger !== state.hunger) patch.hunger = nextHunger;
           if (nextThirst !== state.thirst) patch.thirst = nextThirst;
+          const nextHoldingMat = Boolean(me.holdingBuildMat);
+          if (nextHoldingMat !== state.holdingBuildMat) {
+            patch.holdingBuildMat = nextHoldingMat;
+          }
           if (nextGrowth !== state.growth) patch.growth = nextGrowth;
+          if (nextAgePct !== state.agePct) patch.agePct = nextAgePct;
+          if (nextGen !== state.generation) patch.generation = nextGen;
+          if (nextGenePoints !== state.genePoints) patch.genePoints = nextGenePoints;
+          if (nextSafeLog !== state.safeLogProgress) patch.safeLogProgress = nextSafeLog;
+          if (!arraysEqual(nextMutations, state.mutations)) patch.mutations = nextMutations;
+          if (!arraysEqual(nextDualMods, state.dualMods)) patch.dualMods = nextDualMods;
+          if (JSON.stringify(nextTraits) !== JSON.stringify(state.traits)) patch.traits = nextTraits;
+          if (JSON.stringify(nextPendingChoices) !== JSON.stringify(state.pendingDualChoices)) {
+            patch.pendingDualChoices = nextPendingChoices;
+          }
           if (nextBleed !== state.bleed) patch.bleed = nextBleed;
           if (nextBoneBreak !== state.boneBreak)
             patch.boneBreak = nextBoneBreak;
@@ -283,6 +348,47 @@ export const useGameStore = create<GameStore>()((...a) => {
         }
       }
 
+      if (nests || nestMaterials || wildNests || worldTrophies) {
+        if (nests || nestMaterials) {
+          if (nests) {
+            for (const k in nestsMutable) {
+              if (!(k in nests)) delete nestsMutable[k];
+            }
+            for (const id in nests) {
+              nestsMutable[id] = nests[id];
+            }
+          }
+          if (nestMaterials) {
+            for (const k in nestMaterialsMutable) {
+              if (!(k in nestMaterials)) delete nestMaterialsMutable[k];
+            }
+            for (const id in nestMaterials) {
+              nestMaterialsMutable[id] = nestMaterials[id];
+            }
+          }
+          localEngineMutable.nestsVersion++;
+        }
+        if (wildNests) {
+          for (const k in wildNestsMutable) {
+            if (!(k in wildNests)) delete wildNestsMutable[k];
+          }
+          for (const id in wildNests) {
+            wildNestsMutable[id] = wildNests[id];
+          }
+          localEngineMutable.wildNestsVersion++;
+        }
+        if (worldTrophies) {
+          for (const k in worldTrophiesMutable) {
+            if (!(k in worldTrophies)) delete worldTrophiesMutable[k];
+          }
+          for (const id in worldTrophies) {
+            worldTrophiesMutable[id] = worldTrophies[id];
+          }
+          localEngineMutable.trophiesVersion++;
+        }
+        patch.nestsVersion = state.nestsVersion + 1;
+      }
+
       if (bloodTrails) {
         bloodTrailsMutable.length = 0;
         for (let i = 0; i < bloodTrails.length; i++) {
@@ -312,6 +418,32 @@ export const useGameStore = create<GameStore>()((...a) => {
 
       if (chats && chats.length > 0) {
         patch.chatMessages = [...state.chatMessages, ...chats].slice(-30);
+      }
+
+      if (migrationZone) {
+        migrationZoneMutable.value = migrationZone;
+        const mSig = `${migrationZone.active}:${migrationZone.x}:${migrationZone.z}:${Math.floor(migrationZone.timeLeftSec)}`;
+        if (mSig !== lastMigrationSig) {
+          lastMigrationSig = mSig;
+          patch.migrationZone = migrationZone;
+        }
+      }
+
+      if (worldEvents) {
+        Object.assign(worldEventsMutable, worldEvents);
+        const weSig = `${worldEvents.bloodMoonActive}:${worldEvents.bossId ?? ""}:${worldEvents.bossHp ?? 0}`;
+        if (weSig !== lastWorldEventsSig) {
+          lastWorldEventsSig = weSig;
+          patch.worldEvents = worldEvents;
+        }
+      }
+
+      if (quests) {
+        const qSig = quests.map((q) => `${q.id}:${q.progress}:${q.completed}`).join("|");
+        if (qSig !== lastQuestsSig) {
+          lastQuestsSig = qSig;
+          patch.quests = quests;
+        }
       }
 
       if (Object.keys(patch).length > 0) {

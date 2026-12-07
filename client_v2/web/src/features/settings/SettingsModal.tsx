@@ -22,8 +22,12 @@ export const SettingsModal: React.FC = () => {
   const setDinoScaleMultiplier = useGameStore((s) => s.setDinoScaleMultiplier);
   const rotateModel90 = useGameStore((s) => s.rotateModel90);
   const setJoined = useGameStore((s) => s.setJoined);
+  const safeLogProgress = useGameStore((s) => s.safeLogProgress);
+  const isResting = useGameStore((s) => s.isResting);
 
   if (!isSettingsOpen) return null;
+
+  const canSafeLog = safeLogProgress >= 15.0;
 
   const handleLeave = () => {
     setSettingsOpen(false);
@@ -154,6 +158,31 @@ export const SettingsModal: React.FC = () => {
           </div>
         </div>
 
+        <button
+          disabled={!canSafeLog}
+          onClick={() => ipcSocket.sendSafeLog()}
+          style={{
+            padding: "9px 10px",
+            borderRadius: "8px",
+            border: canSafeLog
+              ? "1px solid #22c55e"
+              : "1px solid rgba(148, 163, 184, 0.25)",
+            background: canSafeLog
+              ? "rgba(34, 197, 94, 0.25)"
+              : "rgba(15, 23, 42, 0.6)",
+            color: canSafeLog ? "#86efac" : "#94a3b8",
+            fontWeight: 700,
+            fontSize: "12px",
+            cursor: canSafeLog ? "pointer" : "not-allowed",
+          }}
+        >
+          {canSafeLog
+            ? "💾 Safe-Log (Lưu & Thoát)"
+            : isResting
+              ? `💾 Safe-Log: Nghỉ ${safeLogProgress.toFixed(1)}/15s`
+              : "💾 Safe-Log (Nhấn [H] nghỉ 15s không giao chiến)"}
+        </button>
+
         <div
           style={{
             display: "grid",
@@ -220,6 +249,25 @@ export const SettingsModal: React.FC = () => {
           />
         </div>
 
+        <button
+          onClick={() => {
+            setSettingsOpen(false);
+            window.dispatchEvent(new CustomEvent("toggle-tuning-studio"));
+          }}
+          style={{
+            padding: "8px 10px",
+            borderRadius: "8px",
+            border: "1px solid rgba(56, 189, 248, 0.45)",
+            background: "rgba(56, 189, 248, 0.14)",
+            color: "#7dd3fc",
+            fontWeight: 700,
+            fontSize: "12px",
+            cursor: "pointer",
+          }}
+        >
+          🎛️ Tinh chỉnh [F2]
+        </button>
+
         <hr
           style={{
             border: "none",
@@ -227,6 +275,31 @@ export const SettingsModal: React.FC = () => {
             margin: "2px 0",
           }}
         />
+
+        <button
+          disabled={!canSafeLog}
+          onClick={() => ipcSocket.sendSafeLog()}
+          style={{
+            padding: "9px 10px",
+            borderRadius: "8px",
+            border: canSafeLog
+              ? "1px solid #22c55e"
+              : "1px solid rgba(148, 163, 184, 0.25)",
+            background: canSafeLog
+              ? "rgba(34, 197, 94, 0.25)"
+              : "rgba(15, 23, 42, 0.6)",
+            color: canSafeLog ? "#86efac" : "#94a3b8",
+            fontWeight: 700,
+            fontSize: "12px",
+            cursor: canSafeLog ? "pointer" : "not-allowed",
+          }}
+        >
+          {canSafeLog
+            ? "💾 Safe-Log (Lưu & Thoát)"
+            : isResting
+              ? `💾 Safe-Log: Nghỉ ${safeLogProgress.toFixed(1)}/15s`
+              : "💾 Safe-Log (Nhấn [H] nghỉ 15s không giao chiến)"}
+        </button>
 
         <div
           style={{

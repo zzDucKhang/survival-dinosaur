@@ -2,7 +2,12 @@ import {
   bloodTrailsMutable,
   foodsMutable,
   localTransformMutable,
+  migrationZoneMutable,
+  nestsMutable,
   playersMutable,
+  wildNestsMutable,
+  worldEventsMutable,
+  worldTrophiesMutable,
 } from "../../store/mutableCache";
 import type { MapWaypoint } from "../../types";
 
@@ -82,6 +87,44 @@ export function drawMapDynamicOverlay(
     }
   }
 
+  // 2.5. Tổ của mình, Tổ Hoang Dã AI & Chiến lợi phẩm
+  for (const id in nestsMutable) {
+    const n = nestsMutable[id];
+    if (!n || n.ownerId !== myId) continue;
+    const [nx, ny] = toCanvas(n.x, n.z);
+    if (nx < -12 || nx > MAP_PX + 12 || ny < -12 || ny > MAP_PX + 12) continue;
+    ctx.font = "14px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("🪺", nx, ny);
+  }
+
+  for (const id in wildNestsMutable) {
+    const wn = wildNestsMutable[id];
+    if (!wn) continue;
+    const [wx, wy] = toCanvas(wn.x, wn.z);
+    if (wx < -14 || wx > MAP_PX + 14 || wy < -14 || wy > MAP_PX + 14) continue;
+    ctx.fillStyle = wn.tier >= 3 ? "rgba(239, 68, 68, 0.35)" : wn.tier === 2 ? "rgba(249, 115, 22, 0.35)" : "rgba(250, 204, 21, 0.3)";
+    ctx.beginPath();
+    ctx.arc(wx, wy, 9, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = "12px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("⚔️", wx, wy);
+  }
+
+  for (const id in worldTrophiesMutable) {
+    const t = worldTrophiesMutable[id];
+    if (!t || t.carrierId) continue;
+    const [tx, ty] = toCanvas(t.x, t.z);
+    if (tx < -12 || tx > MAP_PX + 12 || ty < -12 || ty > MAP_PX + 12) continue;
+    ctx.font = "12px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("👑", tx, ty);
+  }
+
   // 3. Các sinh vật khác (ưu tiên đồng đội bầy đàn màu xanh dương, chống đè chữ)
   const labelCandidates: Array<{
     name: string;
@@ -155,6 +198,45 @@ export function drawMapDynamicOverlay(
         "600 10.5px Inter, system-ui, sans-serif",
       ),
     );
+  }
+
+  const mz = migrationZoneMutable.value;
+  if (mz && mz.active) {
+    const [mx, my] = toCanvas(mz.x, mz.z);
+    const [ex] = toCanvas(mz.x + mz.radius, mz.z);
+    const rPx = Math.max(12, Math.abs(ex - mx));
+    ctx.save();
+    ctx.setLineDash([6, 4]);
+    ctx.strokeStyle = "#fde047";
+    ctx.lineWidth = 2;
+    ctx.fillStyle = "rgba(52, 211, 153, 0.12)";
+    ctx.beginPath();
+    ctx.arc(mx, my, rPx, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    ctx.restore();
+    const mm = Math.floor(mz.timeLeftSec / 60);
+    const ss = Math.floor(mz.timeLeftSec % 60);
+    drawLabelPill(
+      ctx,
+      `🌿 Vùng Di Cư • ${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`,
+      mx,
+      my - rPx - 6,
+      "#fde047",
+    );
+  }
+
+  if (worldEventsMutable.bossId && worldEventsMutable.bossX !== undefined && worldEventsMutable.bossZ !== undefined) {
+    const [bx, by] = toCanvas(worldEventsMutable.bossX, worldEventsMutable.bossZ);
+    ctx.fillStyle = "rgba(220, 38, 38, 0.4)";
+    ctx.beginPath();
+    ctx.arc(bx, by, 10, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.font = "14px Inter, system-ui, sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText("👑", bx, by);
+    drawLabelPill(ctx, "👑 BOSS", bx, by - 14, "#fca5a5");
   }
 
   const [meX, meY] = toCanvas(localTransformMutable.x, localTransformMutable.z);

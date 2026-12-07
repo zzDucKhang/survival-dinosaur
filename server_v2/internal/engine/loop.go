@@ -38,15 +38,44 @@ type BotController interface {
 	) []domain.CombatEvent
 }
 
+type AITuningSetter interface {
+	SetTuning(botVsBot bool, aggroScale, fleeHpRatio, separationForce float64)
+}
+
+type WildNestController interface {
+	StepWildNests(
+		entities map[string]*domain.Entity,
+		wildNests map[string]*domain.WildNest,
+		dt float64,
+	) bool
+}
+
+func (e *GameEngine) SetProfileStore(ps *store.ProfileStore) {
+	e.profiles = ps
+}
+
+func (e *GameEngine) SetAITuning(botVsBot bool, aggroScale, fleeHpRatio, separationForce float64) {
+	if setter, ok := e.bots.(AITuningSetter); ok {
+		setter.SetTuning(botVsBot, aggroScale, fleeHpRatio, separationForce)
+	}
+}
+
 type GameEngine struct {
 	cfg             config.ServerConfig
 	reg             *config.Registry
 	world           *world.World
 	store           *store.MemoryStore
+	profiles        *store.ProfileStore
 	bots            BotController
 	plantRegenAccum float64
 	plantSpawnAccum float64
-	plantSeq        uint64
+	nestMatAccum    float64
+	bossTimerLeft   float64
+	bossDespawnAt   int64
+	bossDamagers             map[string]int64
+	wasNightTime             bool
+	bloodMoonRolledThisNight bool
+	plantSeq                 uint64
 	tickCount       uint64
 }
 
@@ -190,9 +219,16 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 	}
 
 	e.stepWeatherLocked(dt)
+	e.stepWorldEventsLocked(dt)
 	e.stepSurvivalLocked(dt)
+	e.stepNestsLocked(dt)
 
 	if e.bots != nil {
+		if wnCtrl, ok := e.bots.(WildNestController); ok {
+			if wnCtrl.StepWildNests(e.store.Entities, e.store.WildNests, dt) {
+				e.store.NestsDirty = true
+			}
+		}
 		aiEvents := e.bots.Step(e.store.Entities, e.store.Foods, dt, e.HandleDeathLocked)
 		for _, ev := range aiEvents {
 			e.store.AppendCombatEventLocked(ev)

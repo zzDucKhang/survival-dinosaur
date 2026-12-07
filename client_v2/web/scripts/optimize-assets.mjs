@@ -38,7 +38,7 @@ function hasToktx() {
 
 function runTransform(args) {
   execFileSync(NPX_BIN, ["-y", "@gltf-transform/cli", ...args], {
-    stdio: "inherit", shell: process.platform === "win32",
+    stdio: "inherit",
     shell: process.platform === "win32",
   });
 }

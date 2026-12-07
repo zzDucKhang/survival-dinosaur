@@ -29,7 +29,7 @@ func getLocalLANIPs() []string {
 		return ips
 	}
 	for _, addr := range addrs {
-		if ipNet, ok := addr.(*net.IPNet); ok && !ipNet.IP.IsLoopback() {
+		if ipNet, ok := addr.(*net.IPNet); ok && !ipNet.IP.IsLoopback() && !ipNet.IP.IsLinkLocalUnicast() {
 			if ip4 := ipNet.IP.To4(); ip4 != nil {
 				ips = append(ips, ip4.String())
 			}
@@ -66,11 +66,14 @@ func main() {
 	reg := config.LoadRegistry(cfg.SharedDir)
 	wld := world.NewWorld(reg.World)
 	memStore := store.NewMemoryStore(wld.CreateInitialPlants(), cfg.DefaultDay)
+	profileStore := store.NewProfileStore(filepath.Join("data", "profiles.json"))
 	botCtrl := ai.NewController(reg, wld)
 	gameEngine := engine.NewGameEngine(cfg, reg, wld, memStore, botCtrl)
+	gameEngine.SetProfileStore(profileStore)
 
 	router := transport.NewWSRouter(gameEngine)
 	hub := transport.NewHub(router)
+	router.SetBroadcastFn(hub.Broadcast)
 
 	go hub.Run(ctx)
 	gameEngine.Start(ctx, hub)

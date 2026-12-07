@@ -25,6 +25,7 @@ func (e *GameEngine) ProcessRoar(playerID string, callType int) {
 	}
 	p.Timers.LastRoar = now
 	p.AnimState = "roar"
+	e.DropCarryingTrophyLocked(p, true)
 
 	icon := "📢"
 	desc := "gầm vang lãnh thổ"
@@ -59,6 +60,9 @@ func (e *GameEngine) ProcessRoar(playerID string, callType int) {
 		IsSystem:  true,
 		Timestamp: now.UnixMilli(),
 	})
+	if e.isInMigrationZone(p.X, p.Z) {
+		e.advanceQuestLocked(p, "roar_migration", 1, now)
+	}
 }
 
 func (e *GameEngine) ProcessInteract(playerID string) {
@@ -74,11 +78,47 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 		return
 	}
 
+	if e.ProcessNestInteractLocked(p, now) {
+		return
+	}
+
+	// Con non (< 50%) ăn thịt dự trữ trong Tổ của mình/bầy
+	if p.AgePct < 50.0 {
+		for _, n := range e.store.Nests {
+			if n.FoodStock >= 15 && (n.OwnerID == p.ID || (p.PackID != "" && e.store.Entities[n.OwnerID] != nil && e.store.Entities[n.OwnerID].PackID == p.PackID)) {
+				if (n.X-p.X)*(n.X-p.X)+(n.Z-p.Z)*(n.Z-p.Z) <= 64.0 {
+					n.FoodStock -= 15
+					p.Timers.LastEat = now
+					p.AnimState = "eat"
+					p.Hunger = math.Min(100, p.Hunger+25)
+					e.advanceQuestLocked(p, "eat_3", 1, now)
+					e.store.NestsDirty = true
+					return
+				}
+			}
+		}
+	}
+
 	// Ưu tiên uống nước nếu đang ở gần hồ và còn khát
 	if e.world.IsNearWater(p.X, p.Z) && p.Thirst < 99 {
 		p.Timers.LastEat = now
+		p.AnimState = "drink"
 		p.Thirst = math.Min(100, p.Thirst+35)
 		p.BleedTimer = math.Max(0, p.BleedTimer-2.5)
+		e.advanceQuestLocked(p, "drink_2", 1, now)
+		if e.isInMigrationZone(p.X, p.Z) {
+			p.MutationLuck += 0.015
+		}
+		e.store.AppendCombatEventLocked(domain.CombatEvent{
+			ID:         fmt.Sprintf("drink-%d-%s", now.UnixNano(), p.ID),
+			AttackerID: p.ID,
+			TargetID:   p.ID,
+			TargetHP:   p.HP,
+			AttackType: "drink",
+			X:          p.X + math.Sin(p.Rotation)*1.5,
+			Y:          p.Y + 0.8,
+			Z:          p.Z + math.Cos(p.Rotation)*1.5,
+		})
 		return
 	}
 
@@ -107,6 +147,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 	}
 
 	p.Timers.LastEat = now
+	p.AnimState = "eat"
 	biteAmount := 25
 	if bestFood.Amount < biteAmount {
 		biteAmount = bestFood.Amount
@@ -115,14 +156,36 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 	e.store.FoodsDirty = true
 
 	p.Hunger = math.Min(100, p.Hunger+float64(biteAmount)*1.4)
-	p.HP = int(math.Min(float64(p.MaxHP), float64(p.HP+16)))
+	p.HP = int(math.Min(float64(p.MaxHP), float64(p.HP+15)))
+	e.advanceQuestLocked(p, "eat_3", 1, now)
+	if e.isInMigrationZone(p.X, p.Z) {
+		p.MutationLuck += 0.015
+	}
 
-	if p.Growth < 1.25 {
-		p.Growth = math.Min(1.25, p.Growth+0.11)
-		newMax := domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)
+	e.store.AppendCombatEventLocked(domain.CombatEvent{
+		ID:         fmt.Sprintf("eat-%d-%s", now.UnixNano(), p.ID),
+		AttackerID: p.ID,
+		TargetID:   p.ID,
+		TargetHP:   p.HP,
+		AttackType: "eat",
+		X:          p.X + math.Sin(p.Rotation)*1.5,
+		Y:          p.Y + 1.0,
+		Z:          p.Z + math.Cos(p.Rotation)*1.5,
+	})
+
+	if p.AgePct < 100.0 {
+		ageBonus := 4.5
+		if e.isInMigrationZone(p.X, p.Z) {
+			ageBonus *= 1.5
+		}
+		p.AgePct = math.Min(100.0, p.AgePct+ageBonus)
+		p.Growth = domain.AgePctToGrowth(p.AgePct)
+		mods := CalcEffectiveModifiers(p)
+		newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 		if newMax > p.MaxHP {
 			p.HP += newMax - p.MaxHP
 			p.MaxHP = newMax
 		}
+		e.checkEvolutionMilestonesLocked(p)
 	}
 }

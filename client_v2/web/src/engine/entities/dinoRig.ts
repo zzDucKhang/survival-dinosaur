@@ -2,16 +2,42 @@ import * as THREE from "three";
 import type { GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { clone as cloneSkinned } from "three/examples/jsm/utils/SkeletonUtils.js";
 import { getDinoSpec } from "../../config/species";
+import { formatMutationsKey } from "../../config/genetics";
 import type { AnimState, GraphicsQuality } from "../../types";
-import { bindShadowMaterial } from "../world/shadowCascades";
 import {
   ALL_DINO_STATES,
+  clampOneShotDuration,
+  findClipByName,
   isOneShotAnim,
   matchDinoClip,
 } from "./dinoAnimMatcher";
+import { DinoBoneRig } from "./dinoBoneRig";
 import { DinoAssetCache } from "./dinoMaterials";
 
 export { DinoAssetCache } from "./dinoMaterials";
+export type AnimVariant =
+  | "default"
+  | "back"
+  | "left"
+  | "right"
+  | "turnLeft"
+  | "turnRight"
+  | "crouch"
+  | "sniff"
+  | "wounded";
+
+export interface BonePoseParams {
+  lookYaw: number;
+  lookPitch: number;
+  turnInput: number;
+  isResting?: boolean;
+  isDead?: boolean;
+  isSwimming?: boolean;
+  callType?: number;
+  sniffBlend?: number;
+  isLimping?: boolean;
+  limpRoll?: number;
+}
 
 export class DinoRig {
   public readonly speciesId: string;
@@ -34,7 +60,18 @@ export class DinoRig {
   private smoothRoll = 0;
   private disposed = false;
   private quality: GraphicsQuality;
+  private readonly isBot: boolean;
   private isFarLod = false;
+  private auxLodHidden = false;
+  private mutationsKey = "";
+  private skinId = "";
+  private carryingKind = "";
+  private glowtailMesh: THREE.Mesh | null = null;
+  private carriedGroup: THREE.Group | null = null;
+  private carriedSkull: THREE.Mesh | null = null;
+  private carriedEgg: THREE.Mesh | null = null;
+  private carriedMeat: THREE.Mesh | null = null;
+  private readonly mouthTmp = new THREE.Vector3();
   private proxyGroup: THREE.Group | null = null;
   private proxyGeoms: THREE.BufferGeometry[] = [];
   private proxyMat: THREE.Material | null = null;
@@ -42,27 +79,44 @@ export class DinoRig {
 
   private readonly boundMeshes: Array<{
     mesh: THREE.Mesh;
-    origMat: THREE.Material | THREE.Material[];
-    farMat: THREE.Material | THREE.Material[] | null;
+    rawOrigMat: THREE.Material | THREE.Material[];
   }> = [];
 
   private mixer: THREE.AnimationMixer | null = null;
+  private boneRig: DinoBoneRig | null = null;
   private actions = new Map<
     AnimState,
     { action: THREE.AnimationAction; speedMult: number }
   >();
+  private variantActions = new Map<string, THREE.AnimationAction>();
+  private restReverseAction: THREE.AnimationAction | null = null;
+  private activeAction: THREE.AnimationAction | null = null;
   private activeAnim: AnimState | null = null;
+  private activeVariant: AnimVariant = "default";
   private desiredAnim: AnimState = "idle";
   private desiredSpeed = 1;
+  private desiredVariant: AnimVariant = "default";
+  private lookYaw = 0;
+  private lookPitch = 0;
+  private turnInput = 0;
+  private boneResting = false;
+  private boneDead = false;
+  private boneSwimming = false;
+  private boneCallType = 1;
+  private boneSniffBlend = 0;
+  private boneLimping = false;
+  private boneLimpRoll = 0;
 
   constructor(
     speciesId: string,
     cache: DinoAssetCache,
     initialQuality: GraphicsQuality = "low",
     priorityLoad = false,
+    isBot = false,
   ) {
     this.cache = cache;
     this.quality = initialQuality;
+    this.isBot = isBot;
     const spec = getDinoSpec(speciesId);
     this.speciesId = spec.id.toLowerCase();
     this.targetSize = spec.client.targetSize;
@@ -162,17 +216,21 @@ export class DinoRig {
 
   private attachModel(gltf: GLTF): void {
     this.clearProxyMesh();
+    const spec = getDinoSpec(this.speciesId);
     const cloned = cloneSkinned(gltf.scene);
     this.boundMeshes.length = 0;
     cloned.traverse((obj) => {
       if (obj instanceof THREE.Mesh) {
-        bindShadowMaterial(obj.material);
         obj.frustumCulled = false;
-        this.boundMeshes.push({ mesh: obj, origMat: obj.material, farMat: null });
+        this.boundMeshes.push({
+          mesh: obj,
+          rawOrigMat: obj.material,
+        });
       }
     });
     this.applyMeshAppearance();
 
+    this.holder.rotation.y = this.explicitYaw;
     cloned.updateMatrixWorld(true);
     let box = new THREE.Box3().setFromObject(cloned);
     const size = new THREE.Vector3();
@@ -192,16 +250,45 @@ export class DinoRig {
 
     this.holder.add(cloned);
     this.holder.visible = true;
+    this.slopePivot.updateMatrixWorld(true);
+    this.boneRig = new DinoBoneRig(cloned, this.slopePivot);
 
     if (gltf.animations.length > 0) {
       this.mixer = new THREE.AnimationMixer(cloned);
       for (const st of ALL_DINO_STATES) {
-        const matched = matchDinoClip(st, gltf.animations);
+        const matched = matchDinoClip(st, gltf.animations, spec);
         if (!matched) continue;
         const action = this.mixer.clipAction(matched.clip);
         this.actions.set(st, { action, speedMult: matched.speedMult });
       }
-      this.applyAnimation(this.desiredAnim, this.desiredSpeed, true);
+      const clipMap = spec.animClips;
+      const variantKeys = [
+        "walkBack",
+        "walkLeft",
+        "walkRight",
+        "turnLeft",
+        "turnRight",
+        "crouchWalk",
+        "crouchRun",
+        "runLeft",
+        "runRight",
+        "sniff",
+        "wounded",
+      ] as const;
+      for (const vk of variantKeys) {
+        const clip = findClipByName(clipMap?.[vk], gltf.animations);
+        if (clip) this.variantActions.set(vk, this.mixer.clipAction(clip));
+      }
+      const revClip = findClipByName(clipMap?.restReverseClip, gltf.animations);
+      if (revClip) {
+        this.restReverseAction = this.mixer.clipAction(revClip);
+      }
+      this.applyAnimation(
+        this.desiredAnim,
+        this.desiredSpeed,
+        this.desiredVariant,
+        true,
+      );
     }
   }
 
@@ -243,38 +330,220 @@ export class DinoRig {
     this.applyMeshAppearance();
   }
 
+  public setMutations(mutations?: string[]): void {
+    const next = formatMutationsKey(mutations);
+    if (this.mutationsKey === next) return;
+    this.mutationsKey = next;
+    const hasGlowtail = next.includes("glowtail");
+    if (hasGlowtail && !this.glowtailMesh) {
+      this.glowtailMesh = new THREE.Mesh(this.cache.glowtailGeom, this.cache.glowtailMat);
+      this.slopePivot.add(this.glowtailMesh);
+    }
+    if (this.glowtailMesh) {
+      this.glowtailMesh.visible = hasGlowtail && !this.auxLodHidden;
+    }
+    this.applyMeshAppearance();
+  }
+
+  public setAuxLodHidden(hidden: boolean): void {
+    if (this.auxLodHidden === hidden) return;
+    this.auxLodHidden = hidden;
+    if (this.glowtailMesh) {
+      this.glowtailMesh.visible = !hidden && this.mutationsKey.includes("glowtail");
+    }
+    if (this.carriedGroup) {
+      this.carriedGroup.visible = !hidden && Boolean(this.carryingKind);
+    }
+  }
+
+  public setSkinId(skinId?: string): void {
+    const next = skinId || "";
+    if (this.skinId === next) return;
+    this.skinId = next;
+    this.applyMeshAppearance();
+  }
+
+  public setCarryingKind(kind?: string): void {
+    const next = kind || "";
+    if (this.carryingKind === next) return;
+    this.carryingKind = next;
+    if (!next) {
+      if (this.carriedGroup) this.carriedGroup.visible = false;
+      return;
+    }
+    if (!this.carriedGroup) {
+      this.carriedGroup = new THREE.Group();
+      this.carriedSkull = new THREE.Mesh(
+        new THREE.DodecahedronGeometry(0.28, 0),
+        new THREE.MeshLambertMaterial({ color: 0xf5f0e1 }),
+      );
+      this.carriedEgg = new THREE.Mesh(
+        new THREE.SphereGeometry(0.24, 8, 6),
+        new THREE.MeshLambertMaterial({ color: 0xfde047 }),
+      );
+      this.carriedEgg.scale.set(1, 1.35, 1);
+      this.carriedMeat = new THREE.Mesh(
+        new THREE.BoxGeometry(0.36, 0.22, 0.28),
+        new THREE.MeshLambertMaterial({ color: 0x991b1b }),
+      );
+      this.carriedGroup.add(this.carriedSkull, this.carriedEgg, this.carriedMeat);
+      this.root.add(this.carriedGroup);
+    }
+    this.carriedGroup.visible = !this.auxLodHidden;
+    if (this.carriedSkull) this.carriedSkull.visible = next === "skull";
+    if (this.carriedEgg) this.carriedEgg.visible = next === "stolen_egg";
+    if (this.carriedMeat) this.carriedMeat.visible = next === "meat_chunk";
+  }
+
   private applyMeshAppearance(): void {
     const castShadows = !this.isFarLod;
     const receiveShadows = !this.isFarLod && this.quality !== "low";
+    const spec = getDinoSpec(this.speciesId);
     for (const entry of this.boundMeshes) {
       entry.mesh.castShadow = castShadows;
       entry.mesh.receiveShadow = receiveShadows;
-      if (this.isFarLod) {
-        if (!entry.farMat) entry.farMat = this.cache.getFarMaterial(entry.origMat);
-        entry.mesh.material = entry.farMat;
+      if (this.isFarLod && !this.mutationsKey && !this.skinId) {
+        entry.mesh.material = this.cache.getFarMaterial(
+          entry.rawOrigMat,
+          spec.tintColor,
+          this.speciesId,
+        );
       } else {
-        entry.mesh.material = entry.origMat;
+        entry.mesh.material = this.cache.getSpeciesMaterial(
+          this.speciesId,
+          entry.rawOrigMat,
+          this.quality,
+          this.isBot,
+          this.mutationsKey,
+          this.skinId,
+        );
       }
     }
   }
 
-  public setAnimation(state: AnimState, speed = 1): void {
-    this.desiredAnim = state;
-    this.desiredSpeed = speed;
-    this.applyAnimation(state, speed, false);
+  public getStateDuration(state: AnimState, fallback = 0.65): number {
+    const entry = this.actions.get(state);
+    if (!entry) return fallback;
+    const raw = entry.action.getClip().duration / Math.max(0.1, Math.abs(entry.speedMult));
+    return clampOneShotDuration(state, raw).duration;
   }
 
-  private applyAnimation(state: AnimState, speed: number, force: boolean): void {
-    if (!this.mixer) return;
-    const entry = this.actions.get(state);
-    if (!entry) return;
-    const nextAction = entry.action;
-    const finalSpeed = speed * entry.speedMult;
+  public setBonePoseInput(
+    lookYawOrParams: number | BonePoseParams,
+    lookPitch = 0,
+    turnInput = 0,
+  ): void {
+    if (typeof lookYawOrParams === "number") {
+      this.lookYaw = lookYawOrParams;
+      this.lookPitch = lookPitch;
+      this.turnInput = turnInput;
+      return;
+    }
+    this.lookYaw = lookYawOrParams.lookYaw;
+    this.lookPitch = lookYawOrParams.lookPitch;
+    this.turnInput = lookYawOrParams.turnInput;
+    this.boneResting = Boolean(lookYawOrParams.isResting);
+    this.boneDead = Boolean(lookYawOrParams.isDead);
+    this.boneSwimming = Boolean(lookYawOrParams.isSwimming);
+    this.boneCallType = lookYawOrParams.callType ?? 1;
+    this.boneSniffBlend = lookYawOrParams.sniffBlend ?? 0;
+    this.boneLimping = Boolean(lookYawOrParams.isLimping);
+    this.boneLimpRoll = lookYawOrParams.limpRoll ?? 0;
+  }
 
-    if (force || this.activeAnim !== state) {
-      const prev = this.activeAnim ? this.actions.get(this.activeAnim)?.action ?? null : null;
+  public getMouthWorldPosition(out: THREE.Vector3): THREE.Vector3 {
+    if (this.boneRig) {
+      return this.boneRig.getMouthWorldPosition(out, this.root);
+    }
+    this.root.getWorldPosition(out);
+    out.y += 1.4;
+    return out;
+  }
+
+  public setAnimation(
+    state: AnimState,
+    speed = 1,
+    variant: AnimVariant = "default",
+  ): void {
+    this.desiredAnim = state;
+    this.desiredSpeed = speed;
+    this.desiredVariant = variant;
+    this.applyAnimation(state, speed, variant, false);
+  }
+
+  private resolveAction(
+    state: AnimState,
+    speed: number,
+    variant: AnimVariant,
+  ): { action: THREE.AnimationAction; finalSpeed: number; isReverseRest: boolean } | null {
+    if (state === "rest" && this.restReverseAction) {
+      return { action: this.restReverseAction, finalSpeed: -1.2, isReverseRest: true };
+    }
+    if (state === "idle" && (variant === "sniff" || variant === "wounded")) {
+      const va = this.variantActions.get(variant);
+      if (va) return { action: va, finalSpeed: speed, isReverseRest: false };
+    }
+    if (state === "walk" && variant !== "default") {
+      const key =
+        variant === "back"
+          ? "walkBack"
+          : variant === "crouch"
+            ? "crouchWalk"
+            : variant === "turnLeft"
+              ? "turnLeft"
+              : variant === "turnRight"
+                ? "turnRight"
+                : variant === "left"
+                  ? "walkLeft"
+                  : variant === "right"
+                    ? "walkRight"
+                    : "";
+      const va = key ? this.variantActions.get(key) : undefined;
+      if (va) return { action: va, finalSpeed: Math.abs(speed), isReverseRest: false };
+    }
+    if (state === "run" && variant !== "default") {
+      const key =
+        variant === "crouch"
+          ? "crouchRun"
+          : variant === "left"
+            ? "runLeft"
+            : variant === "right"
+              ? "runRight"
+              : "";
+      const va = key ? this.variantActions.get(key) : undefined;
+      if (va) return { action: va, finalSpeed: speed, isReverseRest: false };
+    }
+    const entry = this.actions.get(state);
+    if (!entry) return null;
+    const baseSpeed = speed * entry.speedMult;
+    const clampMult = isOneShotAnim(state)
+      ? clampOneShotDuration(state, entry.action.getClip().duration / Math.max(0.1, Math.abs(entry.speedMult))).speedMult
+      : 1.0;
+    return {
+      action: entry.action,
+      finalSpeed: baseSpeed * clampMult,
+      isReverseRest: false,
+    };
+  }
+
+  private applyAnimation(
+    state: AnimState,
+    speed: number,
+    variant: AnimVariant,
+    force: boolean,
+  ): void {
+    if (!this.mixer) return;
+    const resolved = this.resolveAction(state, speed, variant);
+    if (!resolved) return;
+    const { action: nextAction, finalSpeed, isReverseRest } = resolved;
+
+    if (force || this.activeAnim !== state || this.activeVariant !== variant) {
+      const prev = this.activeAction;
       this.activeAnim = state;
-      const oneShot = isOneShotAnim(state);
+      this.activeVariant = variant;
+      this.activeAction = nextAction;
+
+      const oneShot = isOneShotAnim(state) || isReverseRest;
       if (oneShot) {
         nextAction.setLoop(THREE.LoopOnce, 1);
         nextAction.clampWhenFinished = true;
@@ -282,12 +551,17 @@ export class DinoRig {
         nextAction.setLoop(THREE.LoopRepeat, Infinity);
         nextAction.clampWhenFinished = false;
       }
+
       if (prev === nextAction && !oneShot && !force) {
         nextAction.timeScale = finalSpeed;
         if (!nextAction.isRunning()) nextAction.play();
         return;
       }
-      if (oneShot || force) {
+
+      if (isReverseRest) {
+        nextAction.reset();
+        nextAction.time = nextAction.getClip().duration;
+      } else if (oneShot || force) {
         nextAction.reset();
       } else if (prev && prev !== nextAction) {
         const prevDur = prev.getClip().duration;
@@ -296,6 +570,7 @@ export class DinoRig {
           nextAction.time = (prev.time / prevDur) * nextDur;
         }
       }
+
       nextAction.enabled = true;
       nextAction.setEffectiveWeight(1);
       nextAction.timeScale = finalSpeed;
@@ -333,6 +608,7 @@ export class DinoRig {
     userExtraYaw: number,
     targetPitch = 0,
     targetRoll = 0,
+    updateBones = true,
   ): void {
     const tiltLerp = dt > 0 ? Math.min(1, dt * 10) : 0.25;
     this.smoothPitch += (targetPitch - this.smoothPitch) * tiltLerp;
@@ -340,13 +616,14 @@ export class DinoRig {
 
     this.slopePivot.rotation.x =
       this.smoothPitch + crouchBlend * 0.09 + restBlend * 0.05;
-    this.slopePivot.rotation.z = this.smoothRoll;
+    this.slopePivot.rotation.z = this.smoothRoll + this.boneLimpRoll;
 
-    const scaleYMult = 1 - restBlend * 0.24 - crouchBlend * 0.12;
-    const dropY = (restBlend * 0.36 + crouchBlend * 0.16) * visualMult;
+    const dropY =
+      (this.restReverseAction ? 0 : restBlend * 0.36 + crouchBlend * 0.14) *
+      visualMult;
     const s = this.baseScale * visualMult;
-    this.holder.scale.set(s, s * scaleYMult, s);
-    this.holder.position.y = this.baseOffsetY * visualMult * scaleYMult - dropY;
+    this.holder.scale.set(s, s, s);
+    this.holder.position.y = this.baseOffsetY * visualMult - dropY;
     this.holder.rotation.y = this.explicitYaw + userExtraYaw;
 
     const sh = visualMult * (1 + restBlend * 0.18);
@@ -354,6 +631,49 @@ export class DinoRig {
 
     if (dt > 0 && this.mixer && this.root.visible) {
       this.mixer.update(dt);
+      if (updateBones) {
+        this.boneRig?.applyPostMixer({
+          dt,
+          slopePivot: this.slopePivot,
+          lookYaw: this.lookYaw,
+          lookPitch: this.lookPitch,
+          turnInput: this.turnInput,
+          isEatOrDrink: this.desiredAnim === "eat" || this.desiredAnim === "drink",
+          isDrink: this.desiredAnim === "drink",
+          isResting: this.boneResting || this.desiredAnim === "rest",
+          isDead: this.boneDead || this.desiredAnim === "death",
+          isSwimming: this.boneSwimming || this.desiredAnim === "swim",
+          isRoar: this.desiredAnim === "roar",
+          callType: this.boneCallType,
+          sniffBlend: this.boneSniffBlend,
+          isLimping: this.boneLimping,
+          restBlend,
+          crouchBlend,
+          hasRestReverseClip: this.restReverseAction !== null,
+        });
+      }
+    }
+
+    if (this.glowtailMesh && this.glowtailMesh.visible) {
+      const yaw = this.explicitYaw + userExtraYaw;
+      this.glowtailMesh.position.set(
+        -Math.sin(yaw) * 1.15 * visualMult,
+        0.52 * visualMult,
+        -Math.cos(yaw) * 1.15 * visualMult,
+      );
+      this.glowtailMesh.scale.setScalar(Math.max(0.45, visualMult * 0.65));
+    }
+
+    if (this.carriedGroup && this.carriedGroup.visible && this.root.visible) {
+      if (this.boneRig) {
+        this.boneRig.getMouthWorldPosition(this.mouthTmp, this.holder);
+        this.root.worldToLocal(this.mouthTmp);
+        this.carriedGroup.position.copy(this.mouthTmp);
+      } else {
+        this.carriedGroup.position.set(0, 1.4 * visualMult, 0.8 * visualMult);
+      }
+      this.carriedGroup.scale.setScalar(Math.max(0.65, visualMult * 0.85));
+      this.carriedGroup.rotation.y = this.explicitYaw + userExtraYaw;
     }
   }
 
@@ -366,9 +686,26 @@ export class DinoRig {
     this.clearProxyMesh();
     this.mixer?.stopAllAction();
     this.mixer = null;
+    this.boneRig = null;
     this.actions.clear();
+    this.variantActions.clear();
+    this.restReverseAction = null;
+    this.activeAction = null;
     this.boundMeshes.length = 0;
     this.hpFillMat.dispose();
+    if (this.glowtailMesh) {
+      this.slopePivot.remove(this.glowtailMesh);
+      this.glowtailMesh = null;
+    }
+    if (this.carriedGroup) {
+      this.carriedSkull?.geometry.dispose();
+      (this.carriedSkull?.material as THREE.Material | undefined)?.dispose();
+      this.carriedEgg?.geometry.dispose();
+      (this.carriedEgg?.material as THREE.Material | undefined)?.dispose();
+      this.carriedMeat?.geometry.dispose();
+      (this.carriedMeat?.material as THREE.Material | undefined)?.dispose();
+      this.carriedGroup = null;
+    }
     parent.remove(this.root);
   }
 }

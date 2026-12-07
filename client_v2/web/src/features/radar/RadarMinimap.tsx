@@ -3,7 +3,12 @@ import { WORLD_CONFIG } from "../../config/world";
 import {
   foodsMutable,
   localTransformMutable,
+  migrationZoneMutable,
+  nestsMutable,
   playersMutable,
+  wildNestsMutable,
+  worldEventsMutable,
+  worldTrophiesMutable,
 } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 
@@ -78,6 +83,71 @@ export const RadarMinimap: React.FC = () => {
           if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;
           ctx.fillStyle = f.type === "meat" ? "#f43f5e" : "#86efac";
           ctx.fillRect(cx + dx * mapScale - 2, cy + dz * mapScale - 2, 4, 4);
+        }
+
+        for (const id in nestsMutable) {
+          const n = nestsMutable[id];
+          if (!n || n.ownerId !== myId) continue;
+          const dx = n.x - meX;
+          const dz = n.z - meZ;
+          if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;
+          ctx.font = "11px Inter, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("🪺", cx + dx * mapScale, cy + dz * mapScale);
+        }
+
+        for (const id in wildNestsMutable) {
+          const wn = wildNestsMutable[id];
+          if (!wn) continue;
+          const dx = wn.x - meX;
+          const dz = wn.z - meZ;
+          if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;
+          ctx.font = "10px Inter, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("⚔️", cx + dx * mapScale, cy + dz * mapScale);
+        }
+
+        for (const id in worldTrophiesMutable) {
+          const t = worldTrophiesMutable[id];
+          if (!t || t.carrierId) continue;
+          const dx = t.x - meX;
+          const dz = t.z - meZ;
+          if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;
+          ctx.font = "10px Inter, system-ui, sans-serif";
+          ctx.textAlign = "center";
+          ctx.textBaseline = "middle";
+          ctx.fillText("👑", cx + dx * mapScale, cy + dz * mapScale);
+        }
+
+        const drawEdgeOrPoint = (tx: number, tz: number, color: string, icon: string) => {
+          const dx = tx - meX;
+          const dz = tz - meZ;
+          const dist = Math.hypot(dx, dz);
+          if (dist <= RADAR_WORLD_RANGE) {
+            ctx.font = "11px Inter, system-ui, sans-serif";
+            ctx.textAlign = "center";
+            ctx.textBaseline = "middle";
+            ctx.fillText(icon, cx + dx * mapScale, cy + dz * mapScale);
+          } else if (dist > 1) {
+            const ux = dx / dist;
+            const uz = dz / dist;
+            const px = cx + ux * (radarRadius - 8);
+            const pz = cy + uz * (radarRadius - 8);
+            ctx.fillStyle = color;
+            ctx.beginPath();
+            ctx.arc(px, pz, 4, 0, Math.PI * 2);
+            ctx.fill();
+          }
+        };
+
+        const mz = migrationZoneMutable.value;
+        if (mz && mz.active) {
+          drawEdgeOrPoint(mz.x, mz.z, "#fde047", "🌿");
+        }
+        if (worldEventsMutable.bossId && worldEventsMutable.bossX !== undefined && worldEventsMutable.bossZ !== undefined) {
+          drawEdgeOrPoint(worldEventsMutable.bossX, worldEventsMutable.bossZ, "#ef4444", "👑");
         }
 
         for (const id in playersMutable) {

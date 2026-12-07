@@ -19,10 +19,11 @@ export function bindShadowObject(_root: THREE.Object3D): void {
 function shadowConfigFor(quality: GraphicsQuality): {
   mapSize: number;
   maxFar: number;
+  bias: number;
 } {
-  if (quality === "high") return { mapSize: 1536, maxFar: 195 };
-  if (quality === "medium") return { mapSize: 1024, maxFar: 150 };
-  return { mapSize: 512, maxFar: 65 };
+  if (quality === "high") return { mapSize: 2048, maxFar: 195, bias: -0.0004 };
+  if (quality === "medium") return { mapSize: 1024, maxFar: 150, bias: -0.0005 };
+  return { mapSize: 512, maxFar: 65, bias: -0.0005 };
 }
 
 export class ShadowCascadeSystem {
@@ -45,14 +46,14 @@ export class ShadowCascadeSystem {
 
     this.sunLight = new THREE.DirectionalLight(0xfff0db, 2.0);
     this.sunLight.position.set(50, 100, 35);
-    this.sunLight.castShadow = true;
+    this.sunLight.castShadow = initialQuality !== "low";
     this.sunLight.shadow.mapSize.set(cfg.mapSize, cfg.mapSize);
     this.sunLight.shadow.camera.near = 1;
     this.sunLight.shadow.camera.far = 260;
-    this.sunLight.shadow.bias = -0.0004;
+    this.sunLight.shadow.bias = cfg.bias;
     this.sunLight.shadow.normalBias = 0.04;
     this.sunLight.shadow.autoUpdate = false;
-    this.sunLight.shadow.needsUpdate = true;
+    this.sunLight.shadow.needsUpdate = initialQuality !== "low";
 
     this.csm = new CSMShadowNode(this.sunLight, {
       cascades: 2,
@@ -63,10 +64,10 @@ export class ShadowCascadeSystem {
     this.csm.fade = true;
     (this.sunLight.shadow as unknown as { shadowNode?: CSMShadowNode }).shadowNode =
       this.csm;
-    if (initialQuality === "low" && this.csm.lights.length > 1) {
-      this.csm.lights[1].castShadow = false;
-      if (this.csm.lights[1].shadow) {
-        this.csm.lights[1].shadow.needsUpdate = false;
+    if (initialQuality === "low") {
+      for (const light of this.csm.lights) {
+        light.castShadow = false;
+        if (light.shadow) light.shadow.needsUpdate = false;
       }
     }
 
@@ -112,21 +113,21 @@ export class ShadowCascadeSystem {
       this.appliedQuality = quality;
       const cfg = shadowConfigFor(quality);
       this.csm.maxFar = cfg.maxFar;
+      this.sunLight.castShadow = quality !== "low";
+      this.sunLight.shadow.bias = cfg.bias;
       this.sunLight.shadow.mapSize.set(cfg.mapSize, cfg.mapSize);
       for (const light of this.csm.lights) {
+        light.castShadow = quality !== "low";
         const sh = light.shadow;
         if (!sh) continue;
+        sh.bias = cfg.bias;
         sh.mapSize.set(cfg.mapSize, cfg.mapSize);
         if (sh.map) {
           sh.map.dispose();
           sh.map = null;
         }
-      }
-      if (this.csm.lights.length > 1) {
-        const second = this.csm.lights[1];
-        second.castShadow = quality !== "low";
-        if (quality === "low" && second.shadow) {
-          second.shadow.needsUpdate = false;
+        if (quality === "low") {
+          sh.needsUpdate = false;
         }
       }
       frustumDirty = true;

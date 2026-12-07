@@ -2,6 +2,8 @@ import * as THREE from "three";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
 import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { getDinoSpec } from "../../config/species";
+import { liveTuningMutable } from "../../store/liveTuning";
+import type { GraphicsQuality } from "../../types";
 import { bindShadowMaterial } from "../world/shadowCascades";
 
 const sharedGltfCache = new Map<string, Promise<GLTF>>();
@@ -71,11 +73,14 @@ export class DinoAssetCache {
     reject: (err: unknown) => void;
   }> = [];
   private readonly farMatCache = new Map<THREE.Material, THREE.Material>();
+  private readonly speciesMatCache = new Map<string, THREE.Material>();
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
   public readonly hpBgGeom: THREE.PlaneGeometry;
   public readonly hpBgMat: THREE.MeshBasicMaterial;
   public readonly hpFillGeom: THREE.PlaneGeometry;
+  public readonly glowtailGeom: THREE.SphereGeometry;
+  public readonly glowtailMat: THREE.MeshBasicMaterial;
 
   constructor(loader: GLTFLoader) {
     this.loader = loader;
@@ -96,6 +101,8 @@ export class DinoAssetCache {
       depthTest: false,
     });
     this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
+    this.glowtailGeom = new THREE.SphereGeometry(0.28, 6, 5);
+    this.glowtailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
   }
 
   public preloadSpecies(speciesId: string): Promise<GLTF> {
@@ -137,22 +144,114 @@ export class DinoAssetCache {
     }
   }
 
+  /**
+   * Trả về Material dùng chung theo loài & chất lượng (không clone theo từng instance).
+   * Trên mức LOW, tất cả Bot dùng thẳng MeshLambertMaterial dùng chung để giảm tải CPU/driver.
+   */
+  public getSpeciesMaterial(
+    speciesId: string,
+    origMat: THREE.Material | THREE.Material[],
+    quality: GraphicsQuality,
+    isBot = false,
+    mutationsKey = "",
+    skinId = "",
+  ): THREE.Material | THREE.Material[] {
+    return Array.isArray(origMat)
+      ? origMat.map((m, idx) =>
+          this.getOrCreateSpeciesSingle(speciesId, m, quality, isBot, idx, mutationsKey, skinId),
+        )
+      : this.getOrCreateSpeciesSingle(speciesId, origMat, quality, isBot, 0, mutationsKey, skinId);
+  }
+
+  private getOrCreateSpeciesSingle(
+    speciesId: string,
+    mat: THREE.Material,
+    quality: GraphicsQuality,
+    isBot: boolean,
+    slotIdx: number,
+    mutationsKey: string,
+    skinId: string,
+  ): THREE.Material {
+    if (isBot && quality === "low" && !mutationsKey && !skinId) {
+      return this.getOrCreateFarSingle(mat, getDinoSpec(speciesId).tintColor, speciesId);
+    }
+
+    const spKey = speciesId.toLowerCase();
+    const cacheKey = `${spKey}:${quality}:${mutationsKey}:${skinId}:${mat.uuid}:${slotIdx}`;
+    const cached = this.speciesMatCache.get(cacheKey);
+    if (cached) return cached;
+
+    const spec = getDinoSpec(spKey);
+    const copy = mat.clone();
+    bindShadowMaterial(copy);
+
+    if (spec.tintColor && "color" in copy && copy.color instanceof THREE.Color) {
+      copy.color.multiply(new THREE.Color(spec.tintColor));
+    }
+    if (copy instanceof THREE.MeshStandardMaterial) {
+      copy.metalness = Math.min(copy.metalness ?? 0, 0.06);
+      copy.roughness = Math.max(
+        0.45,
+        Math.min(0.95, liveTuningMutable.skinRoughness ?? copy.roughness ?? 0.78),
+      );
+      copy.envMapIntensity = 0.75;
+      if (copy.map) {
+        copy.map.colorSpace = THREE.SRGBColorSpace;
+      }
+      if (quality === "low") {
+        const lift = liveTuningMutable.nightLift;
+        copy.emissive.setRGB(
+          Math.min(1, copy.emissive.r + lift * 0.0667),
+          Math.min(1, copy.emissive.g + lift * 0.0784),
+          Math.min(1, copy.emissive.b + lift * 0.0941),
+        );
+      }
+    }
+
+    if (skinId && !mutationsKey) {
+      applySkinToMaterial(copy, skinId);
+    }
+    if (mutationsKey) {
+      applyVisualMutationsToMaterial(copy, mutationsKey.split(","));
+    }
+
+    while (this.speciesMatCache.size >= 64) {
+      const oldestKey = this.speciesMatCache.keys().next().value;
+      if (oldestKey === undefined) break;
+      this.speciesMatCache.get(oldestKey)?.dispose();
+      this.speciesMatCache.delete(oldestKey);
+    }
+    this.speciesMatCache.set(cacheKey, copy);
+    return copy;
+  }
+
   /** Tái sử dụng 1 bản MeshLambertMaterial duy nhất cho tất cả khủng long cùng loài khi ở xa > 45m. */
   public getFarMaterial(
     origMat: THREE.Material | THREE.Material[],
+    tintHex?: string,
+    speciesId?: string,
   ): THREE.Material | THREE.Material[] {
     return Array.isArray(origMat)
-      ? origMat.map((m) => this.getOrCreateFarSingle(m))
-      : this.getOrCreateFarSingle(origMat);
+      ? origMat.map((m) => this.getOrCreateFarSingle(m, tintHex, speciesId))
+      : this.getOrCreateFarSingle(origMat, tintHex, speciesId);
   }
 
-  private getOrCreateFarSingle(mat: THREE.Material): THREE.Material {
+  private getOrCreateFarSingle(
+    mat: THREE.Material,
+    tintHex?: string,
+    speciesId?: string,
+  ): THREE.Material {
     if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
     const cached = this.farMatCache.get(mat);
     if (cached) return cached;
 
+    const resolvedTint = tintHex ?? (speciesId ? getDinoSpec(speciesId).tintColor : undefined);
+    const color = mat.color.clone();
+    if (resolvedTint) {
+      color.multiply(new THREE.Color(resolvedTint));
+    }
     const lambert = new THREE.MeshLambertMaterial({
-      color: mat.color.clone(),
+      color,
       map: mat.map,
       alphaTest: mat.alphaTest,
       transparent: mat.transparent,
@@ -165,6 +264,21 @@ export class DinoAssetCache {
     return lambert;
   }
 
+  public syncLiveTuning(quality: GraphicsQuality): void {
+    const rough = Math.max(0.45, Math.min(0.95, liveTuningMutable.skinRoughness));
+    const lift = quality === "low" ? liveTuningMutable.nightLift : 0;
+    for (const mat of this.speciesMatCache.values()) {
+      if (mat instanceof THREE.MeshStandardMaterial) {
+        mat.roughness = rough;
+        mat.emissive.setRGB(
+          Math.min(1, lift * 0.0667),
+          Math.min(1, lift * 0.0784),
+          Math.min(1, lift * 0.0941),
+        );
+      }
+    }
+  }
+
   public dispose(): void {
     if (activeDinoCache === this) {
       activeDinoCache = null;
@@ -175,9 +289,59 @@ export class DinoAssetCache {
     this.hpBgGeom.dispose();
     this.hpBgMat.dispose();
     this.hpFillGeom.dispose();
+    this.glowtailGeom.dispose();
+    this.glowtailMat.dispose();
+    for (const mat of this.speciesMatCache.values()) {
+      mat.dispose();
+    }
+    this.speciesMatCache.clear();
     for (const mat of this.farMatCache.values()) {
       mat.dispose();
     }
     this.farMatCache.clear();
+  }
+}
+
+function applySkinToMaterial(mat: THREE.Material, skinId: string): void {
+  const hasColor = "color" in mat && mat.color instanceof THREE.Color;
+  const std = mat instanceof THREE.MeshStandardMaterial ? mat : null;
+  if (!hasColor) return;
+  const col = (mat as THREE.MeshStandardMaterial).color;
+  switch (skinId) {
+    case "forest_moss":
+      col.lerp(new THREE.Color("#4d7c4f"), 0.45);
+      break;
+    case "desert_gold":
+      col.lerp(new THREE.Color("#d9a94e"), 0.48);
+      break;
+    case "obsidian_scale":
+      col.multiply(new THREE.Color("#3b4252"));
+      if (std) std.roughness = 0.55;
+      break;
+    case "crimson_ridge":
+      col.lerp(new THREE.Color("#a83232"), 0.48);
+      break;
+  }
+}
+
+function applyVisualMutationsToMaterial(mat: THREE.Material, muts: string[]): void {
+  const hasColor = "color" in mat && mat.color instanceof THREE.Color;
+  const std = mat instanceof THREE.MeshStandardMaterial ? mat : null;
+  for (const m of muts) {
+    if (m === "albino") {
+      if (hasColor) (mat as THREE.MeshStandardMaterial).color.lerp(new THREE.Color("#f0ebe1"), 0.58);
+      if (std) std.roughness = 0.72;
+    } else if (m === "melanistic") {
+      if (hasColor) (mat as THREE.MeshStandardMaterial).color.multiply(new THREE.Color("#3a4252"));
+      if (std) std.roughness = 0.65;
+    } else if (m === "glimmer" && std) {
+      std.roughness = 0.45;
+      std.emissive.add(new THREE.Color("#3b3218").multiplyScalar(0.28));
+    } else if (m === "glowtail" && std) {
+      std.emissive.add(new THREE.Color("#38bdf8").multiplyScalar(0.32));
+    } else if (m === "bloodmoon") {
+      if (hasColor) (mat as THREE.MeshStandardMaterial).color.multiply(new THREE.Color("#8f2d2d"));
+      if (std) std.emissive.add(new THREE.Color("#450a0a").multiplyScalar(0.35));
+    }
   }
 }

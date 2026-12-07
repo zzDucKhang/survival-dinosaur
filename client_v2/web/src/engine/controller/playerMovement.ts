@@ -1,16 +1,21 @@
 import * as THREE from "three";
 import { getDinoSpec } from "../../config/species";
+import { getPlayerModifiers } from "../../config/genetics";
+import { WORLD_CONFIG } from "../../config/world";
 import { ipcSocket } from "../../services/ipcSocket";
+import { liveTuningMutable } from "../../store/liveTuning";
 import {
   localEngineMutable,
   localTransformMutable,
   playersMutable,
+  worldEventsMutable,
 } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
 import { calcDinoBodyMetrics } from "../entities/dinoMaterials";
-import type { DinoRig } from "../entities/dinoRig";
+import type { AnimVariant, DinoRig } from "../entities/dinoRig";
 import { floatingOrigin } from "../floatingOrigin";
+import type { CombatFxManager } from "../vfx/combatFx";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { computeActionHint } from "./interactionHints";
 import type { PlayerInputController } from "./playerInput";
@@ -21,6 +26,8 @@ function parseAnim(name: string): AnimState {
       return "walk";
     case "run":
       return "run";
+    case "swim":
+      return "swim";
     case "bite":
       return "bite";
     case "roar":
@@ -29,6 +36,14 @@ function parseAnim(name: string): AnimState {
       return "tail";
     case "rest":
       return "rest";
+    case "eat":
+      return "eat";
+    case "drink":
+      return "drink";
+    case "hit":
+      return "hit";
+    case "death":
+      return "death";
     default:
       return "idle";
   }
@@ -47,8 +62,19 @@ export class PlayerMovementController {
   private sprintExhausted = false;
   private blockedAnimHold = 0;
   private oneShotLeft = 0;
+  private dashLeft = 0;
+  private dashSpeed = 0;
+  private deathHoldTimer = 0;
+  private lastHandledHitMs = 0;
+  private activeCallType = 1;
+  private swimRippleAccum = 0;
+  private dustAccum = 0;
+  private bleedDripAccum = 0;
   private animSpeed = 1;
+  private smoothSpeed = 0;
+  private smoothBankRoll = 0;
   private lastRespawnSeq = 0;
+  private lastAgePct = 15;
   private moveSyncAccum = 0;
   private idleHeartbeatAccum = 0;
   private hintCheckAccum = 0;
@@ -75,7 +101,14 @@ export class PlayerMovementController {
     this.sprintExhausted = false;
     this.blockedAnimHold = 0;
     this.oneShotLeft = 0;
+    this.dashLeft = 0;
+    this.dashSpeed = 0;
+    this.deathHoldTimer = 0;
+    this.lastHandledHitMs = 0;
+    this.smoothSpeed = 0;
+    this.smoothBankRoll = 0;
     this.lastRespawnSeq = 0;
+    this.lastAgePct = 15;
     localTransformMutable.x = 0;
     localTransformMutable.y = y;
     localTransformMutable.z = 0;
@@ -87,6 +120,9 @@ export class PlayerMovementController {
     nowMs: number,
     rig: DinoRig,
     input: PlayerInputController,
+    lookYaw = 0,
+    lookPitch = 0,
+    combatFx?: CombatFxManager,
   ): void {
     const st = useGameStore.getState();
 
@@ -108,11 +144,37 @@ export class PlayerMovementController {
 
     const spec = getDinoSpec(st.selectedModel);
     const me = st.myId ? playersMutable[st.myId] : undefined;
+    const mods = getPlayerModifiers(me);
+    rig.setMutations(me?.mutations);
+    rig.setSkinId(me?.skinId);
+    rig.setCarryingKind(me?.carryingKind);
+    this.growth = Math.max(0.28, me?.growth ?? 0.43);
+    const body = calcDinoBodyMetrics(spec.client.targetSize, this.growth);
+    const totalMult = body.visualScale * st.dinoScaleMultiplier;
+
     if (me?.isDead) {
       input.clearMovement();
-      rig.root.visible = false;
+      this.dashLeft = 0;
+      this.oneShotLeft = 0;
+      localEngineMutable.activeActionAnim = null;
+      localEngineMutable.activeActionRemaining = 0;
+      this.deathHoldTimer += dt;
+      if (this.deathHoldTimer < 1.8) {
+        rig.root.visible = true;
+        rig.setBonePoseInput({
+          lookYaw: 0,
+          lookPitch: 0,
+          turnInput: 0,
+          isDead: true,
+        });
+        rig.setAnimation("death", 1.0);
+        rig.updateVisual(dt, totalMult, 0, 0, 0, 0, 0);
+      } else {
+        rig.root.visible = false;
+      }
       return;
     }
+    this.deathHoldTimer = 0;
     rig.root.visible = true;
 
     const isResting = Boolean(me?.isResting);
@@ -121,40 +183,40 @@ export class PlayerMovementController {
     const hasBoneBreak = (me?.boneBreak ?? 0) > 0;
     const specialCd = me?.specialCd ?? 0;
 
-    this.growth = Math.max(0.3, me?.growth ?? 0.45);
-    const body = calcDinoBodyMetrics(spec.client.targetSize, this.growth);
-    const totalMult = body.visualScale * st.dinoScaleMultiplier;
+    // 2. Xử lý kỹ năng đặc trưng [V] & phản ứng trúng đòn
+    if (localEngineMutable.lastDamagedAtMs > this.lastHandledHitMs) {
+      this.lastHandledHitMs = localEngineMutable.lastDamagedAtMs;
+      localEngineMutable.cameraJolt = 0.22;
+      if (!isResting && this.oneShotLeft <= 0) {
+        this.desiredAnim = "hit";
+        this.oneShotLeft = Math.min(0.6, rig.getStateDuration("hit", 0.35));
+        this.animSpeed = 1;
+      }
+    }
 
-    // 2. Xử lý kỹ năng đặc trưng [V]
-    if (localEngineMutable.pendingSpecialFromHud) {
+    if (localEngineMutable.pendingSpecialFromHud && this.oneShotLeft <= 0) {
       localEngineMutable.pendingSpecialFromHud = false;
       if (!isResting && specialCd <= 0) {
         input.pendingOneShot = {
           anim: parseAnim(spec.special.anim),
-          duration: 0.65,
         };
         ipcSocket.sendSpecial(true);
         if (spec.special.dashDist > 0) {
-          const nx = this.pos.x + Math.sin(this.rot) * spec.special.dashDist;
-          const nz = this.pos.z + Math.cos(this.rot) * spec.special.dashDist;
-          this.math.resolve_entity_pos_3d(
-            nx,
-            nz,
-            body.radius,
-            body.stepHeight,
-            this.poseBuffer,
-          );
-          this.pos.set(this.poseBuffer[0], this.poseBuffer[1], this.poseBuffer[2]);
+          this.dashLeft = 0.24;
+          this.dashSpeed = spec.special.dashDist / 0.24;
         }
       }
     }
 
-    // 3. Đồng bộ hồi sinh & húc văng từ Server Go
+    // 3. Đồng bộ hồi sinh, nhận trứng/chuyển sinh & húc văng từ Server Go
     if (me) {
       const dist = Math.hypot(me.x - this.pos.x, me.z - this.pos.z);
       const recentlyHit = nowMs - localEngineMutable.lastDamagedAtMs < 500;
       const srvRespawn = me.respawnSeq ?? 0;
-      if (srvRespawn > this.lastRespawnSeq || dist > 26) {
+      const srvAge = me.agePct ?? this.lastAgePct;
+      const ageDropped = srvAge < this.lastAgePct - 10;
+      this.lastAgePct = srvAge;
+      if (srvRespawn > this.lastRespawnSeq || dist > 14 || ageDropped) {
         this.lastRespawnSeq = srvRespawn;
         const gy =
           typeof me.y === "number" && Number.isFinite(me.y)
@@ -199,6 +261,9 @@ export class PlayerMovementController {
     const prevX = this.pos.x;
     const prevZ = this.pos.z;
 
+    const isSwimming = this.pos.y < WORLD_CONFIG.waterLevel - 0.3;
+    const swimMult = isSwimming ? 0.72 : 1.0;
+
     if (!isResting && !blocked) {
       const boneMult = hasBoneBreak ? 0.45 : 1.0;
       const turnSpd = spec.client.turnSpeed * 1.25 * (hasBoneBreak ? 0.7 : 1.0);
@@ -208,29 +273,49 @@ export class PlayerMovementController {
 
       const fx = Math.sin(this.rot);
       const fz = Math.cos(this.rot);
-      const agility = 1.15 - 0.14 * Math.min(1.25, this.growth);
-      const crouchMult = isCrouching ? 0.55 : 1.0;
-      if (movingFwd) {
-        const spd =
-          (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
-          agility *
-          crouchMult *
-          boneMult;
-        this.pos.x += fx * spd * dt;
-        this.pos.z += fz * spd * dt;
-      } else if (movingBack) {
-        const spd = spec.client.backSpeed * crouchMult * boneMult;
-        this.pos.x -= fx * spd * dt;
-        this.pos.z -= fz * spd * dt;
-      } else if (isTurning) {
-        const spd =
-          (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
-          0.65 *
-          crouchMult *
-          boneMult;
-        this.pos.x += fx * spd * dt;
-        this.pos.z += fz * spd * dt;
+      let targetSpeed = 0;
+      if (this.dashLeft > 0) {
+        const dashDt = Math.min(dt, this.dashLeft);
+        this.dashLeft = Math.max(0, this.dashLeft - dt);
+        this.pos.x += fx * this.dashSpeed * dashDt;
+        this.pos.z += fz * this.dashSpeed * dashDt;
+        this.smoothSpeed = this.dashSpeed;
+      } else {
+        const agility = 1.15 - 0.14 * Math.min(1.25, this.growth);
+        const crouchMult = isCrouching ? 0.55 : 1.0;
+        const bmCarnivoreMult =
+          worldEventsMutable.bloodMoonActive && spec.diet === "carnivore" ? 1.06 : 1.0;
+        const speedMult = liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult;
+        if (movingFwd) {
+          targetSpeed =
+            (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
+            agility *
+            crouchMult *
+            boneMult *
+            swimMult *
+            speedMult;
+        } else if (movingBack) {
+          targetSpeed =
+            -spec.client.backSpeed * crouchMult * boneMult * swimMult * speedMult;
+        } else if (isTurning) {
+          targetSpeed =
+            (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
+            0.18 *
+            crouchMult *
+            boneMult *
+            swimMult *
+            speedMult;
+        }
+        const accel = Math.min(1, dt * liveTuningMutable.accelSmooth);
+        this.smoothSpeed += (targetSpeed - this.smoothSpeed) * accel;
+        if (Math.abs(this.smoothSpeed) > 0.01) {
+          this.pos.x += fx * this.smoothSpeed * dt;
+          this.pos.z += fz * this.smoothSpeed * dt;
+        }
       }
+    } else {
+      this.dashLeft = 0;
+      this.smoothSpeed = 0;
     }
 
     const targetX = this.pos.x;
@@ -312,7 +397,7 @@ export class PlayerMovementController {
     const nearWater = this.math.is_near_water(rx, rz);
     const regenRate = isResting ? 40 : nearWater ? 28 : 16;
     if (isSprinting && !isHeadOnStuck) {
-      this.stamina = Math.max(0, this.stamina - dt * 8.0);
+      this.stamina = Math.max(0, this.stamina - dt * 8.0 * mods.staminaDrainMult);
     } else if (!isSprinting) {
       this.stamina = Math.min(100, this.stamina + dt * regenRate);
     }
@@ -338,45 +423,188 @@ export class PlayerMovementController {
     this.crouchBlend +=
       ((!isResting && isCrouching ? 1 : 0) - this.crouchBlend) * Math.min(1, dt * 9);
 
-    if (input.pendingOneShot) {
+    if (this.oneShotLeft <= 0 && input.pendingOneShot) {
       const shot = input.pendingOneShot;
       input.pendingOneShot = null;
       if (!isResting) {
         this.desiredAnim = shot.anim;
-        this.oneShotLeft = shot.duration;
-        this.animSpeed = 1;
+        this.activeCallType = shot.callType ?? 1;
+        this.oneShotLeft = rig.getStateDuration(shot.anim, shot.duration ?? 0.65);
+        this.animSpeed = shot.anim === "roar" && this.activeCallType === 4 ? 1.35 : 1;
       }
     }
 
+    const sniffElapsed = (nowMs - input.sniffTriggeredAt) / 1000;
+    const sniffBlend =
+      input.sniffTriggeredAt > 0 && sniffElapsed >= 0 && sniffElapsed < 1.6
+        ? Math.sin((sniffElapsed / 1.6) * Math.PI)
+        : 0;
+    const hpRatio = me ? (me.hp ?? 100) / Math.max(1, me.maxHp ?? 100) : 1;
+    const isLimping = hasBoneBreak || hpRatio < 0.25;
+
+    let animVariant: AnimVariant = "default";
     if (isResting) {
       this.oneShotLeft = 0;
+      localEngineMutable.activeActionAnim = null;
+      localEngineMutable.activeActionRemaining = 0;
       this.desiredAnim = "rest";
       this.animSpeed = 0.4;
     } else if (this.oneShotLeft > 0) {
       this.oneShotLeft = Math.max(0, this.oneShotLeft - dt);
+      if (this.oneShotLeft > 0) {
+        localEngineMutable.activeActionAnim = this.desiredAnim;
+        localEngineMutable.activeActionRemaining = this.oneShotLeft;
+      } else {
+        localEngineMutable.activeActionAnim = null;
+        localEngineMutable.activeActionRemaining = 0;
+        input.flushQueuedAction();
+      }
     } else {
+      localEngineMutable.activeActionAnim = null;
+      localEngineMutable.activeActionRemaining = 0;
       const suppressRun = isHeadOnStuck && this.blockedAnimHold >= 0.12;
-      this.desiredAnim = suppressRun
-        ? finalStep > 1e-4
-          ? "walk"
-          : "idle"
-        : isMoving || isTurning
-          ? isSprinting
-            ? "run"
-            : "walk"
-          : "idle";
-      this.animSpeed =
-        this.desiredAnim === "walk" || this.desiredAnim === "run"
+      this.desiredAnim = isSwimming
+        ? "swim"
+        : suppressRun
+          ? finalStep > 1e-4
+            ? "walk"
+            : "idle"
+          : isMoving || isTurning
+            ? isSprinting
+              ? "run"
+              : "walk"
+            : "idle";
+
+      if (this.desiredAnim === "idle") {
+        if (sniffBlend > 0.1 && spec.animClips?.sniff) {
+          animVariant = "sniff";
+        } else if (isLimping && spec.animClips?.wounded) {
+          animVariant = "wounded";
+        }
+      } else if (this.desiredAnim === "walk") {
+        if (movingBack) {
+          animVariant = spec.animClips?.walkBack ? "back" : "default";
+        } else if (isCrouching && spec.animClips?.crouchWalk) {
+          animVariant = "crouch";
+        } else if (!isMoving && turnLeft && spec.animClips?.turnLeft) {
+          animVariant = "turnLeft";
+        } else if (!isMoving && turnRight && spec.animClips?.turnRight) {
+          animVariant = "turnRight";
+        } else if (turnLeft && spec.animClips?.walkLeft) {
+          animVariant = "left";
+        } else if (turnRight && spec.animClips?.walkRight) {
+          animVariant = "right";
+        }
+      } else if (this.desiredAnim === "run") {
+        if (isCrouching && spec.animClips?.crouchRun) {
+          animVariant = "crouch";
+        } else if (turnLeft && spec.animClips?.runLeft) {
+          animVariant = "left";
+        } else if (turnRight && spec.animClips?.runRight) {
+          animVariant = "right";
+        }
+      }
+
+      let baseAnimSpeed =
+        this.desiredAnim === "walk" || this.desiredAnim === "run" || this.desiredAnim === "swim"
           ? hasBoneBreak
             ? 0.52
-            : isCrouching
-              ? 0.65
-              : movingBack
-                ? 0.8
-                : isSprinting
-                  ? 1.25
-                  : 1.0
+            : movingBack && !spec.animClips?.walkBack
+              ? -0.75
+              : isCrouching
+                ? 0.65
+                : movingBack
+                  ? 0.85
+                  : isSprinting
+                    ? 1.25
+                    : this.desiredAnim === "swim"
+                      ? isMoving
+                        ? 0.95
+                        : 0.45
+                      : 1.0
           : 1.0;
+
+      // Khớp tốc độ bước chân thực tế (strideSync) tránh trượt băng
+      if ((this.desiredAnim === "walk" || this.desiredAnim === "run") && !hasBoneBreak) {
+        const expectedSpeed = Math.max(
+          1,
+          isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed,
+        );
+        const actualSpeed = finalStep / Math.max(0.001, dt);
+        const strideRatio = Math.max(0.45, Math.min(1.45, actualSpeed / expectedSpeed));
+        baseAnimSpeed *= strideRatio * liveTuningMutable.strideAnimMult;
+      }
+      this.animSpeed = baseAnimSpeed;
+    }
+
+    if (combatFx && (isSprinting || this.dashLeft > 0 || (isSwimming && (isMoving || isTurning)))) {
+      combatFx.spawnFootDust(
+        rx,
+        isSwimming ? WORLD_CONFIG.waterLevel : ry,
+        rz,
+        isSwimming,
+        Math.max(0.6, totalMult),
+      );
+    }
+
+    if (isSwimming && (isMoving || isTurning)) {
+      this.swimRippleAccum += dt;
+      if (this.swimRippleAccum >= 0.45) {
+        this.swimRippleAccum = 0;
+        localEngineMutable.pendingVfxEvents.push({
+          id: `ripple-${nowMs}`,
+          attackerId: st.myId || "",
+          targetId: st.myId || "",
+          damage: 0,
+          targetHp: 0,
+          isKill: false,
+          attackType: "ripple",
+          x: rx,
+          y: WORLD_CONFIG.waterLevel,
+          z: rz,
+        });
+      }
+    } else {
+      this.swimRippleAccum = 0.25;
+    }
+
+    // Bụi dưới chân khi chạy nhanh / lướt / gãy xương di chuyển, và giọt máu khi chảy máu
+    if (!isSwimming && (isSprinting || this.dashLeft > 0 || (hasBoneBreak && (isMoving || isTurning)))) {
+      this.dustAccum += dt;
+      const dustInterval = this.dashLeft > 0 ? 0.08 : 0.22;
+      if (this.dustAccum >= dustInterval) {
+        this.dustAccum = 0;
+        localEngineMutable.pendingVfxEvents.push({
+          id: `dust-${nowMs}`,
+          attackerId: st.myId || "",
+          targetId: st.myId || "",
+          damage: 0,
+          targetHp: 0,
+          isKill: false,
+          attackType: "dust",
+          x: rx,
+          y: ry + 0.15,
+          z: rz,
+        });
+      }
+    }
+    if ((me?.bleed ?? 0) > 0) {
+      this.bleedDripAccum += dt;
+      if (this.bleedDripAccum >= 0.45) {
+        this.bleedDripAccum = 0;
+        localEngineMutable.pendingVfxEvents.push({
+          id: `drip-${nowMs}`,
+          attackerId: st.myId || "",
+          targetId: st.myId || "",
+          damage: 0,
+          targetHp: 0,
+          isKill: false,
+          attackType: "bleed_drip",
+          x: rx,
+          y: ry + body.stepHeight * 0.9,
+          z: rz,
+        });
+      }
     }
 
     rig.root.position.set(
@@ -386,15 +614,39 @@ export class PlayerMovementController {
     );
     rig.root.rotation.y = this.rot;
     const extraYaw = localEngineMutable.modelYawOffsets[spec.id.toLowerCase()] || 0;
-    rig.setAnimation(this.desiredAnim, this.animSpeed);
+    const turnInput = (turnLeft ? 1 : 0) - (turnRight ? 1 : 0);
+    const speedRatio = Math.min(
+      1,
+      Math.abs(this.smoothSpeed) / Math.max(1, spec.client.sprintSpeed),
+    );
+    const targetBank =
+      -turnInput * speedRatio * liveTuningMutable.turnBankStrength;
+    this.smoothBankRoll +=
+      (targetBank - this.smoothBankRoll) * Math.min(1, dt * 8);
+    const limpRoll =
+      isLimping && (isMoving || isTurning) ? Math.sin(nowMs * 0.009) * 0.055 : 0;
+    rig.setBonePoseInput({
+      lookYaw,
+      lookPitch,
+      turnInput,
+      isResting,
+      isDead: false,
+      isSwimming,
+      callType: this.activeCallType,
+      sniffBlend,
+      isLimping,
+      limpRoll,
+    });
+    rig.setAnimation(this.desiredAnim, this.animSpeed, animVariant);
+    const visualDt = nowMs < localEngineMutable.hitStopUntilMs ? dt * 0.08 : dt;
     rig.updateVisual(
-      dt,
+      visualDt,
       totalMult,
       this.restBlend,
       this.crouchBlend,
       extraYaw,
       targetPitch,
-      targetRoll,
+      targetRoll + this.smoothBankRoll,
     );
 
     // 7. Gợi ý hành động (4Hz) + tự xóa Waypoint

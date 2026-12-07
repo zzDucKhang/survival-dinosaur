@@ -2,6 +2,7 @@ import { getLoadedWorldMathEngine } from "../engine/wasmBridge";
 import { setWorkerWorldSeed } from "../engine/workers/wasmWorkerClient";
 import { scheduleTerrainPrewarm } from "../features/map/mapRenderer";
 import type { GraphicsQuality, ServerInboundMsg } from "../types";
+import { liveTuningMutable } from "../store/liveTuning";
 import { localEngineMutable, localTransformMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
 import { soundEngine } from "./soundEngine";
@@ -84,9 +85,17 @@ class DirectGameSocket {
       const st = useGameStore.getState();
       st.setIpcConnected(true);
       this.setUiFocus(false);
+      this.sendTuning({
+        botVsBot: liveTuningMutable.botVsBot,
+        botAggroScale: liveTuningMutable.botAggroScale,
+        botFleeHpRatio: liveTuningMutable.botFleeHpRatio,
+        botSeparation: liveTuningMutable.botSeparation,
+      });
       // Tự động rejoin nếu bị rớt mạng trong lúc đang chơi
       if (st.isJoined) {
-        this.join(st.myName, st.selectedModel);
+        this.join(st.myName, st.selectedModel, st.accountKey || st.myName, st.selectedSlot, st.selectedSkin);
+      } else {
+        this.requestProfile(st.accountKey || st.myName);
       }
     };
 
@@ -125,6 +134,9 @@ class DirectGameSocket {
       if (msg.id) {
         store.setMyId(msg.id);
       }
+      if (msg.profile) {
+        store.setProfile(msg.profile);
+      }
       if (typeof msg.worldSeed === "number" && Number.isFinite(msg.worldSeed)) {
         localEngineMutable.worldSeed = msg.worldSeed;
         getLoadedWorldMathEngine()?.set_world_seed(msg.worldSeed);
@@ -135,10 +147,39 @@ class DirectGameSocket {
       store.syncFromServer({
         players: msg.players,
         foods: msg.foods,
+        nests: msg.nests,
+        nestMaterials: msg.nestMaterials,
+        wildNests: msg.wildNests,
+        worldTrophies: msg.worldTrophies,
         bloodTrails: msg.bloodTrails,
         worldTime: msg.worldTime,
         weather: msg.weather,
+        migrationZone: msg.migrationZone,
+        worldEvents: msg.worldEvents,
+        quests: msg.quests,
       });
+      return;
+    }
+
+    if (msg.type === "EGG_INVITE" && msg.eggInvite) {
+      store.setEggInvite(msg.eggInvite);
+      return;
+    }
+
+    if (msg.type === "PROFILE" || msg.type === "PROFILE_STATE") {
+      if (msg.profile) {
+        store.setProfile(msg.profile);
+      }
+      store.setProfileNotice(msg.message ?? null);
+      return;
+    }
+
+    if (msg.type === "SAFE_LOG_OK") {
+      if (msg.profile) {
+        store.setProfile(msg.profile);
+      }
+      store.setSettingsOpen(false);
+      store.setJoined(false);
       return;
     }
 
@@ -150,13 +191,57 @@ class DirectGameSocket {
 
         for (const ev of msg.events) {
           localEngineMutable.pendingVfxEvents.push(ev);
-          if (
-            store.myId &&
-            ev.targetId === store.myId &&
+          if (ev.isKill && ev.targetId) {
+            localEngineMutable.recentKillTargets[ev.targetId] = now;
+          }
+          const isDamageEvt =
             ev.attackType !== "heal" &&
-            ev.attackType !== "roar"
-          ) {
+            ev.attackType !== "roar" &&
+            ev.attackType !== "eat" &&
+            ev.attackType !== "drink";
+          if (store.myId && ev.targetId === store.myId && isDamageEvt) {
             localEngineMutable.lastDamagedAtMs = now;
+            localEngineMutable.cameraShakeIntensity +=
+              ev.attackType === "bonebreak" || ev.attackType === "special"
+                ? 0.85
+                : 0.55;
+            const pdx = localTransformMutable.x - ev.x;
+            const pdz = localTransformMutable.z - ev.z;
+            const plen = Math.hypot(pdx, pdz) || 1;
+            const punch = 0.22 * liveTuningMutable.cameraPunch;
+            localEngineMutable.cameraPunchX = (pdx / plen) * punch;
+            localEngineMutable.cameraPunchZ = (pdz / plen) * punch;
+          } else if (store.myId && ev.attackerId === store.myId && isDamageEvt) {
+            localEngineMutable.cameraShakeIntensity +=
+              ev.attackType === "special" || ev.attackType === "bonebreak"
+                ? 0.5
+                : 0.25;
+            if (liveTuningMutable.hitStopMs > 0) {
+              localEngineMutable.hitStopUntilMs = now + liveTuningMutable.hitStopMs;
+            }
+            const pdx = ev.x - localTransformMutable.x;
+            const pdz = ev.z - localTransformMutable.z;
+            const plen = Math.hypot(pdx, pdz) || 1;
+            const punch = 0.24 * liveTuningMutable.cameraPunch;
+            localEngineMutable.cameraPunchX = (pdx / plen) * punch;
+            localEngineMutable.cameraPunchZ = (pdz / plen) * punch;
+            localEngineMutable.cameraJolt = Math.max(
+              localEngineMutable.cameraJolt,
+              0.14 * liveTuningMutable.cameraPunch,
+            );
+          } else if (
+            ev.attackType === "roar" ||
+            ev.attackType === "special" ||
+            ev.attackType === "bonebreak"
+          ) {
+            const dShake = Math.hypot(
+              ev.x - localTransformMutable.x,
+              ev.z - localTransformMutable.z,
+            );
+            if (dShake <= 28) {
+              localEngineMutable.cameraShakeIntensity +=
+                0.15 + (1 - dShake / 28) * 0.3;
+            }
           }
 
           if (ev.attackType === "roar") {
@@ -198,11 +283,18 @@ class DirectGameSocket {
       store.syncFromServer({
         players: msg.players,
         foods: msg.foods,
+        nests: msg.nests,
+        nestMaterials: msg.nestMaterials,
+        wildNests: msg.wildNests,
+        worldTrophies: msg.worldTrophies,
         bloodTrails: msg.bloodTrails,
         events: msg.events,
         chats: msg.chats,
         worldTime: msg.worldTime,
         weather: msg.weather,
+        migrationZone: msg.migrationZone,
+        worldEvents: msg.worldEvents,
+        quests: msg.quests,
       });
     }
   }
@@ -225,8 +317,69 @@ class DirectGameSocket {
   }
 
   // --- Các lệnh gửi trực tiếp lên Go Server (:8080) ---
-  public join(name: string, model: string): void {
-    this.sendGo("JOIN", { name, model });
+  public join(name: string, model: string, accountKey = "", slotIndex = 0, skinId = ""): void {
+    this.sendGo("JOIN", { name, model, accountKey: accountKey || name, slotIndex, skinId });
+  }
+
+  public requestProfile(accountKey: string): void {
+    this.sendGo("PROFILE_REQ", { accountKey });
+  }
+
+  public sendReincarnate(): void {
+    this.sendGo("REINCARNATE", {});
+  }
+
+  public sendChooseDualMod(modId: string): void {
+    this.sendGo("CHOOSE_DUAL_MOD", { modId });
+  }
+
+  public sendSafeLog(): void {
+    this.sendGo("SAFE_LOG", {});
+  }
+
+  public sendBuyGeneShop(accountKey: string, itemType: "slot" | "skin", itemId = ""): void {
+    this.sendGo("BUY_GENE_SHOP", { accountKey, itemType, itemId });
+  }
+
+  public sendNestCreate(): void {
+    this.sendGo("NEST_CREATE", {});
+  }
+
+  public sendNestLayEgg(): void {
+    this.sendGo("NEST_LAY_EGG", {});
+  }
+
+  public sendNestApplyCatalyst(): void {
+    this.sendGo("NEST_APPLY_CATALYST", {});
+  }
+
+  public sendNestSwitchHeir(eggId: string): void {
+    this.sendGo("NEST_SWITCH_HEIR", { eggId });
+  }
+
+  public sendNestStoreEgg(eggId: string): void {
+    this.sendGo("NEST_STORE_EGG", { eggId });
+  }
+
+  public sendNestInviteEgg(eggId: string): void {
+    this.sendGo("NEST_INVITE_EGG", { eggId });
+  }
+
+  public sendNestAcceptEgg(nestId: string, eggId: string): void {
+    this.sendGo("NEST_ACCEPT_EGG", { nestId, eggId });
+  }
+
+  public sendCarryToggle(): void {
+    this.sendGo("CARRY_TOGGLE", {});
+  }
+
+  public sendTuning(payload: {
+    botVsBot: boolean;
+    botAggroScale: number;
+    botFleeHpRatio: number;
+    botSeparation: number;
+  }): void {
+    this.sendGo("TUNING", payload);
   }
 
   public leave(): void {

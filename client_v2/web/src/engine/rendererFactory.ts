@@ -21,9 +21,9 @@ interface InternalBackend {
 
 export function targetPixelRatio(quality: GraphicsQuality): number {
   const dpr = window.devicePixelRatio || 1;
-  if (quality === "low") return Math.min(dpr, 1.0);
-  if (quality === "medium") return Math.min(dpr, 1.5);
-  return Math.min(dpr, 2.0);
+  if (quality === "low") return 1.0;
+  if (quality === "medium") return Math.min(dpr, 1.25);
+  return Math.min(dpr, 1.5);
 }
 
 export function shadowTypeForQuality(quality: GraphicsQuality): THREE.ShadowMapType {
@@ -83,7 +83,7 @@ export async function createGameRenderer(
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
   renderer.toneMappingExposure = 1.25;
-  renderer.shadowMap.enabled = true;
+  renderer.shadowMap.enabled = initialQuality !== "low";
   renderer.shadowMap.type = shadowTypeForQuality(initialQuality);
   renderer.setPixelRatio(targetPixelRatio(initialQuality));
   renderer.setSize(window.innerWidth, window.innerHeight);

@@ -14,7 +14,7 @@ import (
 
 const (
 	dynamicSpawnerInterval  = 2.5
-	dynPlayerLocalRadius    = 155.0
+	dynPlayerLocalRadius    = 210.0
 	dynPlayerLocalRadiusSq  = dynPlayerLocalRadius * dynPlayerLocalRadius
 	dynMaxBotsNearPlayer    = 9
 	dynMaxServerBots        = 60
@@ -77,7 +77,7 @@ func (c *Controller) stepDynamicSpawner(
 		if !bot.IsAI {
 			continue
 		}
-		if isBotProtectedInCombat(bot, now) || isWithinRadiusOfAny(bot.X, bot.Z, humans, dynDespawnRadiusSq) {
+		if bot.IsBoss || isBotProtectedInCombat(bot, now) || isWithinRadiusOfAny(bot.X, bot.Z, humans, dynDespawnRadiusSq) {
 			totalBots++
 			continue
 		}
@@ -92,15 +92,19 @@ func (c *Controller) stepDynamicSpawner(
 		if totalBots >= dynMaxServerBots {
 			break
 		}
-		localCount := countLivingBotsWithinRadius(entities, player.X, player.Z, dynPlayerLocalRadiusSq)
+		totalAI, regularCount := countLivingBotsDetailWithinRadius(entities, player.X, player.Z, dynPlayerLocalRadiusSq)
+		if totalAI >= 11 && regularCount >= 2 {
+			continue
+		}
 		spawned := 0
-		for localCount < dynMaxBotsNearPlayer && spawned < dynMaxSpawnPerPass && totalBots < dynMaxServerBots {
+		for regularCount < dynMaxBotsNearPlayer && totalAI < 11 && spawned < dynMaxSpawnPerPass && totalBots < dynMaxServerBots {
 			bot := c.trySpawnBotNearPlayer(player, livingHumans)
 			if bot == nil {
 				break
 			}
 			entities[bot.ID] = bot
-			localCount++
+			regularCount++
+			totalAI++
 			totalBots++
 			spawned++
 		}
@@ -152,7 +156,11 @@ func isWithinRadiusOfAny(x, z float64, list []*domain.Entity, radiusSq float64) 
 }
 
 func countLivingBotsWithinRadius(entities map[string]*domain.Entity, x, z, radiusSq float64) int {
-	count := 0
+	total, _ := countLivingBotsDetailWithinRadius(entities, x, z, radiusSq)
+	return total
+}
+
+func countLivingBotsDetailWithinRadius(entities map[string]*domain.Entity, x, z, radiusSq float64) (totalAI, regularBots int) {
 	for _, e := range entities {
 		if !e.IsAI || e.IsDead {
 			continue
@@ -160,10 +168,13 @@ func countLivingBotsWithinRadius(entities map[string]*domain.Entity, x, z, radiu
 		dx := e.X - x
 		dz := e.Z - z
 		if dx*dx+dz*dz <= radiusSq {
-			count++
+			totalAI++
+			if !e.IsBoss && e.AI.HomeNestID == "" {
+				regularBots++
+			}
 		}
 	}
-	return count
+	return totalAI, regularBots
 }
 
 func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity, humans []*domain.Entity) *domain.Entity {

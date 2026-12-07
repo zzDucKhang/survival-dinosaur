@@ -39,9 +39,20 @@ func EntityToDTO(src *domain.Entity) *PlayerDTO {
 		PackInviteName:  src.PackInviteName,
 		RespawnSeq:      src.RespawnSeq,
 		LastKilledBy:    src.LastKilledBy,
-		IsDead:          src.IsDead,
-		IsAI:            src.IsAI,
-		AIState:         src.AI.State,
+		IsDead:             src.IsDead,
+		IsAI:               src.IsAI,
+		AIState:            src.AI.State,
+		AgePct:             round2(src.AgePct),
+		Generation:         src.Generation,
+		Mutations:          src.Mutations,
+		Traits:             src.Traits,
+		DualMods:           src.DualMods,
+		PendingDualChoices: src.PendingDualChoices,
+		GenePoints:         src.GenePoints,
+		SafeLogProgress:    round2(src.SafeLogProgress),
+		HoldingBuildMat:    src.HoldingBuildMat,
+		CarryingKind:       src.CarryingKind,
+		SkinID:             src.SkinID,
 	}
 }
 

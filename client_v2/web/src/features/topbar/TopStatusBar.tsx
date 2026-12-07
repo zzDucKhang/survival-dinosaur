@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { getDinoSpec } from "../../config/species";
 import { ipcSocket } from "../../services/ipcSocket";
-import { worldTimeMutable } from "../../store/mutableCache";
+import { localTransformMutable, worldTimeMutable } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import type { WeatherType } from "../../types";
 
@@ -35,6 +35,8 @@ export const TopStatusBar: React.FC = () => {
   const toggleMapOpen = useGameStore((s) => s.toggleMapOpen);
   const showLeaderboard = useGameStore((s) => s.showLeaderboard);
   const setShowLeaderboard = useGameStore((s) => s.setShowLeaderboard);
+  const worldEvents = useGameStore((s) => s.worldEvents);
+  const migrationZone = useGameStore((s) => s.migrationZone);
 
   const [clockLabel, setClockLabel] = useState("☀️ 08:30");
 
@@ -57,6 +59,13 @@ export const TopStatusBar: React.FC = () => {
   const weatherMeta = WEATHER_BADGE[weather] || WEATHER_BADGE.clear;
   const fpsColor = fps >= 55 ? "#4ade80" : fps >= 30 ? "#facc15" : "#f87171";
   const online = ipcConnected && serverConnected;
+  const inMigration = Boolean(
+    migrationZone?.active &&
+      Math.hypot(
+        localTransformMutable.x - migrationZone.x,
+        localTransformMutable.z - migrationZone.z,
+      ) <= migrationZone.radius,
+  );
 
   const iconBtnStyle = (active: boolean): React.CSSProperties => ({
     width: "38px",
@@ -188,6 +197,21 @@ export const TopStatusBar: React.FC = () => {
         <span style={{ color: "#475569" }}>|</span>
         <span style={{ color: "#fde047" }}>{clockLabel}</span>
         <span style={{ color: weatherMeta.color }}>{weatherMeta.label}</span>
+        {worldEvents?.bloodMoonActive && (
+          <span style={{ color: "#f87171", background: "rgba(220,38,38,0.22)", padding: "2px 6px", borderRadius: "5px" }}>
+            🩸 Trăng Máu
+          </span>
+        )}
+        {worldEvents?.bossId && (
+          <span style={{ color: "#fde047", background: "rgba(234,179,8,0.2)", padding: "2px 6px", borderRadius: "5px" }}>
+            👑 Boss Xuất Hiện
+          </span>
+        )}
+        {inMigration && (
+          <span style={{ color: "#4ade80", background: "rgba(16,185,129,0.2)", padding: "2px 6px", borderRadius: "5px" }}>
+            ✨ Vùng Di Cư (+50% Lớn)
+          </span>
+        )}
         {scentRemaining > 0 && (
           <span style={{ color: "#38bdf8" }}>
             👃 {scentRemaining.toFixed(1)}s

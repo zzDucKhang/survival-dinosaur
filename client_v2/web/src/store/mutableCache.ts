@@ -1,8 +1,26 @@
 import { WORLD_CONFIG } from "../config/world";
-import type { BloodTrail, CombatEvent, FoodItem, PlayerData } from "../types";
+import type {
+  AnimState,
+  BloodTrail,
+  CombatEvent,
+  FoodItem,
+  MigrationZone,
+  NestMaterialNode,
+  PlayerData,
+  PlayerNest,
+  WildNest,
+  WorldEventState,
+  WorldTrophy,
+} from "../types";
 
 export const playersMutable: Record<string, PlayerData> = {};
 export const foodsMutable: Record<string, FoodItem> = {};
+export const nestsMutable: Record<string, PlayerNest> = {};
+export const nestMaterialsMutable: Record<string, NestMaterialNode> = {};
+export const wildNestsMutable: Record<string, WildNest> = {};
+export const worldTrophiesMutable: Record<string, WorldTrophy> = {};
+export const migrationZoneMutable: { value: MigrationZone | null } = { value: null };
+export const worldEventsMutable: WorldEventState = { bloodMoonActive: false, bloodMoonLeft: 0 };
 export const bloodTrailsMutable: BloodTrail[] = [];
 export const localTransformMutable = { x: 0, y: 0, z: 0, rot: 0 };
 export const worldTimeMutable = { value: 0.36 };
@@ -20,9 +38,20 @@ export const localEngineMutable = {
   inputBlockedByUi: false,
   scentRemaining: 0,
   foodsVersion: 0,
+  nestsVersion: 0,
+  wildNestsVersion: 0,
+  trophiesVersion: 0,
   bloodVersion: 0,
   modelYawOffsets: {} as Record<string, number>,
   pendingSpecialFromHud: false,
   lastDamagedAtMs: 0,
+  recentKillTargets: {} as Record<string, number>,
   pendingVfxEvents: [] as CombatEvent[],
+  activeActionAnim: null as AnimState | null,
+  activeActionRemaining: 0,
+  cameraShakeIntensity: 0,
+  cameraJolt: 0,
+  cameraPunchX: 0,
+  cameraPunchZ: 0,
+  hitStopUntilMs: 0,
 };

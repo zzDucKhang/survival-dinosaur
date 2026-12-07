@@ -11,6 +11,9 @@ export const ActionBar: React.FC = () => {
   const restUnlockLeft = useGameStore((s) => s.restUnlockLeft);
   const combatTimerLeft = useGameStore((s) => s.combatTimerLeft);
   const regenRate = useGameStore((s) => s.regenRate);
+  const agePct = useGameStore((s) => s.agePct);
+  const isNestPanelOpen = useGameStore((s) => s.isNestPanelOpen);
+  const setNestPanelOpen = useGameStore((s) => s.setNestPanelOpen);
 
   const dino = getDinoSpec(selectedModel);
   const canExitRest = isResting && restUnlockLeft <= 0;
@@ -98,6 +101,30 @@ export const ActionBar: React.FC = () => {
         </span>
       </button>
 
+      {agePct >= 100 && (
+        <button
+          onClick={(e) => {
+            e.currentTarget.blur();
+            setNestPanelOpen(!isNestPanelOpen);
+          }}
+          className="hud-icon-btn"
+          style={{
+            background: isNestPanelOpen
+              ? "linear-gradient(135deg, #16a34a, #15803d)"
+              : "rgba(15, 23, 42, 0.88)",
+            border: "1px solid #4ade80",
+            color: "#86efac",
+            padding: "6px 12px",
+            borderRadius: "999px",
+            fontSize: "12px",
+            fontWeight: 800,
+            cursor: "pointer",
+          }}
+        >
+          🪺 Tổ
+        </button>
+      )}
+
       {!isResting ? (
         <button
           onClick={handleRestClick}
@@ -117,7 +144,7 @@ export const ActionBar: React.FC = () => {
             boxShadow: "0 4px 14px rgba(0,0,0,0.45)",
           }}
         >
-          💤 Nghỉ ngơi (+20 HP/s) [H]
+          💤 Nghỉ ngơi (+15 HP/s) [H]
         </button>
       ) : (
         <button

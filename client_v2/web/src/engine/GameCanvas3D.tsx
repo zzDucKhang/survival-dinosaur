@@ -1,5 +1,6 @@
 import React, { useEffect, useRef } from "react";
 import * as THREE from "three";
+import { subscribeLiveTuning } from "../store/liveTuning";
 import { localEngineMutable, worldTimeMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
 import { createAssetLoaders } from "./assetLoader";
@@ -107,6 +108,9 @@ export const GameCanvas3D: React.FC = () => {
         renderer.setSize(w, h);
       };
       window.addEventListener("resize", onResize);
+      const unsubTuning = subscribeLiveTuning(() => {
+        dinoEntities.syncLiveTuning(appliedQuality);
+      });
 
       let prevTime = performance.now();
       let elapsed = 0;
@@ -116,6 +120,7 @@ export const GameCanvas3D: React.FC = () => {
       let prevJoined = false;
       let prevModel = "";
       let frameCount = 0;
+      let cpuMsSum = 0;
       let fpsWindowStart = prevTime;
       let lastMapRenderMs = 0;
       const worldFocusPos = new THREE.Vector3();
@@ -128,9 +133,12 @@ export const GameCanvas3D: React.FC = () => {
         if (document.hidden) {
           prevTime = now;
           frameCount = 0;
+          cpuMsSum = 0;
           fpsWindowStart = now;
           return;
         }
+
+        const frameStart = performance.now();
 
         const dt = Math.min(0.1, Math.max(0.001, (now - prevTime) / 1000));
         prevTime = now;
@@ -142,6 +150,7 @@ export const GameCanvas3D: React.FC = () => {
           dprScale = 1.0;
           lowFpsStreak = 0;
           highFpsStreak = 0;
+          renderer.shadowMap.enabled = appliedQuality !== "low";
           renderer.shadowMap.type = shadowTypeForQuality(appliedQuality);
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }
@@ -171,7 +180,21 @@ export const GameCanvas3D: React.FC = () => {
         );
         if (st.isJoined && localRig) {
           world.startPropLoading();
-          movement.update(dt, now, localRig, input);
+          const look = orbitCam.getRelativeLook(movement.rot, input.rightMouseHeld);
+          movement.update(dt, now, localRig, input, look.yaw, look.pitch, combatFx);
+          if (localEngineMutable.pendingVfxEvents.length > 0 && st.myId) {
+            const mouthPos = localRig.getMouthWorldPosition(renderFocusPos);
+            for (const ev of localEngineMutable.pendingVfxEvents) {
+              if (
+                ev.attackerId === st.myId &&
+                (ev.attackType === "eat" || ev.attackType === "drink")
+              ) {
+                ev.x = mouthPos.x + floatingOrigin.originX;
+                ev.y = mouthPos.y;
+                ev.z = mouthPos.z + floatingOrigin.originZ;
+              }
+            }
+          }
           const shift = floatingOrigin.maybeShift(movement.pos.x, movement.pos.z);
           if (shift.shifted) {
             camera.position.x -= shift.dx;
@@ -267,15 +290,18 @@ export const GameCanvas3D: React.FC = () => {
         worldItems.update(dt, worldFocusPos, world.effectiveFogEnd, st.mapWaypoint);
         weatherFx.update(dt, elapsed, renderFocusPos, st.weather, st.graphicsQuality);
         scentFx.update(dt, worldFocusPos, localEngineMutable.scentRemaining);
-        combatFx.update(dt);
+        combatFx.update(dt, camera);
 
         postPipeline.render(st.graphicsQuality);
+        cpuMsSum += performance.now() - frameStart;
 
         frameCount++;
         const fpsElapsed = now - fpsWindowStart;
         if (fpsElapsed >= 500) {
           const nextFps = Math.round((frameCount * 1000) / fpsElapsed);
+          const avgCpuMs = (cpuMsSum / Math.max(1, frameCount)).toFixed(1);
           frameCount = 0;
+          cpuMsSum = 0;
           fpsWindowStart = now;
 
           if (!st.isMapOpen) {
@@ -312,7 +338,7 @@ export const GameCanvas3D: React.FC = () => {
             const kTris = (info.triangles / 1000).toFixed(1);
             const effDpr = (targetPixelRatio(appliedQuality) * dprScale).toFixed(2);
             const fxTag = postPipeline.isPostActive ? "+POST" : "";
-            perfRef.current.textContent = `${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | Calls: ${drawCalls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
+            perfRef.current.textContent = `${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | CPU: ${avgCpuMs}ms | Calls: ${drawCalls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;
           }
         }
       };
@@ -321,6 +347,7 @@ export const GameCanvas3D: React.FC = () => {
 
       cleanupFn = () => {
         cancelAnimationFrame(rafId);
+        unsubTuning();
         window.removeEventListener("resize", onResize);
         floatingOrigin.reset();
         input.detach();
