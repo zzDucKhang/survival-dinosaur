@@ -145,7 +145,7 @@ export const TuningStudioPanel: React.FC<Props> = ({ isOpen, onClose }) => {
         }}
       >
         <span style={{ fontWeight: 800, color: "#38bdf8", letterSpacing: "0.02em" }}>
-          🎛️ LIVE TUNING STUDIO [F2]
+          🎛️ LIVE TUNING STUDIO [F8]
         </span>
         <div style={{ display: "flex", gap: "6px" }}>
           <button

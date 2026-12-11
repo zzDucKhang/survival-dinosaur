@@ -47,7 +47,7 @@ export const EvolutionOverlay: React.FC = () => {
             boxShadow: "0 4px 16px rgba(234, 179, 8, 0.28)",
           }}
         >
-          ✨ Chuyển sinh F{Math.min(5, generation + 1)} (+50 DNA)
+          ✨ Chuyển sinh (Thế hệ {Math.min(5, generation + 1)}) • +50 DNA
         </button>
       )}
 

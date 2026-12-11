@@ -53,6 +53,8 @@ export class InfinitePropStreamer {
   private readonly tmpMatB = new THREE.Matrix4();
   private readonly tmpAxis = new THREE.Vector3();
   private lastKnockMs = 0;
+  private lastKnockScanX = 99999;
+  private lastKnockScanZ = 99999;
 
   private epoch = 0;
   private disposed = false;
@@ -205,6 +207,12 @@ export class InfinitePropStreamer {
 
     const px = focusPos.x;
     const pz = focusPos.z;
+    const moveDx = px - this.lastKnockScanX;
+    const moveDz = pz - this.lastKnockScanZ;
+    if (moveDx * moveDx + moveDz * moveDz < 0.09) return;
+    this.lastKnockScanX = px;
+    this.lastKnockScanZ = pz;
+
     const pcx = Math.floor(px / this.chunkSize);
     const pcz = Math.floor(pz / this.chunkSize);
 
@@ -212,6 +220,14 @@ export class InfinitePropStreamer {
       for (let dx = -1; dx <= 1; dx++) {
         const rec = this.chunkRecords.get(`${pcx + dx},${pcz + dz}`);
         if (!rec) continue;
+        if (
+          px < rec.minX - 5 ||
+          px > rec.maxX + 5 ||
+          pz < rec.minZ - 5 ||
+          pz > rec.maxZ + 5
+        ) {
+          continue;
+        }
         const baseX = rec.isChunkLocal ? rec.minX : 0;
         const baseZ = rec.isChunkLocal ? rec.minZ : 0;
         for (const layerId of [2, 3, 6] as const) {

@@ -48,7 +48,7 @@ export const App: React.FC = () => {
       )
         return;
 
-      if (e.code === "F2" && !e.repeat) {
+      if (e.code === "F8" && !e.repeat) {
         e.preventDefault();
         setTuningOpen((v) => !v);
         return;

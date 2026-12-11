@@ -35,7 +35,7 @@ const CONTROL_GROUPS: Array<{ title: string; items: ShortcutItem[] }> = [
       { keys: "P / Tab", desc: "Bảng Sinh tồn & Mời Bầy đàn" },
       { keys: "Enter", desc: "Mở / Gửi khung Chat" },
       { keys: "T / [ ]", desc: "Xoay đầu thú 90° / Cỡ thú" },
-      { keys: "ESC / F2", desc: "Cài đặt / Tinh chỉnh đồ họa" },
+      { keys: "ESC / F8", desc: "Cài đặt / Tinh chỉnh đồ họa" },
     ],
   },
 ];
