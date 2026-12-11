@@ -397,7 +397,7 @@ impl WorldEngine {
     }
 
     pub fn calc_growth_visual_scale(&self, growth: f32) -> f32 {
-        0.17 + 1.15 * growth.clamp(0.3, 1.35)
+        0.12 + 1.45 * growth.clamp(0.25, 1.60)
     }
 
     pub fn layer_capacity(&self, layer_id: usize) -> u32 {

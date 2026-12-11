@@ -72,8 +72,8 @@ func CalcEntityBody(targetSize, growth float64) (radius, stepHeight float64) {
 	if targetSize <= 0 {
 		targetSize = 4.2
 	}
-	g := math.Max(0.3, math.Min(1.35, growth))
-	visualScale := 0.17 + 1.15*g
+	g := math.Max(0.25, math.Min(1.60, growth))
+	visualScale := 0.12 + 1.45*g
 	sizeFactor := math.Max(0.72, math.Min(1.25, targetSize/4.2))
 	radius = 0.85 * visualScale * sizeFactor
 	stepHeight = 1.15 * visualScale * sizeFactor

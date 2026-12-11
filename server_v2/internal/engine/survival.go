@@ -267,9 +267,9 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	// Tăng trưởng vòng đời 1% -> 100% ánh xạ Growth 0.28..1.55
 	nearNestStorm := p.IsResting && e.store.Weather == domain.WeatherStorm && e.isNearOwnCompletedNestLocked(p)
 	if p.AgePct < 100.0 && p.Hunger > 20 && p.Thirst > 20 {
-		ageRate := 1.45
+		ageRate := 0.145
 		if p.IsResting {
-			ageRate = 2.20
+			ageRate = 0.22
 		}
 		if nearNestStorm {
 			ageRate *= 2.0

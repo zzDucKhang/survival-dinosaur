@@ -153,7 +153,7 @@ export class FallbackTsWorldEngine implements IWorldMathEngine {
   public wrap_grass_field(): boolean { return false; }
 
   public calc_growth_visual_scale(growth: number): number {
-    return 0.17 + 1.15 * Math.max(0.3, Math.min(1.35, growth));
+    return 0.12 + 1.45 * Math.max(0.25, Math.min(1.6, growth));
   }
 
   public build_terrain(): void {

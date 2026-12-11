@@ -47,8 +47,8 @@ export function calcDinoBodyMetrics(
   targetSize: number,
   growth: number,
 ): DinoBodyMetrics {
-  const g = Math.max(0.3, Math.min(1.35, growth));
-  const visualScale = 0.17 + 1.15 * g;
+  const g = Math.max(0.25, Math.min(1.6, growth));
+  const visualScale = 0.12 + 1.45 * g;
   const sizeFactor = Math.max(
     0.72,
     Math.min(1.25, (targetSize > 0 ? targetSize : 4.2) / 4.2),
