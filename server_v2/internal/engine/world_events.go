@@ -201,7 +201,7 @@ func (e *GameEngine) rotateMigrationZoneLocked(now time.Time) {
 }
 
 func (e *GameEngine) spawnAncientBossLocked(now time.Time) {
-	candidates := []string{"trex", "mammoth", "tricera"}
+	candidates := []string{"trex", "mammoth", "tricera", "mega_wyvern", "scarface", "tarisland_dragon"}
 	model := candidates[rand.Intn(len(candidates))]
 	spec := e.reg.GetSpecies(model)
 
@@ -227,6 +227,7 @@ func (e *GameEngine) spawnAncientBossLocked(now time.Time) {
 		Diet:       spec.Diet,
 		IsAI:       true,
 		IsBoss:     true,
+		CanFly:     spec.CanFly,
 		Mutations:  muts,
 		X:          math.Round(bx*100) / 100,
 		Y:          math.Round(by*100) / 100,
@@ -236,6 +237,7 @@ func (e *GameEngine) spawnAncientBossLocked(now time.Time) {
 		HP:         bossHP,
 		MaxHP:      bossHP,
 		BaseMaxHP:  spec.BaseMaxHP,
+		Stamina:    100.0,
 		Hunger:     100.0,
 		Thirst:     100.0,
 		Growth:     bossGrowth,

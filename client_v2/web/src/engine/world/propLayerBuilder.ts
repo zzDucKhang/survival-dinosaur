@@ -215,7 +215,7 @@ export async function prepareLayerSubMeshes(
   }
 
   const isRockLayer = cfg.layerId === 0 || cfg.layerId === 1;
-  const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3;
+  const isTreeLayer = cfg.layerId === 2 || cfg.layerId === 3 || cfg.layerId === 6;
   const subMeshes: PreparedSubMesh[] = [];
 
   for (let meshIdx = 0; meshIdx < keptMeshes.length; meshIdx++) {
@@ -283,7 +283,7 @@ export async function prepareLayerSubMeshes(
     disposeUnusedStandardMaps(obj.material);
     obj.geometry.dispose();
 
-    const softFoliageShading = !isRockLayer && (useLeafMask || cfg.layerId >= 4);
+    const softFoliageShading = !isRockLayer && (useLeafMask || cfg.layerId === 4 || cfg.layerId === 5);
     const material = createPropMaterial(
       baseColor,
       map,

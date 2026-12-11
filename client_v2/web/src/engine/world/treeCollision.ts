@@ -1,4 +1,5 @@
 import { WORLD_CONFIG } from "../../config/world";
+import { generateBroadleafTreesForChunk } from "./broadleafTreeGen";
 
 const MAX_CACHED_CHUNKS = 128;
 
@@ -124,9 +125,106 @@ export class ChunkTreeCollider {
         for (let dx = -1; dx <= 1; dx++) {
           const trunks = this.getChunkTrunks(cx + dx, cz + dz);
           for (let i = 0; i < trunks.length; i += 3) {
+            const tr = trunks[i + 2];
+            if (tr <= 0.55 && tr < entityRadius * 0.55) continue;
             const odx = x - trunks[i];
             const odz = z - trunks[i + 1];
-            const minDist = trunks[i + 2] + entityRadius;
+            const minDist = tr + entityRadius;
+            const distSq = odx * odx + odz * odz;
+            if (distSq < minDist * minDist) {
+              pushedAny = true;
+              if (distSq < 1e-6) {
+                x += minDist;
+              } else {
+                const dist = Math.sqrt(distSq);
+                const push = minDist - dist;
+                x += (odx / dist) * push;
+                z += (odz / dist) * push;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    outXZ[0] = x;
+    outXZ[1] = z;
+    return pushedAny;
+  }
+}
+
+export class BroadleafTreeCollider {
+  private readonly chunkSize: number;
+  private readonly getSeed: () => number;
+  private readonly getTerrainHeight: (x: number, z: number) => number;
+  private readonly sampleBiomeId: (x: number, z: number) => number;
+  private readonly cache = new Map<string, Float64Array>();
+  private lastSeed = Number.NaN;
+
+  constructor(
+    getSeed: () => number,
+    getTerrainHeight: (x: number, z: number) => number,
+    sampleBiomeId: (x: number, z: number) => number,
+  ) {
+    this.chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
+    this.getSeed = getSeed;
+    this.getTerrainHeight = getTerrainHeight;
+    this.sampleBiomeId = sampleBiomeId;
+  }
+
+  private getChunkTrunks(cx: number, cz: number): Float64Array {
+    const seed = this.getSeed();
+    if (seed !== this.lastSeed) {
+      this.cache.clear();
+      this.lastSeed = seed;
+    }
+
+    const key = `${cx},${cz}`;
+    const cached = this.cache.get(key);
+    if (cached) {
+      this.cache.delete(key);
+      this.cache.set(key, cached);
+      return cached;
+    }
+
+    const { trunks } = generateBroadleafTreesForChunk(
+      cx,
+      cz,
+      seed,
+      true,
+      this.getTerrainHeight,
+      this.sampleBiomeId,
+    );
+    if (this.cache.size >= MAX_CACHED_CHUNKS) {
+      const oldest = this.cache.keys().next().value;
+      if (oldest !== undefined) this.cache.delete(oldest);
+    }
+    this.cache.set(key, trunks);
+    return trunks;
+  }
+
+  public resolve(
+    xIn: number,
+    zIn: number,
+    entityRadius: number,
+    outXZ: Float64Array,
+  ): boolean {
+    let x = xIn;
+    let z = zIn;
+    let pushedAny = false;
+    const cx = Math.floor(x / this.chunkSize);
+    const cz = Math.floor(z / this.chunkSize);
+
+    for (let pass = 0; pass < 2; pass++) {
+      for (let dz = -1; dz <= 1; dz++) {
+        for (let dx = -1; dx <= 1; dx++) {
+          const trunks = this.getChunkTrunks(cx + dx, cz + dz);
+          for (let i = 0; i < trunks.length; i += 3) {
+            const tr = trunks[i + 2];
+            if (tr <= 0.55 && tr < entityRadius * 0.55) continue;
+            const odx = x - trunks[i];
+            const odz = z - trunks[i + 1];
+            const minDist = tr + entityRadius;
             const distSq = odx * odx + odz * odz;
             if (distSq < minDist * minDist) {
               pushedAny = true;

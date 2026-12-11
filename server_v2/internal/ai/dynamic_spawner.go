@@ -220,9 +220,11 @@ func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity, humans []*doma
 			HP:        scaledHP,
 			MaxHP:     scaledHP,
 			BaseMaxHP: spec.BaseMaxHP,
+			Stamina:   100.0,
 			Hunger:    90.0,
 			Thirst:    90.0,
 			Growth:    growth,
+			CanFly:    spec.CanFly,
 			AI: domain.AIControl{
 				State: StateWander,
 			},

@@ -83,9 +83,12 @@ type Entity struct {
 	HP              int
 	MaxHP           int
 	BaseMaxHP       int
+	Stamina         float64
 	Hunger          float64
 	Thirst          float64
 	Growth          float64
+	CanFly          bool
+	IsFlying        bool
 	BleedTimer      float64
 	BoneBreakTimer  float64
 	SpecialCDLeft   float64
@@ -113,6 +116,7 @@ func (e *Entity) ResetCombatAndStatus() {
 	e.IsResting = false
 	e.RestUnlockLeft = 0
 	e.IsCrouching = false
+	e.IsFlying = false
 	e.CombatTimerLeft = 0
 	e.RegenRate = 0
 	e.BleedTimer = 0

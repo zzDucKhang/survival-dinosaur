@@ -12,6 +12,7 @@ export const ALL_DINO_STATES: AnimState[] = [
   "run",
   "swim",
   "bite",
+  "special",
   "roar",
   "tail",
   "rest",
@@ -64,6 +65,7 @@ const EXACT_CLIPS: Record<AnimState, string[]> = {
   run: ["run", "sprint loop", "run head loop"],
   swim: ["swim", "walk", "walk loop", "slowwalk"],
   bite: ["bite", "attack", "chase bite", "sideswipe"],
+  special: ["flame blast", "bite", "attack", "chase bite"],
   roar: ["roar", "bellow", "alert_start", "attack2"],
   tail: ["attack_tail", "tailwhip", "bite 90 left", "sideswipe", "attack2"],
   rest: ["sleep", "rest", "look forward", "idle", "idle2"],
@@ -77,19 +79,21 @@ const KEYWORD_CLIPS: Record<AnimState, string[]> = {
   idle: ["look forward", "idle", "stand", "wait", "breathe", "rest"],
   walk: ["walk", "trot", "step", "move", "locomotion", "run", "sprint"],
   run: ["sprint", "run", "gallop", "chase", "walk"],
-  swim: ["swim", "walk", "trot", "step"],
+  swim: ["swim", "walk", "trot", "step", "idle", "stand"],
   bite: ["bite", "chomp", "horn", "headbutt", "strike", "attack", "eat"],
+  special: ["flame", "blast", "bite", "attack", "strike"],
   roar: ["roar", "bellow", "screech", "call", "scream", "alert", "nosedirt"],
   tail: ["tail", "whip", "swipe", "stomp", "attack2", "attack"],
   rest: ["sleep", "rest", "sit", "lie", "crouch", "look forward", "idle", "stand"],
-  eat: ["eat", "graze", "investigate", "nosedirt", "idle"],
-  drink: ["drink", "investigate", "nosedirt", "idle"],
+  eat: ["eat", "graze", "investigate", "nosedirt", "idle", "stand"],
+  drink: ["drink", "investigate", "nosedirt", "idle", "stand"],
   hit: ["hit", "wounded", "hurt"],
   death: ["death", "die", "fall", "dead"],
 };
 
 const ONE_SHOT_BOUNDS: Partial<Record<AnimState, [number, number]>> = {
   bite: [0.65, 0.95],
+  special: [0.9, 1.55],
   tail: [0.75, 1.15],
   eat: [1.1, 1.55],
   drink: [1.1, 1.55],
@@ -118,6 +122,7 @@ export function clampOneShotDuration(
 export function isOneShotAnim(state: AnimState): boolean {
   return (
     state === "bite" ||
+    state === "special" ||
     state === "roar" ||
     state === "tail" ||
     state === "eat" ||
@@ -169,7 +174,9 @@ export function matchDinoClip(
 ): MatchedClip | null {
   if (clips.length === 0) return null;
 
-  const explicitName = spec?.animClips?.[state as keyof NonNullable<DinoSpec["animClips"]>];
+  const explicitName =
+    spec?.animClips?.[state as keyof NonNullable<DinoSpec["animClips"]>] ??
+    (state === "hit" ? spec?.animClips?.hurt : undefined);
   if (typeof explicitName === "string") {
     const explicitClip = findClipByName(explicitName, clips);
     if (explicitClip) {

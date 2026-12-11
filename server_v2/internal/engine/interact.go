@@ -174,13 +174,13 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 	})
 
 	if p.AgePct < 100.0 {
-		ageBonus := 4.5
+		mods := CalcEffectiveModifiers(p)
+		ageBonus := 16.0 * mods.GrowRateMult
 		if e.isInMigrationZone(p.X, p.Z) {
 			ageBonus *= 1.5
 		}
 		p.AgePct = math.Min(100.0, p.AgePct+ageBonus)
 		p.Growth = domain.AgePctToGrowth(p.AgePct)
-		mods := CalcEffectiveModifiers(p)
 		newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 		if newMax > p.MaxHP {
 			p.HP += newMax - p.MaxHP

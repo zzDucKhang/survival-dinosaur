@@ -66,6 +66,9 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		if distSq > attackRangeSq || distSq < 0.000001 {
 			continue
 		}
+		if math.Abs(attacker.Y-target.Y) > 5.0 {
+			continue
+		}
 		if attackType != "tail" {
 			dist := math.Sqrt(distSq)
 			dot := forwardX*(dx/dist) + forwardZ*(dz/dist)
@@ -181,6 +184,9 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 		dz := target.Z - attacker.Z
 		distSq := dx*dx + dz*dz
 		if distSq > rangeSq || distSq < 0.000001 {
+			continue
+		}
+		if math.Abs(attacker.Y-target.Y) > 10.0 {
 			continue
 		}
 		dist := math.Sqrt(distSq)

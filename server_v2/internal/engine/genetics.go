@@ -284,6 +284,7 @@ func (e *GameEngine) ProcessReincarnate(playerID string) {
 	mods := CalcEffectiveModifiers(p)
 	p.MaxHP = int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 	p.HP = p.MaxHP
+	p.Stamina = 100.0
 	p.Hunger = 100.0
 	p.Thirst = 100.0
 	p.RespawnSeq++

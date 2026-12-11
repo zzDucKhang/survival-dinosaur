@@ -3,70 +3,155 @@ import { useGameStore } from "../../store/useGameStore";
 
 export const QuestTracker: React.FC = () => {
   const quests = useGameStore((s) => s.quests);
-  const [collapsed, setCollapsed] = useState(false);
+  const [expanded, setExpanded] = useState(false);
 
   if (!quests || quests.length === 0) return null;
 
+  const doneCount = quests.filter((q) => q.completed).length;
+  const activeQuest = quests.find((q) => !q.completed) ?? quests[0];
+  const activeSummary = activeQuest.completed
+    ? "Đã hoàn thành tất cả!"
+    : `${activeQuest.title} (${activeQuest.progress}/${activeQuest.target})`;
+
   return (
     <div
-      className="hud-glass"
+      className="primal-panel"
       style={{
         position: "absolute",
-        top: "62px",
-        left: "16px",
-        width: "248px",
-        background: "rgba(9, 14, 28, 0.84)",
-        border: "1px solid rgba(52, 211, 153, 0.3)",
-        borderRadius: "10px",
-        padding: "8px 10px",
+        top: "10px",
+        left: "14px",
+        maxWidth: expanded ? "258px" : "290px",
+        padding: expanded ? "7px 10px" : "4px 10px",
         pointerEvents: "auto",
-        boxShadow: "0 6px 18px rgba(0, 0, 0, 0.45)",
       }}
     >
       <div
-        onClick={() => setCollapsed((v) => !v)}
+        onClick={() => setExpanded((v) => !v)}
         style={{
           display: "flex",
           justifyContent: "space-between",
           alignItems: "center",
+          gap: "8px",
           cursor: "pointer",
           fontSize: "11px",
-          fontWeight: 800,
-          color: "#4ade80",
-          letterSpacing: "0.4px",
+          fontWeight: 700,
+          color: "var(--primal-text)",
         }}
       >
-        <span>📜 NHIỆM VỤ SINH TỒN ({quests.length})</span>
-        <span style={{ color: "#94a3b8", fontSize: "10px" }}>
-          {collapsed ? "▼" : "▲"}
+        <span
+          style={{
+            overflow: "hidden",
+            textOverflow: "ellipsis",
+            whiteSpace: "nowrap",
+          }}
+        >
+          <span style={{ color: "var(--primal-amber-bright)", fontWeight: 800 }}>
+            📜 Nhiệm vụ ({doneCount}/{quests.length})
+          </span>
+          {!expanded && (
+            <span style={{ color: "var(--primal-text-muted)" }}>
+              {" "}
+              • {activeSummary}
+            </span>
+          )}
+        </span>
+        <span
+          style={{
+            color: "var(--primal-amber-bright)",
+            fontSize: "10px",
+            flexShrink: 0,
+          }}
+        >
+          {expanded ? "▴" : "▾"}
         </span>
       </div>
 
-      {!collapsed && (
-        <div style={{ display: "flex", flexDirection: "column", gap: "6px", marginTop: "7px" }}>
+      {expanded && (
+        <div
+          style={{
+            display: "flex",
+            flexDirection: "column",
+            gap: "5px",
+            marginTop: "7px",
+          }}
+        >
           {quests.map((q) => {
-            const pct = Math.max(0, Math.min(100, (q.progress / Math.max(1, q.target)) * 100));
+            const pct = Math.max(
+              0,
+              Math.min(100, (q.progress / Math.max(1, q.target)) * 100),
+            );
             return (
               <div
                 key={q.id}
                 style={{
                   padding: "5px 7px",
                   borderRadius: "7px",
-                  background: q.completed ? "rgba(34, 197, 94, 0.18)" : "rgba(15, 23, 42, 0.65)",
-                  border: q.completed ? "1px solid #4ade80" : "1px solid rgba(255,255,255,0.06)",
+                  background: q.completed
+                    ? "rgba(34, 197, 94, 0.14)"
+                    : "rgba(15, 13, 11, 0.65)",
+                  border: q.completed
+                    ? "1px solid rgba(34, 197, 94, 0.45)"
+                    : "1px solid var(--primal-border)",
                 }}
               >
-                <div style={{ display: "flex", justifyContent: "space-between", fontSize: "10.5px", fontWeight: 700, color: q.completed ? "#86efac" : "#e2e8f0" }}>
-                  <span>{q.completed ? "✓ " : ""}{q.title}</span>
-                  <span style={{ color: "#7dd3fc", marginLeft: "4px", whiteSpace: "nowrap" }}>
+                <div
+                  style={{
+                    display: "flex",
+                    justifyContent: "space-between",
+                    fontSize: "10.5px",
+                    fontWeight: 700,
+                    color: q.completed ? "#bbf7d0" : "var(--primal-text)",
+                  }}
+                >
+                  <span>
+                    {q.completed ? "✓ " : ""}
+                    {q.title}
+                  </span>
+                  <span
+                    style={{
+                      color: "var(--primal-amber-bright)",
+                      marginLeft: "4px",
+                      whiteSpace: "nowrap",
+                    }}
+                  >
                     +{q.rewardDna}🧬
                   </span>
                 </div>
-                <div style={{ display: "flex", alignItems: "center", gap: "6px", marginTop: "4px" }}>
-                  <div style={{ flex: 1, height: "4px", background: "rgba(0,0,0,0.45)", borderRadius: "2px", overflow: "hidden" }}>
-                    <div style={{ width: `${pct}%`, height: "100%", background: q.completed ? "#4ade80" : "#38bdf8", transition: "width 0.2s ease" }} />
+                <div
+                  style={{
+                    display: "flex",
+                    alignItems: "center",
+                    gap: "6px",
+                    marginTop: "3px",
+                  }}
+                >
+                  <div
+                    style={{
+                      flex: 1,
+                      height: "4px",
+                      background: "rgba(0, 0, 0, 0.55)",
+                      borderRadius: "999px",
+                      overflow: "hidden",
+                    }}
+                  >
+                    <div
+                      style={{
+                        width: `${pct}%`,
+                        height: "100%",
+                        background: q.completed
+                          ? "var(--primal-moss)"
+                          : "var(--primal-amber-bright)",
+                        transition: "width 0.2s ease",
+                      }}
+                    />
                   </div>
-                  <span style={{ fontSize: "9.5px", fontWeight: 700, color: "#94a3b8" }}>
+                  <span
+                    style={{
+                      fontSize: "9.5px",
+                      fontWeight: 700,
+                      color: "var(--primal-text-muted)",
+                    }}
+                  >
                     {q.progress}/{q.target}
                   </span>
                 </div>

@@ -20,6 +20,13 @@ export interface LabelRect {
   y2: number;
 }
 
+const LEGEND_BOX: LabelRect = {
+  x1: MAP_PX - 114,
+  y1: 24,
+  x2: MAP_PX - 6,
+  y2: 204,
+};
+
 export function drawLabelPill(
   ctx: CanvasRenderingContext2D,
   text: string,
@@ -34,10 +41,13 @@ export function drawLabelPill(
   const h = 16;
   const rx = Math.max(4, Math.min(MAP_PX - w - 4, cx - w / 2));
   const ry = Math.max(4, Math.min(MAP_PX - h - 4, baselineY - 12));
-  ctx.fillStyle = "rgba(2, 6, 23, 0.74)";
+  ctx.fillStyle = "rgba(22, 19, 16, 0.88)";
+  ctx.strokeStyle = "rgba(214, 195, 165, 0.24)";
+  ctx.lineWidth = 1;
   ctx.beginPath();
   ctx.roundRect(rx, ry, w, h, 4);
   ctx.fill();
+  ctx.stroke();
   ctx.fillStyle = color;
   ctx.fillText(text, rx + w / 2, ry + 12);
   return { x1: rx - 2, y1: ry - 2, x2: rx + w + 2, y2: ry + h + 2 };
@@ -45,6 +55,67 @@ export function drawLabelPill(
 
 function rectsOverlap(a: LabelRect, b: LabelRect): boolean {
   return a.x1 < b.x2 && a.x2 > b.x1 && a.y1 < b.y2 && a.y2 > b.y1;
+}
+
+function drawRightEdgeLegend(ctx: CanvasRenderingContext2D): void {
+  const x = LEGEND_BOX.x1 + 2;
+  const y = LEGEND_BOX.y1 + 2;
+  const w = LEGEND_BOX.x2 - LEGEND_BOX.x1 - 4;
+  const h = LEGEND_BOX.y2 - LEGEND_BOX.y1 - 4;
+
+  ctx.save();
+  ctx.fillStyle = "rgba(27, 23, 19, 0.86)";
+  ctx.strokeStyle = "rgba(214, 195, 165, 0.26)";
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  ctx.roundRect(x, y, w, h, 8);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.font = "700 9.5px Inter, system-ui, sans-serif";
+  ctx.fillStyle = "#f59e0b";
+  ctx.textAlign = "left";
+  ctx.textBaseline = "middle";
+  ctx.fillText("CHÚ GIẢI", x + 8, y + 13);
+
+  ctx.strokeStyle = "rgba(214, 195, 165, 0.16)";
+  ctx.beginPath();
+  ctx.moveTo(x + 8, y + 22);
+  ctx.lineTo(x + w - 8, y + 22);
+  ctx.stroke();
+
+  const entries: Array<{ dot?: string; emoji?: string; label: string }> = [
+    { dot: "#f59e0b", label: "Bạn" },
+    { dot: "#38bdf8", label: "Bầy đàn" },
+    { dot: "#ef4444", label: "Người chơi" },
+    { dot: "#34d399", label: "Ăn cỏ" },
+    { dot: "#a78bfa", label: "Ăn thịt AI" },
+    { dot: "#f43f5e", label: "Thịt / Máu" },
+    { dot: "#86efac", label: "Cây cỏ" },
+    { emoji: "🪺", label: "Tổ của bạn" },
+    { emoji: "👑", label: "Boss / Cup" },
+  ];
+
+  ctx.font = "600 9.5px Inter, system-ui, sans-serif";
+  entries.forEach((item, idx) => {
+    const rowY = y + 34 + idx * 15.5;
+    if (item.dot) {
+      ctx.fillStyle = item.dot;
+      ctx.beginPath();
+      ctx.arc(x + 13, rowY, 3.3, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (item.emoji) {
+      ctx.font = "10px Inter, system-ui, sans-serif";
+      ctx.textAlign = "center";
+      ctx.fillText(item.emoji, x + 13, rowY);
+      ctx.font = "600 9.5px Inter, system-ui, sans-serif";
+      ctx.textAlign = "left";
+    }
+    ctx.fillStyle = "#e2d8c8";
+    ctx.fillText(item.label, x + 22, rowY);
+  });
+
+  ctx.restore();
 }
 
 export function drawMapDynamicOverlay(
@@ -104,7 +175,12 @@ export function drawMapDynamicOverlay(
     if (!wn) continue;
     const [wx, wy] = toCanvas(wn.x, wn.z);
     if (wx < -14 || wx > MAP_PX + 14 || wy < -14 || wy > MAP_PX + 14) continue;
-    ctx.fillStyle = wn.tier >= 3 ? "rgba(239, 68, 68, 0.35)" : wn.tier === 2 ? "rgba(249, 115, 22, 0.35)" : "rgba(250, 204, 21, 0.3)";
+    ctx.fillStyle =
+      wn.tier >= 3
+        ? "rgba(220, 38, 38, 0.35)"
+        : wn.tier === 2
+          ? "rgba(217, 119, 6, 0.35)"
+          : "rgba(234, 179, 8, 0.3)";
     ctx.beginPath();
     ctx.arc(wx, wy, 9, 0, Math.PI * 2);
     ctx.fill();
@@ -144,7 +220,7 @@ export function drawMapDynamicOverlay(
     ctx.fillStyle = isPackmate
       ? "#38bdf8"
       : isHunting
-        ? "#f97316"
+        ? "#f59e0b"
         : p.diet === "herbivore"
           ? "#34d399"
           : p.isAi
@@ -161,7 +237,7 @@ export function drawMapDynamicOverlay(
     ctx.arc(px, py, radius, 0, Math.PI * 2);
     ctx.fill();
     if (isPackmate) {
-      ctx.strokeStyle = "#ffffff";
+      ctx.strokeStyle = "#f5efe6";
       ctx.lineWidth = 1.6;
       ctx.stroke();
     }
@@ -170,14 +246,14 @@ export function drawMapDynamicOverlay(
         name: p.name,
         px,
         py: py - 9,
-        color: isPackmate ? "#7dd3fc" : !p.isAi ? "#fca5a5" : "#e9d5ff",
+        color: isPackmate ? "#7dd3fc" : !p.isAi ? "#fca5a5" : "#e2d8c8",
         priority: isPackmate ? 3 : !p.isAi ? 2 : 1,
       });
     }
   }
 
   labelCandidates.sort((a, b) => b.priority - a.priority);
-  const drawnBoxes: LabelRect[] = [...blockedBoxes];
+  const drawnBoxes: LabelRect[] = [...blockedBoxes, LEGEND_BOX];
   ctx.font = "600 10.5px Inter, system-ui, sans-serif";
   for (const item of labelCandidates) {
     const w = ctx.measureText(item.name).width + 10;
@@ -207,9 +283,9 @@ export function drawMapDynamicOverlay(
     const rPx = Math.max(12, Math.abs(ex - mx));
     ctx.save();
     ctx.setLineDash([6, 4]);
-    ctx.strokeStyle = "#fde047";
+    ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 2;
-    ctx.fillStyle = "rgba(52, 211, 153, 0.12)";
+    ctx.fillStyle = "rgba(217, 119, 6, 0.12)";
     ctx.beginPath();
     ctx.arc(mx, my, rPx, 0, Math.PI * 2);
     ctx.fill();
@@ -222,13 +298,20 @@ export function drawMapDynamicOverlay(
       `🌿 Vùng Di Cư • ${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`,
       mx,
       my - rPx - 6,
-      "#fde047",
+      "#fde68a",
     );
   }
 
-  if (worldEventsMutable.bossId && worldEventsMutable.bossX !== undefined && worldEventsMutable.bossZ !== undefined) {
-    const [bx, by] = toCanvas(worldEventsMutable.bossX, worldEventsMutable.bossZ);
-    ctx.fillStyle = "rgba(220, 38, 38, 0.4)";
+  if (
+    worldEventsMutable.bossId &&
+    worldEventsMutable.bossX !== undefined &&
+    worldEventsMutable.bossZ !== undefined
+  ) {
+    const [bx, by] = toCanvas(
+      worldEventsMutable.bossX,
+      worldEventsMutable.bossZ,
+    );
+    ctx.fillStyle = "rgba(220, 38, 38, 0.42)";
     ctx.beginPath();
     ctx.arc(bx, by, 10, 0, Math.PI * 2);
     ctx.fill();
@@ -241,7 +324,7 @@ export function drawMapDynamicOverlay(
 
   const [meX, meY] = toCanvas(localTransformMutable.x, localTransformMutable.z);
 
-  // 4. Đường dẫn & điểm ghim Waypoint (kẹp vào mép bản đồ nếu nằm ngoài vùng hiển thị)
+  // 4. Đường dẫn & điểm ghim Waypoint
   if (waypoint) {
     const [rawWx, rawWy] = toCanvas(waypoint.x, waypoint.z);
     const pad = 16;
@@ -255,7 +338,7 @@ export function drawMapDynamicOverlay(
     );
     ctx.save();
     ctx.setLineDash([7, 5]);
-    ctx.strokeStyle = "rgba(250, 204, 21, 0.9)";
+    ctx.strokeStyle = "rgba(245, 158, 11, 0.9)";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.moveTo(meX, meY);
@@ -263,36 +346,39 @@ export function drawMapDynamicOverlay(
     ctx.stroke();
     ctx.restore();
     const pulse = 9 + Math.sin(now * 0.008) * 3.5;
-    ctx.strokeStyle = "#fde047";
+    ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(wx, wy, pulse, 0, Math.PI * 2);
     ctx.stroke();
-    ctx.fillStyle = "#facc15";
+    ctx.fillStyle = "#eab308";
     ctx.beginPath();
     ctx.arc(wx, wy, 5, 0, Math.PI * 2);
     ctx.fill();
     ctx.font = "bold 12px Inter, system-ui, sans-serif";
     ctx.textAlign = "center";
-    ctx.fillStyle = "#fef08a";
+    ctx.fillStyle = "#fde68a";
     ctx.fillText(`📍 ${distM}m`, wx, wy > 26 ? wy - 14 : wy + 22);
   }
 
   // 5. Người chơi hiện tại
   if (meX >= -24 && meX <= MAP_PX + 24 && meY >= -24 && meY <= MAP_PX + 24) {
     const rot = localTransformMutable.rot;
-    ctx.strokeStyle = "#fde047";
+    ctx.strokeStyle = "#f59e0b";
     ctx.lineWidth = 3;
     ctx.beginPath();
     ctx.moveTo(meX, meY);
     ctx.lineTo(meX + Math.sin(rot) * 20, meY + Math.cos(rot) * 20);
     ctx.stroke();
-    ctx.fillStyle = "#fde047";
-    ctx.strokeStyle = "#0f172a";
+    ctx.fillStyle = "#f59e0b";
+    ctx.strokeStyle = "#1b1713";
     ctx.lineWidth = 2.2;
     ctx.beginPath();
     ctx.arc(meX, meY, 6.5, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   }
+
+  // 6. Chú giải gọn dọc mép phải (>80% khung bản đồ thoáng rõ)
+  drawRightEdgeLegend(ctx);
 }

@@ -100,6 +100,9 @@ func TestTreeTrunksBlockCollision(t *testing.T) {
 				if !obs.IsTree {
 					continue
 				}
+				if obs.Radius <= 0.55 && obs.Radius < entityR*0.55 {
+					continue
+				}
 				checked++
 				minDist := obs.Radius + entityR
 				for k := 0; k < 8; k++ {

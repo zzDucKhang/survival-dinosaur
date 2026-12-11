@@ -1,4 +1,5 @@
 @import "./theme.css";
+@import "./primalTheme.css";
 
 * {
   box-sizing: border-box;

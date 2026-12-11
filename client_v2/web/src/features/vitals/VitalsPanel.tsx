@@ -1,17 +1,18 @@
 import React from "react";
 import { MUTATION_LABELS } from "../../config/genetics";
+import { getDinoSpec } from "../../config/species";
 import { useGameStore } from "../../store/useGameStore";
-import { ActionBar } from "./ActionBar";
 import { PackInviteToast } from "./PackInviteToast";
 
 export const VitalsPanel: React.FC = () => {
-  const myName = useGameStore((s) => s.myName);
+  const selectedModel = useGameStore((s) => s.selectedModel);
   const stamina = useGameStore((s) => s.stamina);
+  const oxygen = useGameStore((s) => s.oxygen);
+  const isInWater = useGameStore((s) => s.isInWater);
   const health = useGameStore((s) => s.health);
   const maxHealth = useGameStore((s) => s.maxHealth);
   const hunger = useGameStore((s) => s.hunger);
   const thirst = useGameStore((s) => s.thirst);
-  const growth = useGameStore((s) => s.growth);
   const agePct = useGameStore((s) => s.agePct);
   const generation = useGameStore((s) => s.generation);
   const mutations = useGameStore((s) => s.mutations);
@@ -22,54 +23,50 @@ export const VitalsPanel: React.FC = () => {
   const isResting = useGameStore((s) => s.isResting);
   const regenRate = useGameStore((s) => s.regenRate);
   const isCrouching = useGameStore((s) => s.isCrouching);
-  const packId = useGameStore((s) => s.packId);
+  const combatTimerLeft = useGameStore((s) => s.combatTimerLeft);
   const actionHint = useGameStore((s) => s.actionHint);
 
+  const dino = getDinoSpec(selectedModel);
   const hpPercent = Math.max(
     0,
     Math.min(100, (health / Math.max(1, maxHealth)) * 100),
   );
-  const isCritical = hpPercent < 25 || bleed > 0 || hunger < 18 || thirst < 18;
-  const ageDisplay = Math.round(agePct || growth * 80);
-  const stageLabel =
-    ageDisplay >= 100
-      ? "APEX TITAN"
-      : ageDisplay >= 70
-        ? "ADULT"
-        : ageDisplay >= 35
-          ? "SUB-ADULT"
-          : "JUVENILE";
+  const ageDisplay = Math.floor(agePct || 1);
+  const isCritical =
+    hpPercent < 25 || bleed > 0 || hunger < 18 || thirst < 18 || (isInWater && oxygen < 20);
+  const inCombat = combatTimerLeft > 0 || bleed > 0 || boneBreak > 0;
+  const allFull =
+    hpPercent > 92 && stamina > 92 && hunger > 92 && thirst > 92 && !isInWater;
+  const isDimmed = allFull && !inCombat && !isResting;
 
   return (
     <div
       style={{
         position: "absolute",
-        bottom: "22px",
-        left: "50%",
-        transform: "translateX(-50%)",
-        maxWidth: "calc(100vw - 24px)",
+        bottom: "14px",
+        left: "16px",
+        maxWidth: "270px",
+        width: "min(270px, calc(100vw - 32px))",
         display: "flex",
         flexDirection: "column",
-        alignItems: "center",
-        gap: "8px",
+        alignItems: "flex-start",
+        gap: "6px",
         pointerEvents: "none",
       }}
     >
       <PackInviteToast />
-      <ActionBar />
 
       {actionHint && (
         <div
+          className="primal-pill"
           style={{
-            background: isResting
-              ? "rgba(2, 132, 199, 0.92)"
-              : "rgba(16, 185, 129, 0.92)",
-            color: isResting ? "#f8fafc" : "#030712",
-            padding: "5px 14px",
-            borderRadius: "999px",
-            fontSize: "11.5px",
-            fontWeight: 800,
-            boxShadow: "0 4px 16px rgba(0, 0, 0, 0.45)",
+            padding: "3px 10px",
+            fontSize: "10.5px",
+            fontWeight: 700,
+            color: isResting ? "#7dd3fc" : "#fef3c7",
+            borderColor: isResting
+              ? "rgba(56, 189, 248, 0.5)"
+              : "var(--primal-border-amber)",
           }}
         >
           {actionHint}
@@ -77,93 +74,97 @@ export const VitalsPanel: React.FC = () => {
       )}
 
       <div
-        className={`hud-glass${isCritical ? " hud-critical-pulse" : ""}`}
+        className={`primal-panel primal-vitals-shell${
+          isDimmed ? " primal-vitals-shell--dim" : ""
+        }${isCritical ? " hud-critical-pulse" : ""}`}
         style={{
-          width: "min(460px, 92vw)",
-          background: "var(--bg-panel)",
-          border:
+          width: "100%",
+          maxWidth: "270px",
+          padding: "8px 10px",
+          pointerEvents: "auto",
+          borderColor:
             bleed > 0
-              ? "1px solid #ef4444"
+              ? "var(--primal-crimson)"
               : boneBreak > 0
-                ? "1px solid #fb923c"
+                ? "#ea580c"
                 : isResting
-                  ? "1px solid #38bdf8"
-                  : isCrouching
-                    ? "1px solid #facc15"
-                    : "1px solid rgba(255, 255, 255, 0.14)",
-          borderRadius: "14px",
-          padding: "13px 18px",
-          boxShadow: "var(--shadow-panel)",
+                  ? "rgba(56, 189, 248, 0.55)"
+                  : undefined,
         }}
       >
+        {/* Dòng 1: Tên loài + [F{gen}] + Tuổi + DNA + Badges nhỏ (hover hiện chi tiết) */}
         <div
           style={{
             display: "flex",
-            justifyContent: "space-between",
             alignItems: "center",
-            marginBottom: "8px",
-            gap: "8px",
+            justifyContent: "space-between",
+            gap: "4px",
+            marginBottom: "6px",
+            flexWrap: "wrap",
           }}
         >
           <div
             style={{
               display: "flex",
               alignItems: "center",
-              gap: "6px",
+              gap: "4px",
+              minWidth: 0,
               flexWrap: "wrap",
             }}
           >
             <span
-              style={{ fontWeight: 700, fontSize: "14px", color: "#f8fafc" }}
+              style={{
+                fontWeight: 800,
+                fontSize: "11.5px",
+                color: "var(--primal-text)",
+                whiteSpace: "nowrap",
+              }}
             >
-              {myName}
+              {dino.name}
             </span>
-            <StatusTag bg="rgba(234, 179, 8, 0.25)" color="#fde047" text={`F${generation}`} />
-            {packId && (
-              <StatusTag bg="#0369a1" color="#e0f2fe" text="🐾 BẦY ĐÀN" />
-            )}
-            {isResting && (
-              <StatusTag bg="#0284c7" color="#fff" text="💤 KHÓA HÀNH ĐỘNG" />
-            )}
-            {isCrouching && !isResting && (
-              <StatusTag bg="#ca8a04" color="#fff" text="🐾 ẨN NẤP [C]" />
-            )}
-            {boneBreak > 0 && (
-              <StatusTag
-                bg="#ea580c"
-                color="#fff"
-                text={`🦴 GÃY XƯƠNG ${boneBreak}s`}
-              />
-            )}
-            {bleed > 0 && (
-              <StatusTag
-                bg="#dc2626"
-                color="#fff"
-                text={`🩸 CHẢY MÁU ${bleed}s`}
-              />
-            )}
+            <span
+              style={{
+                fontSize: "9.5px",
+                fontWeight: 800,
+                padding: "1px 4px",
+                borderRadius: "4px",
+                background: "rgba(217, 119, 6, 0.28)",
+                border: "1px solid rgba(245, 158, 11, 0.45)",
+                color: "#fde68a",
+              }}
+            >
+              F{generation}
+            </span>
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 700,
+                color: "var(--primal-text-muted)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              Tuổi {ageDisplay}%
+            </span>
           </div>
-          <span
-            style={{
-              fontSize: "11px",
-              fontWeight: 700,
-              color: "#fde047",
-              whiteSpace: "nowrap",
-            }}
-          >
-            🧬 {stageLabel} ({ageDisplay}%) • {genePoints} DNA
-          </span>
-        </div>
 
-        {(mutations.length > 0 || traits.length > 0) && (
           <div
             style={{
               display: "flex",
-              flexWrap: "wrap",
-              gap: "5px",
-              marginBottom: "8px",
+              alignItems: "center",
+              gap: "4px",
             }}
           >
+            <span
+              style={{
+                fontSize: "10px",
+                fontWeight: 800,
+                color: "var(--primal-amber-bright)",
+                whiteSpace: "nowrap",
+              }}
+            >
+              🧬 {genePoints} DNA
+            </span>
+
             {mutations.map((m) => {
               const info = MUTATION_LABELS[m] ?? {
                 label: m,
@@ -171,85 +172,156 @@ export const VitalsPanel: React.FC = () => {
                 color: "#e9d5ff",
               };
               return (
-                <StatusTag key={m} bg={info.bg} color={info.color} text={`✨ ${info.label}`} />
+                <span key={m} className="primal-badge-wrap">
+                  <span
+                    style={{
+                      width: "15px",
+                      height: "15px",
+                      borderRadius: "4px",
+                      background: info.bg,
+                      border: "1px solid var(--primal-border)",
+                      color: info.color,
+                      fontSize: "9px",
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "help",
+                    }}
+                  >
+                    ✨
+                  </span>
+                  <span className="primal-badge-tooltip">
+                    <strong style={{ color: info.color }}>
+                      Đột biến: {info.label}
+                    </strong>
+                  </span>
+                </span>
               );
             })}
+
             {traits.map((t) => {
               const tierColor =
-                t.tier >= 3 ? "#fde047" : t.tier === 2 ? "#4ade80" : "#cbd5e1";
-              const tierBg =
-                t.tier >= 3
-                  ? "rgba(234, 179, 8, 0.2)"
-                  : t.tier === 2
-                    ? "rgba(34, 197, 94, 0.18)"
-                    : "rgba(148, 163, 184, 0.18)";
+                t.tier >= 3 ? "#fde047" : t.tier === 2 ? "#4ade80" : "#e2d8c8";
               return (
-                <StatusTag key={t.key} bg={tierBg} color={tierColor} text={`◆ ${t.name} T${t.tier}`} />
+                <span key={t.key} className="primal-badge-wrap">
+                  <span
+                    style={{
+                      width: "15px",
+                      height: "15px",
+                      borderRadius: "4px",
+                      background: "rgba(214, 195, 165, 0.14)",
+                      border: `1px solid ${tierColor}`,
+                      color: tierColor,
+                      fontSize: "8.5px",
+                      fontWeight: 800,
+                      display: "inline-flex",
+                      alignItems: "center",
+                      justifyContent: "center",
+                      cursor: "help",
+                    }}
+                  >
+                    T{t.tier}
+                  </span>
+                  <span className="primal-badge-tooltip">
+                    <strong style={{ color: tierColor }}>
+                      ◆ {t.name} (Bậc {t.tier})
+                    </strong>
+                    <div style={{ color: "var(--primal-text-muted)", marginTop: "2px" }}>
+                      Chỉ số cộng thêm: +{t.value}
+                    </div>
+                  </span>
+                </span>
               );
             })}
           </div>
-        )}
-
-        <div
-          style={{
-            display: "grid",
-            gridTemplateColumns: "1fr 1fr",
-            gap: "10px",
-            marginBottom: "8px",
-          }}
-        >
-          <VitalBar
-            label={`❤️ MÁU${regenRate > 0 ? ` (+${regenRate}/s)` : ""}`}
-            valueText={`${Math.round(health)}/${maxHealth}`}
-            percent={hpPercent}
-            color="#f87171"
-            gradient={
-              regenRate > 0
-                ? "linear-gradient(90deg, #ef4444, #22c55e)"
-                : "linear-gradient(90deg, #ef4444, #dc2626)"
-            }
-            height={7}
-          />
-          <VitalBar
-            label="⚡ THỂ LỰC"
-            valueText={`${Math.round(stamina)}%`}
-            percent={stamina}
-            color="#34d399"
-            gradient="linear-gradient(90deg, #10b981, #059669)"
-            height={7}
-          />
         </div>
 
+        {(bleed > 0 || boneBreak > 0 || isResting || isCrouching) && (
+          <div
+            style={{
+              display: "flex",
+              flexWrap: "wrap",
+              gap: "4px",
+              marginBottom: "5px",
+            }}
+          >
+            {isResting && (
+              <MiniTag bg="rgba(14, 165, 233, 0.25)" color="#7dd3fc" text="💤 Nghỉ" />
+            )}
+            {isCrouching && !isResting && (
+              <MiniTag bg="rgba(234, 179, 8, 0.24)" color="#fde047" text="🐾 Ẩn nấp" />
+            )}
+            {boneBreak > 0 && (
+              <MiniTag bg="rgba(234, 88, 12, 0.35)" color="#fed7aa" text={`🦴 ${boneBreak}s`} />
+            )}
+            {bleed > 0 && (
+              <MiniTag bg="rgba(220, 38, 38, 0.4)" color="#fecaca" text={`🩸 ${bleed}s`} />
+            )}
+          </div>
+        )}
+
+        {/* Dòng 2-3: Lưới 2x2 bốn thanh mảnh 6px */}
         <div
           style={{
             display: "grid",
             gridTemplateColumns: "1fr 1fr",
-            gap: "10px",
+            gap: "6px 8px",
           }}
         >
           <VitalBar
-            label="🍖 ĐÓI"
-            valueText={`${hunger}%`}
-            percent={hunger}
-            color="#fb923c"
-            gradient="linear-gradient(90deg, #f97316, #ea580c)"
-            height={6}
+            label={`HP${regenRate > 0 ? ` +${regenRate}` : ""}`}
+            valueText={`${Math.round(health)}/${maxHealth}`}
+            percent={hpPercent}
+            fill={
+              regenRate > 0
+                ? "linear-gradient(90deg, #dc2626, #22c55e)"
+                : "linear-gradient(90deg, #b91c1c, #dc2626)"
+            }
+            labelColor="#fca5a5"
           />
           <VitalBar
-            label="💧 KHÁT"
-            valueText={`${thirst}%`}
-            percent={thirst}
-            color="#38bdf8"
-            gradient="linear-gradient(90deg, #0ea5e9, #0284c7)"
-            height={6}
+            label="Thể lực"
+            valueText={`${Math.round(stamina)}%`}
+            percent={stamina}
+            fill="linear-gradient(90deg, #ca8a04, #eab308)"
+            labelColor="#fde047"
           />
+          <VitalBar
+            label="Đói"
+            valueText={`${Math.round(hunger)}%`}
+            percent={hunger}
+            fill="linear-gradient(90deg, #b45309, #f59e0b)"
+            labelColor="#fdba74"
+          />
+          <VitalBar
+            label="Khát"
+            valueText={`${Math.round(thirst)}%`}
+            percent={thirst}
+            fill="linear-gradient(90deg, #0284c7, #38bdf8)"
+            labelColor="#7dd3fc"
+          />
+          {isInWater && (
+            <div style={{ gridColumn: "1 / -1" }}>
+              <VitalBar
+                label="🫧 Oxi"
+                valueText={`${Math.round(oxygen)}%`}
+                percent={oxygen}
+                fill={
+                  oxygen < 25
+                    ? "linear-gradient(90deg, #dc2626, #f97316)"
+                    : "linear-gradient(90deg, #06b6d4, #67e8f9)"
+                }
+                labelColor={oxygen < 25 ? "#fca5a5" : "#67e8f9"}
+              />
+            </div>
+          )}
         </div>
       </div>
     </div>
   );
 };
 
-const StatusTag: React.FC<{ bg: string; color: string; text: string }> = ({
+const MiniTag: React.FC<{ bg: string; color: string; text: string }> = ({
   bg,
   color,
   text,
@@ -258,10 +330,11 @@ const StatusTag: React.FC<{ bg: string; color: string; text: string }> = ({
     style={{
       background: bg,
       color,
-      fontSize: "10px",
+      fontSize: "9px",
       fontWeight: 800,
-      padding: "2px 6px",
+      padding: "1px 5px",
       borderRadius: "4px",
+      border: "1px solid var(--primal-border)",
     }}
   >
     {text}
@@ -272,29 +345,37 @@ const VitalBar: React.FC<{
   label: string;
   valueText: string;
   percent: number;
-  color: string;
-  gradient: string;
-  height: number;
-}> = ({ label, valueText, percent, color, gradient, height }) => (
+  fill: string;
+  labelColor: string;
+}> = ({ label, valueText, percent, fill, labelColor }) => (
   <div>
     <div
       style={{
         display: "flex",
         justifyContent: "space-between",
-        fontSize: "10px",
+        alignItems: "baseline",
+        fontSize: "9.5px",
         fontWeight: 700,
-        color,
-        marginBottom: "3px",
+        lineHeight: 1.15,
+        marginBottom: "2px",
       }}
     >
-      <span>{label}</span>
-      <span>{valueText}</span>
+      <span style={{ color: labelColor }}>{label}</span>
+      <span
+        style={{
+          color: "var(--primal-text-muted)",
+          fontVariantNumeric: "tabular-nums",
+        }}
+      >
+        {valueText}
+      </span>
     </div>
     <div
       style={{
-        height: `${height}px`,
-        background: "rgba(0,0,0,0.5)",
-        borderRadius: "4px",
+        height: "6px",
+        background: "rgba(10, 8, 6, 0.72)",
+        borderRadius: "999px",
+        border: "1px solid rgba(214, 195, 165, 0.14)",
         overflow: "hidden",
       }}
     >
@@ -302,7 +383,8 @@ const VitalBar: React.FC<{
         style={{
           width: `${Math.max(0, Math.min(100, percent))}%`,
           height: "100%",
-          background: gradient,
+          background: fill,
+          borderRadius: "999px",
           transition: "width 0.14s ease-out",
         }}
       />

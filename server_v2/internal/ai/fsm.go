@@ -136,6 +136,9 @@ func (c *Controller) Step(
 		if evt := c.executeState(bot, spec, entities, foods, targetEntity, tuning, dt, now, onDeath); evt != nil {
 			events = append(events, *evt)
 		}
+		if bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateEat {
+			bot.IsFlying = false
+		}
 		// Bot tự hồi +5 HP/s sau 30s ngoài giao chiến khi không truy đuổi
 		if (bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateEat) &&
 			bot.HP < bot.MaxHP &&
@@ -346,10 +349,25 @@ func (c *Controller) executeState(
 		if !ok || target.IsDead {
 			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
+			bot.IsFlying = false
 			c.pickRandomWaypoint(bot)
 			return nil
 		}
+		distToChase := math.Hypot(target.X-bot.X, target.Z-bot.Z)
+		if bot.CanFly && distToChase > 14.0 {
+			bot.IsFlying = true
+		} else if bot.CanFly && distToChase <= 10.0 {
+			bot.IsFlying = true
+		}
 		c.steerAndMove(bot, target.X, target.Z, spec.Bot.SprintSpeed, 3.5, entities, tuning.SeparationForce, dt)
+		if bot.CanFly && bot.IsFlying && c.world != nil {
+			gy := c.world.GetEntityGroundHeight(bot.X, bot.Z)
+			targetAlt := gy + 3.2
+			if distToChase <= 14.0 {
+				targetAlt = gy + 1.5
+			}
+			bot.Y += (targetAlt - bot.Y) * math.Min(1.0, dt*5.0)
+		}
 		if !bot.Timers.LastRoar.IsZero() && now.Sub(bot.Timers.LastRoar) < 600*time.Millisecond {
 			bot.AnimState = "roar"
 		} else {
@@ -360,8 +378,16 @@ func (c *Controller) executeState(
 		if !ok || target.IsDead {
 			bot.AI.TargetPlayerID = ""
 			bot.AI.State = StateWander
+			bot.IsFlying = false
 			c.pickRandomWaypoint(bot)
 			return nil
+		}
+		if bot.CanFly {
+			bot.IsFlying = true
+			if c.world != nil {
+				gy := c.world.GetEntityGroundHeight(bot.X, bot.Z)
+				bot.Y += ((gy + 1.5) - bot.Y) * math.Min(1.0, dt*6.0)
+			}
 		}
 		enterRange := 6.0 + bot.Growth*1.2
 		if bot.Diet == domain.DietHerbivore {

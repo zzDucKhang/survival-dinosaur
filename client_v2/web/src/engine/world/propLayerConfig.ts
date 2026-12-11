@@ -77,6 +77,15 @@ export const PROP_LAYER_CONFIGS: LayerConfig[] = [
     nearTargetTris: 1600,
     farTargetTris: 0,
   },
+  {
+    layerId: 6,
+    url: `/${envManifest.broadleafTree}`,
+    alphaMask: true,
+    alphaCutoff: 0.42,
+    stageDelayMs: 520,
+    nearTargetTris: 4600,
+    farTargetTris: 1400,
+  },
 ];
 
 export const QUALITY_LOD_SETTINGS: Record<GraphicsQuality, QualityLodConfig> = {

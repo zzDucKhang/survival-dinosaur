@@ -70,6 +70,8 @@ function parseAnimState(raw?: string): AnimState {
       return "swim";
     case "bite":
       return "bite";
+    case "special":
+      return "special";
     case "roar":
       return "roar";
     case "tail":
@@ -496,6 +498,7 @@ export class DinoEntityManager {
         isResting: Boolean(p.isResting),
         isDead: false,
         isSwimming: anim === "swim",
+        isFlying: Boolean(p.isFlying),
       });
       rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
       let animDt = dt;

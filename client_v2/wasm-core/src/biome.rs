@@ -157,10 +157,10 @@ pub fn get_terrain_height_and_biome(
     let bw = ev.raw_weights;
     let dist_origin = (x * x + z * z).sqrt();
 
-    let sea_blend = 1.0 - smoothstep(-0.38, -0.14, c);
+    let sea_blend = 1.0 - smoothstep(-0.42, -0.10, c);
     let land_rise = smoothstep(-0.14, 0.25, c) * 7.5;
     let high_rise = smoothstep(0.18, 0.55, c) * 20.0;
-    let mut cont_h = 0.9 - sea_blend * 6.5 + land_rise + high_rise;
+    let mut cont_h = 0.9 - sea_blend * 16.5 + land_rise + high_rise;
 
     let mut r_noise = fbm2d(
         x * 0.0016 + 7.1,
@@ -174,11 +174,11 @@ pub fn get_terrain_height_and_biome(
         r_noise = -r_noise;
     }
     let river_fade_origin = smoothstep(45.0, 90.0, dist_origin);
-    let river_factor = (1.0 - smoothstep(0.015, 0.068, r_noise))
+    let river_factor = (1.0 - smoothstep(0.018, 0.082, r_noise))
         * (1.0 - smoothstep(0.14, 0.28, c))
         * river_fade_origin;
     if river_factor > 0.0 {
-        let river_bed = water_level - 1.65;
+        let river_bed = water_level - 4.5;
         if cont_h > river_bed {
             cont_h = cont_h * (1.0 - river_factor) + river_bed * river_factor;
         }

@@ -200,7 +200,7 @@ func (r *WSRouter) HandleMessage(
 	case "MOVE":
 		var payload protocol.MovePayload
 		if err := json.Unmarshal(inbound.Payload, &payload); err == nil {
-			r.engine.UpdatePlayerMove(clientID, payload.X, payload.Z, payload.Rotation, payload.AnimState)
+			r.engine.UpdatePlayerMoveFlight(clientID, payload.X, payload.Y, payload.Z, payload.Rotation, payload.AnimState, payload.IsFlying)
 		}
 
 	case "ATTACK":

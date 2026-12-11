@@ -1,8 +1,11 @@
 import { WORLD_CONFIG } from "../../config/world";
+import { generateBroadleafTreesForChunk } from "../world/broadleafTreeGen";
 
 interface RawWorkerRust {
   set_world_seed?: (seed: bigint | number) => void;
+  get_world_seed?: () => bigint | number;
   get_terrain_height?: (x: number, z: number) => number;
+  sample_biome_id?: (x: number, z: number) => number;
   build_infinite_terrain_chunk?: (
     cx: number,
     cz: number,
@@ -76,7 +79,7 @@ type WorkerRequest =
     }
   | { id: number; type: "minimap"; pxSize: number };
 
-const LAYER_COUNT = 6;
+const WASM_LAYER_COUNT = 6;
 const WATER_SEGS = 16;
 const WATER_ROW = WATER_SEGS + 1;
 const WATER_VERTS = WATER_ROW * WATER_ROW;
@@ -125,13 +128,21 @@ function takeChunkProps(
   eng: RawWorkerRust,
   cx: number,
   cz: number,
+  isChunkLocal: boolean,
 ): Float32Array[] {
   if (!eng.build_chunk_props || !eng.take_chunk_layer_matrices) return [];
   eng.build_chunk_props(cx, cz);
   const layers: Float32Array[] = [];
-  for (let i = 0; i < LAYER_COUNT; i++) {
+  for (let i = 0; i < WASM_LAYER_COUNT; i++) {
     layers.push(eng.take_chunk_layer_matrices(i));
   }
+  const seedNum =
+    typeof eng.get_world_seed === "function"
+      ? Number(eng.get_world_seed())
+      : Number(pendingWorldSeed ?? WORLD_CONFIG.worldSeed ?? 20261130);
+  const getH = (x: number, z: number) => eng.get_terrain_height?.(x, z) ?? 0;
+  const getB = (x: number, z: number) => eng.sample_biome_id?.(x, z) ?? 0;
+  layers.push(generateBroadleafTreesForChunk(cx, cz, seedNum, isChunkLocal, getH, getB).matrices);
   return layers;
 }
 
@@ -230,7 +241,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         }
       }
       const propLayers = req.includeProps
-        ? takeChunkProps(eng, req.cx, req.cz)
+        ? takeChunkProps(eng, req.cx, req.cz, isChunkLocal)
         : undefined;
       const transfers = collectTransfers([
         positions,
@@ -270,7 +281,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const isChunkLocal =
         typeof eng.has_chunk_local_coords === "function" &&
         Boolean(eng.has_chunk_local_coords());
-      const propLayers = takeChunkProps(eng, req.cx, req.cz);
+      const propLayers = takeChunkProps(eng, req.cx, req.cz, isChunkLocal);
       const transfers = collectTransfers(propLayers);
       self.postMessage(
         { id: req.id, ok: true, propLayers, isChunkLocal },

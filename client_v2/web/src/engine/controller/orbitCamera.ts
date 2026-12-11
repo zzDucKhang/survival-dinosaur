@@ -130,7 +130,16 @@ export class OrbitCameraController {
         (rawPivotY - this.smoothPivotY) * Math.min(1, dt * 14);
     }
 
-    const dist = this.zoomDist * liveTuningMutable.camDistMult * (0.7 + 0.35 * totalMult);
+    const groundAtPlayer = this.math.get_entity_ground_height(
+      playerPos.x,
+      playerPos.z,
+    );
+    const flyDistMult = playerPos.y > groundAtPlayer + 1.0 ? 1.25 : 1.0;
+    const dist =
+      this.zoomDist *
+      liveTuningMutable.camDistMult *
+      (0.7 + 0.35 * totalMult) *
+      flyDistMult;
     const horiz = Math.cos(this.pitch) * dist;
     const camX = playerPos.x - Math.sin(this.yaw) * horiz;
     const camZ = playerPos.z - Math.cos(this.yaw) * horiz;

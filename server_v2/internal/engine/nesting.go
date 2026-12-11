@@ -490,6 +490,8 @@ func (e *GameEngine) applyEggToEntityLocked(p *domain.Entity, nest *domain.Playe
 	spec := e.reg.GetSpecies(nest.Species)
 	p.Model = spec.ID
 	p.Diet = spec.Diet
+	p.CanFly = spec.CanFly
+	p.IsFlying = false
 	p.BaseMaxHP = spec.BaseMaxHP
 	p.X = nest.X
 	p.Y = nest.Y
@@ -510,6 +512,7 @@ func (e *GameEngine) applyEggToEntityLocked(p *domain.Entity, nest *domain.Playe
 	mods := CalcEffectiveModifiers(p)
 	p.MaxHP = int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 	p.HP = p.MaxHP
+	p.Stamina = 100.0
 	p.Hunger = 100.0
 	p.Thirst = 100.0
 	p.RespawnSeq++

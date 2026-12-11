@@ -146,7 +146,14 @@ func (c *Controller) steerAndMove(
 
 	prevX, prevZ := bot.X, bot.Z
 	bot.Rotation = yaw
-	bot.X, bot.Z, bot.Y = c.world.ResolveObstacleCollision3D(nextX, nextZ, radius, stepH)
+	nx, nz, groundY := c.world.ResolveObstacleCollision3D(nextX, nextZ, radius, stepH)
+	bot.X = nx
+	bot.Z = nz
+	if !bot.IsFlying {
+		bot.Y = groundY
+	} else if bot.Y < groundY {
+		bot.Y = groundY
+	}
 
 	// Chống kẹt vật cản (Unstuck): nếu dịch chuyển < 20% dự kiến trong 0.65s thì tự né
 	if bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateChase || bot.AI.State == StateFlee {

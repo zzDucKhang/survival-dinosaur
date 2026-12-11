@@ -33,6 +33,7 @@ export interface BonePoseParams {
   isResting?: boolean;
   isDead?: boolean;
   isSwimming?: boolean;
+  isFlying?: boolean;
   callType?: number;
   sniffBlend?: number;
   isLimping?: boolean;
@@ -102,6 +103,7 @@ export class DinoRig {
   private boneResting = false;
   private boneDead = false;
   private boneSwimming = false;
+  private boneFlying = false;
   private boneCallType = 1;
   private boneSniffBlend = 0;
   private boneLimping = false;
@@ -445,6 +447,7 @@ export class DinoRig {
     this.boneResting = Boolean(lookYawOrParams.isResting);
     this.boneDead = Boolean(lookYawOrParams.isDead);
     this.boneSwimming = Boolean(lookYawOrParams.isSwimming);
+    this.boneFlying = Boolean(lookYawOrParams.isFlying);
     this.boneCallType = lookYawOrParams.callType ?? 1;
     this.boneSniffBlend = lookYawOrParams.sniffBlend ?? 0;
     this.boneLimping = Boolean(lookYawOrParams.isLimping);
@@ -513,11 +516,31 @@ export class DinoRig {
       const va = key ? this.variantActions.get(key) : undefined;
       if (va) return { action: va, finalSpeed: speed, isReverseRest: false };
     }
-    const entry = this.actions.get(state);
+    const effectiveState =
+      this.speciesId === "tarisland_dragon" &&
+      this.boneFlying &&
+      (state === "idle" || state === "walk")
+        ? "run"
+        : state;
+    const entry = this.actions.get(effectiveState);
     if (!entry) return null;
-    const baseSpeed = speed * entry.speedMult;
-    const clampMult = isOneShotAnim(state)
-      ? clampOneShotDuration(state, entry.action.getClip().duration / Math.max(0.1, Math.abs(entry.speedMult))).speedMult
+    let wyvernWingSpeed = 1.0;
+    const isLocomotion =
+      state === "idle" || state === "walk" || state === "run" || state === "swim";
+    if (isLocomotion && this.speciesId === "mega_wyvern") {
+      if (this.boneFlying) {
+        wyvernWingSpeed =
+          state === "run" ? 1.85 : state === "walk" ? 1.35 : 1.0;
+      } else {
+        wyvernWingSpeed =
+          state === "run" ? 1.55 : state === "walk" ? 1.1 : 0.75;
+      }
+    } else if (isLocomotion && this.speciesId === "tarisland_dragon" && this.boneFlying) {
+      wyvernWingSpeed = state === "run" ? 1.45 : state === "walk" ? 1.15 : 0.95;
+    }
+    const baseSpeed = speed * entry.speedMult * wyvernWingSpeed;
+    const clampMult = isOneShotAnim(effectiveState)
+      ? clampOneShotDuration(effectiveState, entry.action.getClip().duration / Math.max(0.1, Math.abs(entry.speedMult))).speedMult
       : 1.0;
     return {
       action: entry.action,
@@ -630,11 +653,14 @@ export class DinoRig {
     this.shadow.scale.set(sh, sh, 1);
 
     if (dt > 0 && this.mixer && this.root.visible) {
+      this.boneRig?.restorePreMixer();
       this.mixer.update(dt);
       if (updateBones) {
         this.boneRig?.applyPostMixer({
           dt,
           slopePivot: this.slopePivot,
+          speciesId: this.speciesId,
+          desiredAnim: this.desiredAnim,
           lookYaw: this.lookYaw,
           lookPitch: this.lookPitch,
           turnInput: this.turnInput,
@@ -643,6 +669,7 @@ export class DinoRig {
           isResting: this.boneResting || this.desiredAnim === "rest",
           isDead: this.boneDead || this.desiredAnim === "death",
           isSwimming: this.boneSwimming || this.desiredAnim === "swim",
+          isFlying: this.boneFlying,
           isRoar: this.desiredAnim === "roar",
           callType: this.boneCallType,
           sniffBlend: this.boneSniffBlend,

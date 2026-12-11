@@ -1,5 +1,6 @@
 import * as THREE from "three";
 import { WORLD_CONFIG } from "../../config/world";
+import { localEngineMutable } from "../../store/mutableCache";
 import type { GraphicsQuality } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import { buildChunkPropsInWorker } from "../workers/wasmWorkerClient";
@@ -43,6 +44,15 @@ export class InfinitePropStreamer {
   private readonly camDirBuf = new THREE.Vector3();
   private readonly lastCamPos = new THREE.Vector3(99999, 0, 99999);
   private readonly lastCamDir = new THREE.Vector3(0, 0, 1);
+  private readonly knockedTrees = new Map<
+    string,
+    { ax: number; az: number; progress: number; age: number }
+  >();
+  private readonly knockMatBuf = new Float32Array(16);
+  private readonly tmpMatA = new THREE.Matrix4();
+  private readonly tmpMatB = new THREE.Matrix4();
+  private readonly tmpAxis = new THREE.Vector3();
+  private lastKnockMs = 0;
 
   private epoch = 0;
   private disposed = false;
@@ -115,6 +125,7 @@ export class InfinitePropStreamer {
     this.epoch++;
     this.inFlightChunks.clear();
     this.chunkRecords.clear();
+    this.knockedTrees.clear();
     this.pool.beginBatch();
     this.pool.commitBatches(true, false);
     this.dirty = true;
@@ -137,6 +148,7 @@ export class InfinitePropStreamer {
     this.lastPcz = Math.floor(focusPos.z / this.chunkSize);
     this.lastEvictRadius = this.getPropRadius(quality) + 2;
     this.evictAndFill(focusPos, quality);
+    this.updateKnockedTrees(focusPos);
 
     camera.getWorldDirection(this.camDirBuf);
     const forceRebuild = this.dirty || this.originDirty || qualityChanged;
@@ -166,6 +178,81 @@ export class InfinitePropStreamer {
     this.lastCamDir.copy(this.camDirBuf);
 
     this.rebuildGlobalBatches(camera, quality, effectiveFogEnd, qualityChanged);
+  }
+
+  private updateKnockedTrees(focusPos: THREE.Vector3): void {
+    const nowMs = performance.now();
+    const dt =
+      this.lastKnockMs > 0
+        ? Math.min(0.1, Math.max(0.001, (nowMs - this.lastKnockMs) / 1000))
+        : 0.016;
+    this.lastKnockMs = nowMs;
+
+    for (const [k, st] of this.knockedTrees) {
+      st.age += dt;
+      if (st.progress < 1) {
+        st.progress = Math.min(1, st.progress + dt * 2.5);
+        this.dirty = true;
+      }
+      if (st.age >= 28) {
+        this.knockedTrees.delete(k);
+        this.dirty = true;
+      }
+    }
+
+    const playerRadius = localEngineMutable.playerRadius;
+    if (playerRadius <= 0.1) return;
+
+    const px = focusPos.x;
+    const pz = focusPos.z;
+    const pcx = Math.floor(px / this.chunkSize);
+    const pcz = Math.floor(pz / this.chunkSize);
+
+    for (let dz = -1; dz <= 1; dz++) {
+      for (let dx = -1; dx <= 1; dx++) {
+        const rec = this.chunkRecords.get(`${pcx + dx},${pcz + dz}`);
+        if (!rec) continue;
+        const baseX = rec.isChunkLocal ? rec.minX : 0;
+        const baseZ = rec.isChunkLocal ? rec.minZ : 0;
+        for (const layerId of [2, 3, 6] as const) {
+          const mats = rec.layers[layerId];
+          if (!mats || mats.length < 16) continue;
+          const count = Math.floor(mats.length / 16);
+          for (let i = 0; i < count; i++) {
+            const o = i * 16;
+            const tx = mats[o + 12] + baseX;
+            const tz = mats[o + 14] + baseZ;
+            const ddx = tx - px;
+            const ddz = tz - pz;
+            if (Math.abs(ddx) > 4 || Math.abs(ddz) > 4) continue;
+            const scale = Math.hypot(mats[o], mats[o + 1], mats[o + 2]);
+            const trunkR =
+              layerId === 2
+                ? scale * 0.38
+                : layerId === 3
+                  ? Math.max(0.22, scale * 0.08)
+                  : Math.max(0.28, scale * 0.095);
+            if (trunkR > 0.55 || trunkR >= playerRadius * 0.55) continue;
+            const hitR = playerRadius + trunkR + 0.35;
+            const distSq = ddx * ddx + ddz * ddz;
+            if (distSq > hitR * hitR) continue;
+            const key = `${layerId}:${rec.cx},${rec.cz}:${i}`;
+            if (this.knockedTrees.has(key)) continue;
+            const len = Math.sqrt(distSq);
+            const dirX = len > 1e-4 ? ddx / len : 0;
+            const dirZ = len > 1e-4 ? ddz / len : 1;
+            // Trục quay ngang vuông góc với hướng đổ (+Y cross dir = (dirZ, 0, -dirX))
+            this.knockedTrees.set(key, {
+              ax: dirZ,
+              az: -dirX,
+              progress: 0.02,
+              age: 0,
+            });
+            this.dirty = true;
+          }
+        }
+      }
+    }
   }
 
   private evictAndFill(focusPos: THREE.Vector3, quality: GraphicsQuality): void {
@@ -285,8 +372,8 @@ export class InfinitePropStreamer {
         const count = Math.floor(matrices.length / 16);
 
         const isRock = layerId === 0 || layerId === 1;
-        const isTree = layerId === 2 || layerId === 3;
-        const isDetail = layerId >= 4;
+        const isTree = layerId === 2 || layerId === 3 || layerId === 6;
+        const isDetail = layerId === 4 || layerId === 5;
         const nearDist = isDetail ? detailDist : isRock ? rockNear : treeNear;
         const farDist = isDetail ? detailDist : isRock ? rockFar : treeFar;
         const nearDistSq = nearDist * nearDist;
@@ -318,14 +405,44 @@ export class InfinitePropStreamer {
           if (dSq > farDistSq) continue;
 
           const lodKind = dSq <= nearDistSq || !hasFar ? "near" : "far";
-          this.pool.pushSingleInstance(
-            layerId,
-            lodKind,
-            matrices,
-            i,
-            offsetX,
-            offsetZ,
-          );
+          const knocked = isTree
+            ? this.knockedTrees.get(`${layerId}:${rec.cx},${rec.cz}:${i}`)
+            : undefined;
+          if (knocked) {
+            const ease = 1 - (1 - knocked.progress) * (1 - knocked.progress);
+            const angle = ease * 1.44;
+            this.tmpMatA.fromArray(matrices, o);
+            const tx = this.tmpMatA.elements[12];
+            const ty = this.tmpMatA.elements[13];
+            const tz = this.tmpMatA.elements[14];
+            this.tmpMatA.elements[12] = 0;
+            this.tmpMatA.elements[13] = 0;
+            this.tmpMatA.elements[14] = 0;
+            this.tmpAxis.set(knocked.ax, 0, knocked.az).normalize();
+            this.tmpMatB.makeRotationAxis(this.tmpAxis, angle);
+            this.tmpMatA.premultiply(this.tmpMatB);
+            this.tmpMatA.elements[12] = tx;
+            this.tmpMatA.elements[13] = ty;
+            this.tmpMatA.elements[14] = tz;
+            this.tmpMatA.toArray(this.knockMatBuf, 0);
+            this.pool.pushSingleInstance(
+              layerId,
+              lodKind,
+              this.knockMatBuf,
+              0,
+              offsetX,
+              offsetZ,
+            );
+          } else {
+            this.pool.pushSingleInstance(
+              layerId,
+              lodKind,
+              matrices,
+              i,
+              offsetX,
+              offsetZ,
+            );
+          }
         }
       }
     }

@@ -53,10 +53,10 @@ func TestCalcEffectiveModifiers(t *testing.T) {
 }
 
 func TestAgePctToGrowthMapping(t *testing.T) {
-	if g := domain.AgePctToGrowth(1.0); g < 0.28 || g > 0.30 {
+	if g := domain.AgePctToGrowth(1.0); g < 0.279 || g > 0.281 {
 		t.Fatalf("unexpected growth at 1%%: %v", g)
 	}
-	if g := domain.AgePctToGrowth(100.0); g < 1.249 || g > 1.251 {
+	if g := domain.AgePctToGrowth(100.0); g < 1.549 || g > 1.551 {
 		t.Fatalf("unexpected growth at 100%%: %v", g)
 	}
 }

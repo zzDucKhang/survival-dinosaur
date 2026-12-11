@@ -2,15 +2,19 @@ import type { StateCreator } from "zustand";
 import { ipcSocket } from "../../services/ipcSocket";
 import type { GameStore } from "../useGameStore";
 
+export type SettingsTabId = "graphics" | "controls" | "profile";
+
 export interface UiSlice {
   isSettingsOpen: boolean;
+  settingsTab: SettingsTabId;
   isMapOpen: boolean;
   isChatVisible: boolean;
   isChatOpen: boolean;
   showHelp: boolean;
   showLeaderboard: boolean;
 
-  setSettingsOpen: (open: boolean) => void;
+  setSettingsOpen: (open: boolean, tab?: SettingsTabId) => void;
+  setSettingsTab: (tab: SettingsTabId) => void;
   setMapOpen: (open: boolean) => void;
   toggleMapOpen: () => void;
   toggleChatVisible: () => void;
@@ -34,21 +38,29 @@ export const createUiSlice: StateCreator<GameStore, [], [], UiSlice> = (
   get,
 ) => ({
   isSettingsOpen: false,
+  settingsTab: "graphics",
   isMapOpen: false,
   isChatVisible: true,
   isChatOpen: false,
   showHelp: false,
   showLeaderboard: false,
 
-  setSettingsOpen: (open) => {
+  setSettingsOpen: (open, tab) => {
     const nextMap = open ? false : get().isMapOpen;
-    set({ isSettingsOpen: open, isMapOpen: nextMap });
+    set({
+      isSettingsOpen: open,
+      isMapOpen: nextMap,
+      ...(tab ? { settingsTab: tab } : {}),
+      ...(open ? { showHelp: false } : {}),
+    });
     syncFocus({
       isSettingsOpen: open,
       isMapOpen: nextMap,
       isChatOpen: get().isChatOpen,
     });
   },
+
+  setSettingsTab: (settingsTab) => set({ settingsTab }),
 
   setMapOpen: (open) => {
     const nextSettings = open ? false : get().isSettingsOpen;
@@ -91,7 +103,14 @@ export const createUiSlice: StateCreator<GameStore, [], [], UiSlice> = (
     });
   },
 
-  toggleHelp: () => set((s) => ({ showHelp: !s.showHelp })),
+  toggleHelp: () => {
+    const st = get();
+    if (st.isSettingsOpen && st.settingsTab === "controls") {
+      st.setSettingsOpen(false);
+    } else {
+      st.setSettingsOpen(true, "controls");
+    }
+  },
 
   setShowLeaderboard: (open) => {
     if (get().showLeaderboard !== open) {

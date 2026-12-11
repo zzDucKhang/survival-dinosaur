@@ -6,6 +6,7 @@ export type AnimState =
   | "run"
   | "swim"
   | "bite"
+  | "special"
   | "roar"
   | "tail"
   | "rest"
@@ -30,6 +31,7 @@ export interface AnimClipsSpec {
   swim?: string;
   bite?: string;
   biteSpeed?: number;
+  special?: string;
   tail?: string;
   roar?: string;
   sniff?: string;
@@ -38,6 +40,7 @@ export interface AnimClipsSpec {
   eat?: string;
   drink?: string;
   hit?: string;
+  hurt?: string;
   wounded?: string;
   death?: string;
 }
@@ -79,9 +82,15 @@ export interface DinoSpec {
   badge: string;
   icon: string;
   description: string;
+  isMythic?: boolean;
+  canFly?: boolean;
+  unlockCostDna?: number;
+  mythicElement?: string;
   baseMaxHp: number;
   biteDamage: number;
   bleedSec: number;
+  tailMult?: number;
+  maxStamina?: number;
   special: SpecialSkillSpec;
   client: ClientDinoParams;
   animClips?: AnimClipsSpec;
@@ -150,6 +159,8 @@ export interface PlayerData {
   combatTimerLeft?: number;
   regenRate?: number;
   isCrouching?: boolean;
+  canFly?: boolean;
+  isFlying?: boolean;
   packId?: string;
   packInviteFrom?: string;
   packInviteName?: string;

@@ -34,6 +34,8 @@ func EntityToDTO(src *domain.Entity) *PlayerDTO {
 		CombatTimerLeft: src.CombatTimerLeft,
 		RegenRate:       src.RegenRate,
 		IsCrouching:     src.IsCrouching,
+		CanFly:          src.CanFly,
+		IsFlying:        src.IsFlying,
 		PackID:          src.PackID,
 		PackInviteFrom:  src.PackInviteFrom,
 		PackInviteName:  src.PackInviteName,

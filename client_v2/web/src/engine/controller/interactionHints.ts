@@ -1,5 +1,7 @@
+import { getDinoSpec } from "../../config/species";
 import {
   foodsMutable,
+  localTransformMutable,
   nestMaterialsMutable,
   nestsMutable,
   playersMutable,
@@ -81,6 +83,13 @@ export function computeActionHint(
         ? "🥩 Bấm [G] để Ăn thịt (+Máu & +11% Trưởng thành)"
         : "🌿 Bấm [G] để Ăn bụi quả (+Máu & +11% Trưởng thành)";
     }
+  }
+
+  const canFly = Boolean(getDinoSpec(st.selectedModel).canFly || me?.canFly);
+  if (canFly) {
+    return localTransformMutable.isFlying
+      ? "🦅 Đang bay • Giữ [Space] Lên | Giữ [C] Xuống & Hạ cánh"
+      : "🦅 Giữ [Space] Cất cánh";
   }
 
   return null;

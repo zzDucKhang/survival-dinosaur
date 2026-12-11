@@ -28,9 +28,11 @@ func (e *GameEngine) SpawnBotLocked(id, name, model string, x, z, rot, growth fl
 		HP:        scaledHP,
 		MaxHP:     scaledHP,
 		BaseMaxHP: spec.BaseMaxHP,
+		Stamina:   100.0,
 		Hunger:    90.0,
 		Thirst:    90.0,
 		Growth:    growth,
+		CanFly:    spec.CanFly,
 		AI: domain.AIControl{
 			State: "WANDER",
 		},
@@ -183,9 +185,11 @@ func (e *GameEngine) addPlayerWithSlotLocked(id, name, model, accountKey string,
 		Rotation:     0.0,
 		AnimState:    "idle",
 		BaseMaxHP:    spec.BaseMaxHP,
+		Stamina:      100.0,
 		Hunger:       hunger,
 		Thirst:       thirst,
 		Growth:       startGrowth,
+		CanFly:       spec.CanFly,
 		Kills:        kills,
 	}
 	if agePct >= 35.0 {
@@ -244,7 +248,11 @@ func (e *GameEngine) RemovePlayer(id string) {
 }
 
 func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string) {
-	if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(z) || math.IsInf(z, 0) || math.IsNaN(rot) || math.IsInf(rot, 0) {
+	e.UpdatePlayerMoveFlight(id, x, 0, z, rot, anim, false)
+}
+
+func (e *GameEngine) UpdatePlayerMoveFlight(id string, x, y, z, rot float64, anim string, isFlying bool) {
+	if math.IsNaN(x) || math.IsInf(x, 0) || math.IsNaN(y) || math.IsInf(y, 0) || math.IsNaN(z) || math.IsInf(z, 0) || math.IsNaN(rot) || math.IsInf(rot, 0) {
 		return
 	}
 	e.store.Lock()
@@ -255,14 +263,33 @@ func (e *GameEngine) UpdatePlayerMove(id string, x, z, rot float64, anim string)
 	}
 	if p.IsResting {
 		p.AnimState = "rest"
+		p.IsFlying = false
 		return
 	}
 	spec := e.reg.GetSpecies(p.Model)
+	if !p.CanFly {
+		isFlying = false
+	}
 	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, p.Growth)
-	cx, cz, cy := e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
-	p.X = cx
-	p.Z = cz
-	p.Y = cy
+	if p.CanFly && isFlying && p.Stamina > 0 {
+		p.IsFlying = true
+		p.IsCrouching = false
+		groundY := e.world.GetEntityGroundHeight(x, z)
+		cx, cz := x, z
+		if y < groundY+4.0 {
+			cx, cz, groundY = e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
+		}
+		cy := math.Max(groundY, math.Min(groundY+60.0, y))
+		p.X = cx
+		p.Z = cz
+		p.Y = cy
+	} else {
+		p.IsFlying = false
+		cx, cz, cy := e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
+		p.X = cx
+		p.Z = cz
+		p.Y = cy
+	}
 	p.Rotation = rot
 	p.AnimState = anim
 }
@@ -367,6 +394,7 @@ func (e *GameEngine) RespawnPlayer(id string) {
 	mods := CalcEffectiveModifiers(p)
 	p.MaxHP = int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 	p.HP = p.MaxHP
+	p.Stamina = 100.0
 	p.Hunger = 85.0
 	p.Thirst = 85.0
 	p.RespawnSeq++

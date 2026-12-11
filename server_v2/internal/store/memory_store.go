@@ -211,6 +211,9 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 		dto := protocol.EntityToDTO(e)
 		if vs != nil {
 			sig := e.Name + "|" + e.Model + "|" + e.Diet
+			if e.IsFlying {
+				sig += "|fly"
+			}
 			if !forceAux {
 				if prevSig, known := vs.KnownEntities[id]; known && prevSig == sig {
 					dto.Name = ""

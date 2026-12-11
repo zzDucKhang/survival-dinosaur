@@ -22,7 +22,7 @@ export const worldTrophiesMutable: Record<string, WorldTrophy> = {};
 export const migrationZoneMutable: { value: MigrationZone | null } = { value: null };
 export const worldEventsMutable: WorldEventState = { bloodMoonActive: false, bloodMoonLeft: 0 };
 export const bloodTrailsMutable: BloodTrail[] = [];
-export const localTransformMutable = { x: 0, y: 0, z: 0, rot: 0 };
+export const localTransformMutable = { x: 0, y: 0, z: 0, rot: 0, isFlying: false };
 export const worldTimeMutable = { value: 0.36 };
 export const combatEventsQueue: Array<CombatEvent & { createdAt: number }> = [];
 
@@ -43,6 +43,7 @@ export const localEngineMutable = {
   trophiesVersion: 0,
   bloodVersion: 0,
   modelYawOffsets: {} as Record<string, number>,
+  playerRadius: 0.85,
   pendingSpecialFromHud: false,
   lastDamagedAtMs: 0,
   recentKillTargets: {} as Record<string, number>,

@@ -5,6 +5,7 @@
   "weed": "models/env/weed_plant_02_1k.glb",
   "rockMossSet": "models/env/rock_moss_set_01_1k.glb",
   "rockPittedMossy": "models/env/rock_pitted_mossy_1k.glb",
+  "broadleafTree": "models/env/low_poly_tree_scene_free.glb",
   "groundDiffuse": "textures/ground/forrest_ground_01_diff_1k.jpg",
   "groundDiffuseKtx2": ""
 }

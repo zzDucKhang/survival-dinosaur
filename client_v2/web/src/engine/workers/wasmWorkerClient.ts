@@ -6,6 +6,7 @@ import {
   buildFallbackInfiniteChunk,
   buildFallbackMinimapRegionRgba,
 } from "../wasmFallback";
+import { generateBroadleafTreesForChunk } from "../world/broadleafTreeGen";
 
 export interface SimplifiedBuffersResult {
   positions: Float32Array;
@@ -56,7 +57,7 @@ interface WorkerResponse {
   rgba?: Uint8Array;
 }
 
-const LAYER_COUNT = 6;
+const LAYER_COUNT = 7;
 let worker: Worker | null = null;
 let workerDisabled = false;
 let nextId = 1;
@@ -125,15 +126,32 @@ async function getMathWithSyncedSeed() {
 }
 
 function collectMainThreadProps(
-  math: { build_chunk_props: (cx: number, cz: number) => void; take_chunk_layer_matrices: (id: number) => Float32Array },
+  math: {
+    build_chunk_props: (cx: number, cz: number) => void;
+    take_chunk_layer_matrices: (id: number) => Float32Array;
+    get_world_seed: () => number;
+    hasChunkLocalCoords: boolean;
+    get_terrain_height: (x: number, z: number) => number;
+    sample_biome_id: (x: number, z: number) => number;
+  },
   cx: number,
   cz: number,
 ): Float32Array[] {
   math.build_chunk_props(cx, cz);
   const layers: Float32Array[] = [];
-  for (let i = 0; i < LAYER_COUNT; i++) {
+  for (let i = 0; i < 6; i++) {
     layers.push(math.take_chunk_layer_matrices(i));
   }
+  layers.push(
+    generateBroadleafTreesForChunk(
+      cx,
+      cz,
+      math.get_world_seed(),
+      math.hasChunkLocalCoords,
+      math.get_terrain_height,
+      math.sample_biome_id,
+    ).matrices,
+  );
   return layers;
 }
 

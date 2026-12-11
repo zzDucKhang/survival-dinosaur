@@ -133,19 +133,19 @@ func GetTerrainHeightSeeded(x, z float64, seed uint64, waterLevel float64) float
 	bw := ev.rawWeights
 	distOrigin := math.Sqrt(x*x + z*z)
 
-	seaBlend := 1.0 - Smoothstep(-0.38, -0.14, c)
+	seaBlend := 1.0 - Smoothstep(-0.42, -0.10, c)
 	landRise := Smoothstep(-0.14, 0.25, c) * 7.5
 	highRise := Smoothstep(0.18, 0.55, c) * 20.0
-	contH := 0.9 - seaBlend*6.5 + landRise + highRise
+	contH := 0.9 - seaBlend*16.5 + landRise + highRise
 
 	rNoise := Fbm2D(x*0.0016+7.1, z*0.0016-4.9, seed^0x517cc1b727220a95, 2, 2.0, 0.5)
 	if rNoise < 0.0 {
 		rNoise = -rNoise
 	}
 	riverFadeOrigin := Smoothstep(45.0, 90.0, distOrigin)
-	riverFactor := (1.0 - Smoothstep(0.015, 0.068, rNoise)) * (1.0 - Smoothstep(0.14, 0.28, c)) * riverFadeOrigin
+	riverFactor := (1.0 - Smoothstep(0.018, 0.082, rNoise)) * (1.0 - Smoothstep(0.14, 0.28, c)) * riverFadeOrigin
 	if riverFactor > 0.0 {
-		riverBed := waterLevel - 1.65
+		riverBed := waterLevel - 4.5
 		if contH > riverBed {
 			contH = contH*(1.0-riverFactor) + riverBed*riverFactor
 		}

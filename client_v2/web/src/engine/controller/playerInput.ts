@@ -27,6 +27,8 @@ export class PlayerInputController {
   public left = false;
   public right = false;
   public sprint = false;
+  public flyUpHeld = false;
+  public flyDownHeld = false;
   public rightMouseHeld = false;
 
   public mouseDeltaX = 0;
@@ -46,6 +48,10 @@ export class PlayerInputController {
   private lastBiteAt = 0;
   private lastTailAt = 0;
   private lastInteractAt = 0;
+  private spaceHeld = false;
+  private spaceDownAt = 0;
+  private spaceTakeoffFired = false;
+  private pendingTakeoff = false;
   private queuedAction: QueuedAction | null = null;
 
   constructor(canvas: HTMLCanvasElement) {
@@ -66,7 +72,40 @@ export class PlayerInputController {
     this.left = false;
     this.right = false;
     this.sprint = false;
+    this.flyUpHeld = false;
+    this.flyDownHeld = false;
+    this.spaceHeld = false;
+    this.spaceTakeoffFired = false;
+    this.pendingTakeoff = false;
     this.queuedAction = null;
+  }
+
+  public updateFlightHold(canFly: boolean, isFlying: boolean): void {
+    if (!canFly) {
+      this.flyUpHeld = false;
+      this.flyDownHeld = false;
+      this.pendingTakeoff = false;
+      return;
+    }
+    if (this.spaceHeld) {
+      if (isFlying) {
+        this.flyUpHeld = true;
+      } else if (performance.now() - this.spaceDownAt >= 240) {
+        this.flyUpHeld = true;
+        if (!this.spaceTakeoffFired) {
+          this.spaceTakeoffFired = true;
+          this.pendingTakeoff = true;
+        }
+      }
+    } else {
+      this.flyUpHeld = false;
+    }
+  }
+
+  public consumeTakeoff(): boolean {
+    if (!this.pendingTakeoff) return false;
+    this.pendingTakeoff = false;
+    return true;
   }
 
   public flushQueuedAction(): void {
@@ -254,9 +293,25 @@ export class PlayerInputController {
 
     if (e.repeat) return;
 
-    // Chiến đấu, tương tác, đánh hơi, gầm
+    // Chiến đấu, tương tác, đánh hơi, gầm, bay 3D
     const now = performance.now();
-    if (e.code === "Space" || e.code === "KeyF") {
+    const spec = getDinoSpec(st.selectedModel);
+    const canFly = Boolean(spec.canFly || me?.canFly);
+    const isFlying = localTransformMutable.isFlying || Boolean(me?.isFlying);
+
+    if (e.code === "Space") {
+      e.preventDefault();
+      if (canFly) {
+        this.spaceHeld = true;
+        this.spaceDownAt = now;
+        this.spaceTakeoffFired = false;
+        if (isFlying) {
+          this.flyUpHeld = true;
+        }
+      } else {
+        this.tryTriggerOrQueue("bite");
+      }
+    } else if (e.code === "KeyF") {
       e.preventDefault();
       this.tryTriggerOrQueue("bite");
     } else if (e.code === "KeyE") {
@@ -270,7 +325,11 @@ export class PlayerInputController {
     } else if (e.code === "KeyX") {
       ipcSocket.sendCarryToggle();
     } else if (e.code === "KeyC") {
-      ipcSocket.sendCrouch(!isCrouching);
+      if (canFly && isFlying) {
+        this.flyDownHeld = true;
+      } else {
+        ipcSocket.sendCrouch(!isCrouching);
+      }
     } else if (e.code === "KeyQ") {
       this.sniffTriggeredAt = now;
       ipcSocket.triggerScent();
@@ -306,6 +365,19 @@ export class PlayerInputController {
       case "ShiftLeft":
       case "ShiftRight":
         this.sprint = false;
+        break;
+      case "Space":
+        if (this.spaceHeld) {
+          const heldMs = performance.now() - this.spaceDownAt;
+          this.spaceHeld = false;
+          this.flyUpHeld = false;
+          if (heldMs < 240 && !this.spaceTakeoffFired && !this.isInputBlocked(null)) {
+            this.tryTriggerOrQueue("bite");
+          }
+        }
+        break;
+      case "KeyC":
+        this.flyDownHeld = false;
         break;
       case "AltLeft":
       case "AltRight":

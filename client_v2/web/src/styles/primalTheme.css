@@ -1,0 +1,183 @@
+:root {
+  --primal-obsidian: rgba(15, 13, 11, 0.62);
+  --primal-card: rgba(22, 19, 16, 0.86);
+  --primal-card-solid: rgba(22, 19, 16, 0.96);
+  --primal-border: rgba(214, 195, 165, 0.24);
+  --primal-border-amber: rgba(245, 158, 11, 0.55);
+
+  --primal-text: #f5efe6;
+  --primal-text-muted: #b8ab96;
+
+  --primal-amber: #d97706;
+  --primal-amber-bright: #f59e0b;
+  --primal-crimson: #dc2626;
+  --primal-sand: #eab308;
+  --primal-aqua: #38bdf8;
+  --primal-moss: #22c55e;
+
+  --primal-shadow:
+    0 8px 24px rgba(6, 5, 4, 0.55),
+    inset 0 1px 0 rgba(214, 195, 165, 0.08);
+  --primal-shadow-modal:
+    0 24px 64px rgba(4, 3, 2, 0.88),
+    inset 0 1px 0 rgba(214, 195, 165, 0.1);
+
+  /* Đồng bộ các biến theme hiện có sang bảng màu Tiền sử */
+  --bg-panel: var(--primal-obsidian);
+  --bg-panel-solid: var(--primal-card-solid);
+  --bg-glass: rgba(18, 15, 12, 0.74);
+  --bg-dark: rgba(12, 10, 8, 0.78);
+  --border-subtle: var(--primal-border);
+  --border-emerald: var(--primal-border-amber);
+  --border-sky: rgba(214, 195, 165, 0.34);
+  --accent-emerald: var(--primal-amber);
+  --accent-emerald-bright: var(--primal-amber-bright);
+  --accent-amber: var(--primal-sand);
+  --accent-red: var(--primal-crimson);
+  --text-primary: var(--primal-text);
+  --text-secondary: #e2d8c8;
+  --text-muted: var(--primal-text-muted);
+  --shadow-panel: var(--primal-shadow);
+  --shadow-modal: var(--primal-shadow-modal);
+}
+
+.primal-panel {
+  background: linear-gradient(
+    180deg,
+    rgba(28, 24, 20, 0.72) 0%,
+    var(--primal-obsidian) 100%
+  );
+  border: 1px solid var(--primal-border);
+  border-radius: 10px;
+  box-shadow: var(--primal-shadow);
+  color: var(--primal-text);
+}
+
+.primal-card {
+  background: linear-gradient(
+    180deg,
+    rgba(30, 26, 22, 0.94) 0%,
+    var(--primal-card) 100%
+  );
+  border: 1px solid var(--primal-border);
+  border-radius: 12px;
+  box-shadow: var(--primal-shadow-modal);
+  color: var(--primal-text);
+}
+
+.primal-pill {
+  background: linear-gradient(
+    180deg,
+    rgba(26, 22, 18, 0.76) 0%,
+    var(--primal-obsidian) 100%
+  );
+  border: 1px solid var(--primal-border);
+  border-radius: 999px;
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.42);
+  color: var(--primal-text);
+}
+
+.primal-btn {
+  background: linear-gradient(
+    180deg,
+    rgba(36, 31, 26, 0.9) 0%,
+    rgba(20, 17, 14, 0.92) 100%
+  );
+  border: 1px solid var(--primal-border);
+  border-radius: 8px;
+  color: var(--primal-text);
+  cursor: pointer;
+  transition:
+    border-color 0.14s ease,
+    transform 0.1s ease,
+    background 0.14s ease;
+}
+
+.primal-btn:hover:not(:disabled) {
+  border-color: var(--primal-amber-bright);
+  background: linear-gradient(
+    180deg,
+    rgba(52, 43, 32, 0.94) 0%,
+    rgba(28, 23, 18, 0.96) 100%
+  );
+}
+
+.primal-btn:active:not(:disabled) {
+  transform: scale(0.95);
+}
+
+.primal-btn--active {
+  background: linear-gradient(
+    135deg,
+    rgba(217, 119, 6, 0.42) 0%,
+    rgba(146, 64, 14, 0.52) 100%
+  );
+  border-color: var(--primal-amber-bright);
+  color: #fef3c7;
+}
+
+.primal-vitals-shell {
+  transition: opacity 0.22s ease;
+}
+
+.primal-vitals-shell--dim {
+  opacity: 0.55;
+}
+
+.primal-vitals-shell--dim:hover {
+  opacity: 1;
+}
+
+.primal-badge-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
+.primal-badge-tooltip {
+  position: absolute;
+  bottom: calc(100% + 6px);
+  left: 0;
+  min-width: 150px;
+  max-width: 220px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: var(--primal-card-solid);
+  border: 1px solid var(--primal-border);
+  color: var(--primal-text);
+  font-size: 10.5px;
+  line-height: 1.35;
+  box-shadow: 0 8px 20px rgba(0, 0, 0, 0.65);
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  z-index: 50;
+  transition: opacity 0.12s ease;
+}
+
+.primal-badge-wrap:hover .primal-badge-tooltip {
+  opacity: 1;
+  visibility: visible;
+}
+
+.primal-kbd {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 26px;
+  padding: 2px 6px;
+  border-radius: 5px;
+  background: rgba(15, 13, 11, 0.85);
+  border: 1px solid var(--primal-border);
+  color: var(--primal-amber-bright);
+  font-family:
+    ui-monospace,
+    SFMono-Regular,
+    Menlo,
+    Monaco,
+    Consolas,
+    monospace;
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1.2;
+}

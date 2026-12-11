@@ -30,6 +30,8 @@ type PlayerDTO struct {
 	CombatTimerLeft float64 `json:"combatTimerLeft,omitempty"`
 	RegenRate       int     `json:"regenRate,omitempty"`
 	IsCrouching     bool    `json:"isCrouching,omitempty"`
+	CanFly          bool    `json:"canFly,omitempty"`
+	IsFlying        bool    `json:"isFlying,omitempty"`
 	PackID          string  `json:"packId,omitempty"`
 	PackInviteFrom  string  `json:"packInviteFrom,omitempty"`
 	PackInviteName  string  `json:"packInviteName,omitempty"`
@@ -160,6 +162,7 @@ type MovePayload struct {
 	Z         float64 `json:"z"`
 	Rotation  float64 `json:"rotation"`
 	AnimState string  `json:"animState"`
+	IsFlying  bool    `json:"isFlying,omitempty"`
 }
 
 type AttackPayload struct {

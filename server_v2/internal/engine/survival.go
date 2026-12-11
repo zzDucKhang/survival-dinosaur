@@ -143,11 +143,39 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 
 func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now time.Time, isRaining bool) {
 	if p.IsDead {
+		p.IsFlying = false
 		return
 	}
+	spec := e.reg.GetSpecies(p.Model)
+	mods := CalcEffectiveModifiers(p)
+	// Đồng bộ trạng thái bay 3D & tiêu hao thể lực khi bay
+	if p.IsFlying {
+		if !p.CanFly || p.IsResting {
+			p.IsFlying = false
+			p.Y = e.world.GetEntityGroundHeight(p.X, p.Z)
+		} else {
+			flyDrain := 1.8
+			if p.AnimState == "run" {
+				flyDrain = 5.5
+			}
+			capMult := 100.0 / math.Max(100.0, spec.MaxStamina)
+			p.Stamina = math.Max(0, p.Stamina-dt*flyDrain*mods.StaminaDrainMult*capMult)
+			if p.Stamina <= 0 {
+				p.IsFlying = false
+				p.Y = e.world.GetEntityGroundHeight(p.X, p.Z)
+			}
+		}
+	} else {
+		staminaRegen := 16.0
+		if p.IsResting {
+			staminaRegen = 40.0
+		}
+		p.Stamina = math.Min(100.0, p.Stamina+dt*staminaRegen)
+	}
+
 	// Cooldown chiêu đặc trưng [V]
 	if !p.Timers.LastSpecial.IsZero() {
-		cd := e.reg.GetSpecies(p.Model).Special.Cooldown
+		cd := spec.Special.Cooldown
 		elapsed := now.Sub(p.Timers.LastSpecial).Seconds()
 		if elapsed < cd {
 			p.SpecialCDLeft = math.Round((cd-elapsed)*10) / 10
@@ -184,7 +212,6 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	}
 
 	// Tiêu hao Đói / Khát (mưa/bão giảm 55% tốc độ tụt khát)
-	mods := CalcEffectiveModifiers(p)
 	inMigration := e.isInMigrationZone(p.X, p.Z)
 	bloodMoon := e.store.WorldEvents.BloodMoonActive
 	drainMult := 1.0
@@ -237,12 +264,12 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		p.RestQuestAccum = 0
 	}
 
-	// Tăng trưởng vòng đời 1% -> 100% ánh xạ Growth 0.28..1.25
+	// Tăng trưởng vòng đời 1% -> 100% ánh xạ Growth 0.28..1.55
 	nearNestStorm := p.IsResting && e.store.Weather == domain.WeatherStorm && e.isNearOwnCompletedNestLocked(p)
 	if p.AgePct < 100.0 && p.Hunger > 20 && p.Thirst > 20 {
-		ageRate := 0.75
+		ageRate := 1.45
 		if p.IsResting {
-			ageRate = 1.25
+			ageRate = 2.20
 		}
 		if nearNestStorm {
 			ageRate *= 2.0

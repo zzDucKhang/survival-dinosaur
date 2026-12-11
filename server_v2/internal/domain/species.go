@@ -33,17 +33,22 @@ type ClientRenderSpec struct {
 }
 
 type SpeciesSpec struct {
-	ID         string           `json:"id"`
-	Name       string           `json:"name"`
-	Species    string           `json:"species"`
-	Diet       string           `json:"diet"`
-	BaseMaxHP  int              `json:"baseMaxHp"`
-	BiteDamage int              `json:"biteDamage"`
-	BleedSec   float64          `json:"bleedSec"`
-	TailMult   float64          `json:"tailMult"`
-	Special    SpecialSkillSpec `json:"special"`
-	Bot        BotBehaviorSpec  `json:"bot"`
-	Client     ClientRenderSpec `json:"client"`
+	ID            string           `json:"id"`
+	Name          string           `json:"name"`
+	Species       string           `json:"species"`
+	Diet          string           `json:"diet"`
+	IsMythic      bool             `json:"isMythic"`
+	CanFly        bool             `json:"canFly"`
+	UnlockCostDNA int              `json:"unlockCostDna"`
+	MythicElement string           `json:"mythicElement"`
+	BaseMaxHP     int              `json:"baseMaxHp"`
+	BiteDamage    int              `json:"biteDamage"`
+	BleedSec      float64          `json:"bleedSec"`
+	TailMult      float64          `json:"tailMult"`
+	MaxStamina    float64          `json:"maxStamina"`
+	Special       SpecialSkillSpec `json:"special"`
+	Bot           BotBehaviorSpec  `json:"bot"`
+	Client        ClientRenderSpec `json:"client"`
 }
 
 func AgePctToGrowth(agePct float64) float64 {
@@ -52,7 +57,7 @@ func AgePctToGrowth(agePct float64) float64 {
 	} else if agePct > 100.0 {
 		agePct = 100.0
 	}
-	return 0.28 + (agePct/100.0)*0.97
+	return 0.28 + ((agePct-1.0)/99.0)*1.27
 }
 
 func ScaleMaxHP(baseHP int, growth float64) int {

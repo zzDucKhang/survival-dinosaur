@@ -17,11 +17,13 @@ import {
 } from "./mapRenderer";
 
 const btnStyle = (active = false): React.CSSProperties => ({
-  background: active ? "rgba(16, 185, 129, 0.28)" : "#1e293b",
+  background: active
+    ? "rgba(217, 119, 6, 0.34)"
+    : "rgba(22, 19, 16, 0.88)",
   border: active
-    ? "1px solid #10b981"
-    : "1px solid rgba(56, 189, 248, 0.45)",
-  color: active ? "#4ade80" : "#7dd3fc",
+    ? "1px solid #f59e0b"
+    : "1px solid rgba(214, 195, 165, 0.24)",
+  color: active ? "#fde68a" : "#e2d8c8",
   padding: "5px 9px",
   borderRadius: "7px",
   fontSize: "11px",
@@ -241,7 +243,7 @@ export const WorldMapModal: React.FC = () => {
       style={{
         position: "fixed",
         inset: 0,
-        background: "rgba(2, 6, 23, 0.86)",
+        background: "rgba(10, 8, 6, 0.84)",
         display: "flex",
         alignItems: "center",
         justifyContent: "center",
@@ -251,13 +253,10 @@ export const WorldMapModal: React.FC = () => {
       }}
     >
       <div
+        className="primal-card"
         onClick={(e) => e.stopPropagation()}
         style={{
-          background: "var(--bg-panel-solid)",
-          border: "1px solid rgba(52, 211, 153, 0.5)",
-          borderRadius: "18px",
           padding: "16px 20px",
-          boxShadow: "var(--shadow-modal)",
           display: "flex",
           flexDirection: "column",
           alignItems: "center",
@@ -279,17 +278,17 @@ export const WorldMapModal: React.FC = () => {
           <div>
             <div
               style={{
-                fontSize: "15px",
+                fontSize: "14.5px",
                 fontWeight: 900,
-                color: "#4ade80",
-                letterSpacing: "1px",
+                color: "var(--primal-amber-bright)",
+                letterSpacing: "0.8px",
               }}
             >
               {WORLD_CONFIG.infiniteWorld
-                ? `🗺️ BẢN ĐỒ THẾ GIỚI VÔ HẠN (${zoomSpan}m × ${zoomSpan}m)`
+                ? `🗺️ BẢN ĐỒ TIỀN SỬ (${zoomSpan}m × ${zoomSpan}m)`
                 : "🗺️ BẢN ĐỒ TOÀN ĐẢO KHỦNG LONG (900m × 900m)"}
             </div>
-            <div style={{ fontSize: "11px", color: "#94a3b8" }}>
+            <div style={{ fontSize: "11px", color: "var(--primal-text-muted)" }}>
               {WORLD_CONFIG.infiniteWorld
                 ? "Kéo chuột để cuộn • Lăn chuột đổi thu phóng • Click trái đặt ghim 📍 • Click phải xóa ghim"
                 : "Click trái để đặt ghim dẫn đường 📍 (hiện cột sáng 3D) • Click phải xóa ghim"}
@@ -358,8 +357,8 @@ export const WorldMapModal: React.FC = () => {
             position: "relative",
             borderRadius: isRound ? "50%" : "12px",
             overflow: "hidden",
-            border: "2px solid rgba(52, 211, 153, 0.55)",
-            boxShadow: "0 0 30px rgba(16, 185, 129, 0.25)",
+            border: "1px solid rgba(214, 195, 165, 0.35)",
+            boxShadow: "0 10px 30px rgba(0, 0, 0, 0.65)",
             flexShrink: 0,
           }}
         >
@@ -391,16 +390,13 @@ export const WorldMapModal: React.FC = () => {
             justifyContent: "space-between",
             alignItems: "center",
             fontSize: "11px",
-            color: "#cbd5e1",
+            color: "var(--primal-text-muted)",
             flexWrap: "wrap",
             gap: "8px",
           }}
         >
-          <div>
-            🟡 Bạn • 🩵 Bầy đàn • 🔴 Người chơi • 🟢 Ăn cỏ • 🟣 Ăn thịt AI • 🩸
-            Vệt máu • ♦️ Thịt
-          </div>
-          <div ref={coordLabelRef} style={{ color: "#fde047", fontWeight: 700 }}>
+          <div>Click trái đặt ghim 📍 • Click phải xóa ghim</div>
+          <div ref={coordLabelRef} style={{ color: "#fde68a", fontWeight: 700 }}>
             {`Vị trí bạn: X ${Math.round(localTransformMutable.x)} | Z ${Math.round(localTransformMutable.z)}`}
           </div>
         </div>

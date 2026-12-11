@@ -1,7 +1,7 @@
 import { localEngineMutable } from "../store/mutableCache";
 import { FallbackTsWorldEngine } from "./wasmFallback";
 import type { IWorldMathEngine, RawRustEngine } from "./wasmTypes";
-import { ChunkTreeCollider } from "./world/treeCollision";
+import { BroadleafTreeCollider, ChunkTreeCollider } from "./world/treeCollision";
 
 export type { IWorldMathEngine } from "./wasmTypes";
 
@@ -92,6 +92,14 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
           hasChunkLocalCoords,
         )
       : null;
+  const broadleafCollider = new BroadleafTreeCollider(
+    () =>
+      typeof inner.get_world_seed === "function"
+        ? Number(inner.get_world_seed())
+        : localEngineMutable.worldSeed,
+    (x, z) => inner.get_terrain_height(x, z),
+    (x, z) => inner.sample_biome_id?.(x, z) ?? 0,
+  );
   const treePushBuf = new Float64Array(2);
 
   const resolveWithTrees = (
@@ -102,6 +110,17 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     if (treeCollider && treeCollider.resolve(out[0], out[2], r, treePushBuf)) {
       reResolve(treePushBuf[0], treePushBuf[1]);
       if (treeCollider.resolve(out[0], out[2], r, treePushBuf)) {
+        out[0] = treePushBuf[0];
+        out[2] = treePushBuf[1];
+        out[1] = Math.max(
+          out[1],
+          inner.get_entity_ground_height(out[0], out[2]),
+        );
+      }
+    }
+    if (broadleafCollider.resolve(out[0], out[2], r, treePushBuf)) {
+      reResolve(treePushBuf[0], treePushBuf[1]);
+      if (broadleafCollider.resolve(out[0], out[2], r, treePushBuf)) {
         out[0] = treePushBuf[0];
         out[2] = treePushBuf[1];
         out[1] = Math.max(

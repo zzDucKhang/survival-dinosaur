@@ -62,6 +62,26 @@ export function calcDinoBodyMetrics(
   };
 }
 
+function normalizeClipStartTimes(gltf: GLTF): GLTF {
+  for (const clip of gltf.animations) {
+    let minT = Infinity;
+    for (const track of clip.tracks) {
+      if (track.times.length > 0 && track.times[0] < minT) {
+        minT = track.times[0];
+      }
+    }
+    if (Number.isFinite(minT) && minT > 0.05) {
+      for (const track of clip.tracks) {
+        for (let i = 0; i < track.times.length; i++) {
+          track.times[i] -= minT;
+        }
+      }
+      clip.resetDuration();
+    }
+  }
+  return gltf;
+}
+
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
   private readonly maxConcurrent = 2;
@@ -122,10 +142,12 @@ export class DinoAssetCache {
             this.queue.push({ key, fileName: spec.fileName, resolve, reject });
             this.drainQueue();
           })
-    ).catch((err) => {
-      sharedGltfCache.delete(key);
-      throw err;
-    });
+    )
+      .then(normalizeClipStartTimes)
+      .catch((err) => {
+        sharedGltfCache.delete(key);
+        throw err;
+      });
     sharedGltfCache.set(key, promise);
     return promise;
   }
@@ -185,7 +207,8 @@ export class DinoAssetCache {
     const copy = mat.clone();
     bindShadowMaterial(copy);
 
-    if (spec.tintColor && "color" in copy && copy.color instanceof THREE.Color) {
+    const preserveOriginalTex = Boolean(spec.isMythic);
+    if (!preserveOriginalTex && spec.tintColor && "color" in copy && copy.color instanceof THREE.Color) {
       copy.color.multiply(new THREE.Color(spec.tintColor));
     }
     if (copy instanceof THREE.MeshStandardMaterial) {
@@ -206,9 +229,12 @@ export class DinoAssetCache {
           Math.min(1, copy.emissive.b + lift * 0.0941),
         );
       }
+      if (!mutationsKey && spec.mythicElement) {
+        applyMythicElementEmissive(copy, spec.mythicElement);
+      }
     }
 
-    if (skinId && !mutationsKey) {
+    if (skinId && !mutationsKey && !preserveOriginalTex) {
       applySkinToMaterial(copy, skinId);
     }
     if (mutationsKey) {
@@ -299,6 +325,14 @@ export class DinoAssetCache {
       mat.dispose();
     }
     this.farMatCache.clear();
+  }
+}
+
+function applyMythicElementEmissive(mat: THREE.MeshStandardMaterial, element: string): void {
+  if (element === "fire") {
+    mat.emissive.add(new THREE.Color("#7c2d12").multiplyScalar(0.24));
+  } else if (element === "shadow") {
+    mat.emissive.add(new THREE.Color("#3b0764").multiplyScalar(0.22));
   }
 }
 

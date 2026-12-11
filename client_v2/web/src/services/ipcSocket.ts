@@ -396,6 +396,7 @@ class DirectGameSocket {
     z: number,
     rotation: number,
     animState: string,
+    isFlying = false,
   ): void {
     this.sendGo("MOVE", {
       x: Math.round(x * 100) / 100,
@@ -403,6 +404,7 @@ class DirectGameSocket {
       z: Math.round(z * 100) / 100,
       rotation: Math.round(rotation * 1000) / 1000,
       animState,
+      isFlying,
     });
   }
 

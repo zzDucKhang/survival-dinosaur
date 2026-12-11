@@ -152,7 +152,7 @@ class InfiniteRegionCache {
       this.requestRegion(viewX, viewZ, viewSpan, curSeed);
     }
 
-    ctx.fillStyle = "#090d16";
+    ctx.fillStyle = "#1b1713";
     ctx.fillRect(0, 0, MAP_PX, MAP_PX);
 
     if (this.canvas && this.hasRegion) {
@@ -162,6 +162,8 @@ class InfiniteRegionCache {
       const offsetX = (this.cachedX - viewX) * pxPerMeter + (MAP_PX - drawSize) * 0.5;
       const offsetY = (this.cachedZ - viewZ) * pxPerMeter + (MAP_PX - drawSize) * 0.5;
       ctx.drawImage(this.canvas, offsetX, offsetY, drawSize, drawSize);
+      ctx.fillStyle = "rgba(27, 23, 19, 0.24)";
+      ctx.fillRect(0, 0, MAP_PX, MAP_PX);
     }
 
     drawInfiniteGrid(ctx, viewX, viewZ, viewSpan);
@@ -189,10 +191,10 @@ function drawInfiniteGrid(
   const minZ = centerZ - span * 0.5;
   const maxZ = centerZ + span * 0.5;
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.09)";
+  ctx.strokeStyle = "rgba(214, 195, 165, 0.12)";
   ctx.lineWidth = 1;
   ctx.font = "600 9.5px ui-monospace, Consolas, monospace";
-  ctx.fillStyle = "rgba(226, 232, 240, 0.55)";
+  ctx.fillStyle = "rgba(214, 195, 165, 0.62)";
 
   for (let gx = Math.ceil(minX / step) * step; gx <= maxX; gx += step) {
     const [sx] = regionWorldToMap(gx, centerZ, centerX, centerZ, span);
@@ -214,7 +216,7 @@ function drawInfiniteGrid(
   }
 
   ctx.font = "700 10px Inter, system-ui, sans-serif";
-  ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+  ctx.fillStyle = "rgba(245, 239, 230, 0.72)";
   ctx.textAlign = "center";
   ctx.fillText("BẮC (N)", MAP_PX / 2, 14);
   ctx.fillText("NAM (S)", MAP_PX / 2, MAP_PX - 6);
@@ -331,8 +333,10 @@ export function getOrBuildTerrainCanvas(precomputedRgba?: Uint8Array | null): HT
     }
   }
   ctx.putImageData(img, 0, 0);
+  ctx.fillStyle = "rgba(27, 23, 19, 0.24)";
+  ctx.fillRect(0, 0, MAP_PX, MAP_PX);
 
-  ctx.strokeStyle = "rgba(255, 255, 255, 0.08)";
+  ctx.strokeStyle = "rgba(214, 195, 165, 0.12)";
   ctx.lineWidth = 1;
   const gridStep = MAP_PX / 6;
   for (let i = 1; i < 6; i++) {
@@ -367,7 +371,7 @@ export function getOrBuildTerrainCanvas(precomputedRgba?: Uint8Array | null): HT
   }
 
   ctx.font = "700 10px Inter, system-ui, sans-serif";
-  ctx.fillStyle = "rgba(226, 232, 240, 0.72)";
+  ctx.fillStyle = "rgba(245, 239, 230, 0.72)";
   ctx.textAlign = "center";
   ctx.fillText("BẮC (N)", MAP_PX / 2, 14);
   ctx.fillText("NAM (S)", MAP_PX / 2, MAP_PX - 6);

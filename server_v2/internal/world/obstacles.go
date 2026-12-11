@@ -120,6 +120,9 @@ func (w *World) ResolveObstacleCollision3D(x, z, entityRadius, stepHeight float6
 		for _, obstacles := range grid {
 			for i := range obstacles {
 				rock := &obstacles[i]
+				if rock.IsTree && rock.Radius <= 0.55 && rock.Radius < entityRadius*0.55 {
+					continue
+				}
 				odx := x - rock.X
 				odz := z - rock.Z
 				distSq := odx*odx + odz*odz

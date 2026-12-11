@@ -12,6 +12,8 @@ import type { GameStore } from "../useGameStore";
 
 export interface VitalsSlice {
   stamina: number;
+  oxygen: number;
+  isInWater: boolean;
   health: number;
   maxHealth: number;
   hunger: number;
@@ -41,6 +43,7 @@ export interface VitalsSlice {
   combatTimerLeft: number;
   regenRate: number;
   isCrouching: boolean;
+  isFlying: boolean;
   packId: string;
   packInviteFrom: string;
   packInviteName: string;
@@ -58,6 +61,8 @@ export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
   set,
 ) => ({
   stamina: 100,
+  oxygen: 100,
+  isInWater: false,
   health: 100,
   maxHealth: 100,
   hunger: 90,
@@ -87,6 +92,7 @@ export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
   combatTimerLeft: 0,
   regenRate: 0,
   isCrouching: false,
+  isFlying: false,
   packId: "",
   packInviteFrom: "",
   packInviteName: "",

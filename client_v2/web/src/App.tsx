@@ -15,6 +15,7 @@ import { TopStatusBar } from "./features/topbar/TopStatusBar";
 import { QuestTracker } from "./features/quests/QuestTracker";
 import { NestPanel } from "./features/nesting/NestPanel";
 import { EvolutionOverlay } from "./features/vitals/EvolutionOverlay";
+import { ActionBar } from "./features/vitals/ActionBar";
 import { VitalsPanel } from "./features/vitals/VitalsPanel";
 import { RadarMinimap } from "./features/radar/RadarMinimap";
 import { ipcSocket } from "./services/ipcSocket";
@@ -55,12 +56,19 @@ export const App: React.FC = () => {
       if (e.code === "Escape") {
         if (st.isMapOpen) st.setMapOpen(false);
         else if (st.isSettingsOpen) st.setSettingsOpen(false);
+        else if (st.showLeaderboard) st.setShowLeaderboard(false);
         else if (st.deathInfo) st.dismissDeathOverlay();
+        else st.setSettingsOpen(true, "graphics");
         return;
       }
       if (e.code === "KeyM" && !e.repeat && !st.isSettingsOpen) {
         e.preventDefault();
         st.toggleMapOpen();
+        return;
+      }
+      if (e.code === "KeyP" && !e.repeat && !st.isSettingsOpen && !st.isMapOpen) {
+        e.preventDefault();
+        st.setShowLeaderboard(!st.showLeaderboard);
         return;
       }
       if (e.code === "Tab") {
@@ -133,6 +141,7 @@ export const App: React.FC = () => {
           <EvolutionOverlay />
           <NestPanel />
           <VitalsPanel />
+          <ActionBar />
           <RadarMinimap />
           <WorldMapModal />
           <LeaderboardModal />

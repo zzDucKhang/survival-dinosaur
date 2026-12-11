@@ -131,6 +131,9 @@ impl ChunkCache {
         for _pass in 0..3 {
             for obstacles in &grid {
                 for rock in obstacles.iter() {
+                    if rock.is_tree && rock.radius <= 0.55 && rock.radius < entity_radius * 0.55 {
+                        continue;
+                    }
                     let odx = x - rock.x;
                     let odz = z - rock.z;
                     let dist_sq = odx * odx + odz * odz;

@@ -101,13 +101,13 @@ export const CombatFeed: React.FC = () => {
     <div
       style={{
         position: "absolute",
-        bottom: "22px",
+        bottom: "132px",
         left: "16px",
         display: "flex",
         flexDirection: "column-reverse",
-        gap: "6px",
+        gap: "5px",
         pointerEvents: "none",
-        maxWidth: "clamp(170px, calc(50vw - 255px), 270px)",
+        maxWidth: "265px",
       }}
     >
       {items.map((item) => (

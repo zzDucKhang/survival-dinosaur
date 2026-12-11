@@ -25,8 +25,9 @@ type chunkFootprint struct {
 }
 
 var (
-	spruceScales = [5]float64{0.95, 1.45, 2.25, 3.20, 4.25}
-	pineScales   = [4]float64{3.2, 5.8, 9.4, 13.0}
+	spruceScales    = [5]float64{0.95, 1.45, 2.25, 3.20, 4.25}
+	pineScales      = [4]float64{3.2, 5.8, 9.4, 13.0}
+	broadleafScales = [4]float64{3.2, 4.6, 6.2, 8.2}
 	spruceTrunks = [3][3]float64{
 		{0.0, 0.0, 0.38},
 		{-0.48, 3.145, 0.30},
@@ -188,6 +189,21 @@ func sampleChunkFootprint(x, z, r float64, seed uint64, waterLevel float64) chun
 	return chunkFootprint{hCenter: hc, hMin: minH, hMax: maxH}
 }
 
+func biomeBroadleafProb(b BiomeId) float64 {
+	switch b {
+	case BiomePineForest:
+		return 0.05
+	case BiomeSwamp:
+		return 0.035
+	case BiomeDesert:
+		return 0.0
+	case BiomeHighlands:
+		return 0.025
+	default: // BiomePlains
+		return 0.06
+	}
+}
+
 func biomePropProbs(b BiomeId) (rockProb, spruceProb, pineProb float64) {
 	switch b {
 	case BiomePineForest:
@@ -331,6 +347,40 @@ func GenerateChunkObstacles(cx, cz int64, cfg domain.WorldConfig) []RockObstacle
 				obstacles = validateAndAppendTreeTrunks(
 					obstacles, x, z, s, maxY, 0.65, biome.ID == BiomeSwamp, cfg, r2, r3, r4, pineTrunks,
 				)
+				continue
+			}
+
+			broadleafProb := biomeBroadleafProb(biome.ID)
+			if broadleafProb > 0 && roleRoll < rockProb+spruceProb+pineProb+broadleafProb {
+				s := broadleafScales[int(r1%4)]
+				minClearance := cfg.WaterLevel + 0.28
+				if biome.ID == BiomeSwamp {
+					minClearance = cfg.WaterLevel + 0.10
+				}
+				maxY := 22.0
+				if biome.ID == BiomeHighlands {
+					maxY = 17.5
+				}
+				h0 := GetTerrainHeightSeeded(x, z, cfg.WorldSeed, cfg.WaterLevel)
+				h1 := GetTerrainHeightSeeded(x-1.2, z, cfg.WorldSeed, cfg.WaterLevel)
+				h2 := GetTerrainHeightSeeded(x+1.2, z, cfg.WorldSeed, cfg.WaterLevel)
+				h3 := GetTerrainHeightSeeded(x, z-1.2, cfg.WorldSeed, cfg.WaterLevel)
+				h4 := GetTerrainHeightSeeded(x, z+1.2, cfg.WorldSeed, cfg.WaterLevel)
+				hMin := math.Min(h0, math.Min(math.Min(h1, h2), math.Min(h3, h4)))
+				hMax := math.Max(h0, math.Max(math.Max(h1, h2), math.Max(h3, h4)))
+				if hMin < minClearance || h0 > maxY || hMax-hMin > 1.45 {
+					continue
+				}
+				radius := math.Max(0.28, 0.095*s)
+				obstacles = append(obstacles, RockObstacle{
+					X:       x,
+					Z:       z,
+					Radius:  radius,
+					BaseY:   hMin,
+					TopY:    hMin + 15.0,
+					GroundY: hMin,
+					IsTree:  true,
+				})
 			}
 		}
 	}

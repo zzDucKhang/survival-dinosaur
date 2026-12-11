@@ -30,6 +30,8 @@ function parseAnim(name: string): AnimState {
       return "swim";
     case "bite":
       return "bite";
+    case "special":
+      return "special";
     case "roar":
       return "roar";
     case "tail":
@@ -55,7 +57,10 @@ export class PlayerMovementController {
   public readonly pos = new THREE.Vector3();
   public rot = 0;
   public stamina = 100;
+  public oxygen = 100;
   public growth = 0.45;
+  public isFlying = false;
+  public verticalVel = 0;
   public restBlend = 0;
   public crouchBlend = 0;
   public desiredAnim: AnimState = "idle";
@@ -83,6 +88,7 @@ export class PlayerMovementController {
   private lastSentZ = 0;
   private lastSentRot = 0;
   private lastSentAnim: AnimState = "idle";
+  private lastSentFlying = false;
 
   constructor(math: IWorldMathEngine) {
     this.math = math;
@@ -94,7 +100,10 @@ export class PlayerMovementController {
     this.pos.set(0, y, 0);
     this.rot = 0;
     this.stamina = 100;
+    this.oxygen = 100;
     this.growth = 0.45;
+    this.isFlying = false;
+    this.verticalVel = 0;
     this.restBlend = 0;
     this.crouchBlend = 0;
     this.desiredAnim = "idle";
@@ -109,10 +118,12 @@ export class PlayerMovementController {
     this.smoothBankRoll = 0;
     this.lastRespawnSeq = 0;
     this.lastAgePct = 15;
+    this.lastSentFlying = false;
     localTransformMutable.x = 0;
     localTransformMutable.y = y;
     localTransformMutable.z = 0;
     localTransformMutable.rot = 0;
+    localTransformMutable.isFlying = false;
   }
 
   public update(
@@ -150,10 +161,14 @@ export class PlayerMovementController {
     rig.setCarryingKind(me?.carryingKind);
     this.growth = Math.max(0.28, me?.growth ?? 0.43);
     const body = calcDinoBodyMetrics(spec.client.targetSize, this.growth);
+    localEngineMutable.playerRadius = body.radius;
     const totalMult = body.visualScale * st.dinoScaleMultiplier;
 
     if (me?.isDead) {
       input.clearMovement();
+      this.isFlying = false;
+      this.verticalVel = 0;
+      localTransformMutable.isFlying = false;
       this.dashLeft = 0;
       this.oneShotLeft = 0;
       localEngineMutable.activeActionAnim = null;
@@ -182,6 +197,20 @@ export class PlayerMovementController {
     const isCrouching = Boolean(me?.isCrouching);
     const hasBoneBreak = (me?.boneBreak ?? 0) > 0;
     const specialCd = me?.specialCd ?? 0;
+    const canFly = Boolean(spec.canFly || me?.canFly);
+
+    input.updateFlightHold(canFly, this.isFlying);
+    if (!canFly || isResting || this.stamina <= 1) {
+      this.isFlying = false;
+      this.verticalVel = 0;
+    } else if (input.consumeTakeoff() && !this.isFlying && this.stamina > 5) {
+      this.isFlying = true;
+      this.pos.y += 1.4;
+      this.verticalVel = 6.5;
+      if (isCrouching) {
+        ipcSocket.sendCrouch(false);
+      }
+    }
 
     // 2. Xử lý kỹ năng đặc trưng [V] & phản ứng trúng đòn
     if (localEngineMutable.lastDamagedAtMs > this.lastHandledHitMs) {
@@ -251,7 +280,7 @@ export class PlayerMovementController {
     const isSprinting =
       !blocked &&
       !isResting &&
-      !isCrouching &&
+      (!isCrouching || this.isFlying) &&
       !hasBoneBreak &&
       input.sprint &&
       (movingFwd || isTurning) &&
@@ -261,7 +290,7 @@ export class PlayerMovementController {
     const prevX = this.pos.x;
     const prevZ = this.pos.z;
 
-    const isSwimming = this.pos.y < WORLD_CONFIG.waterLevel - 0.3;
+    const isSwimming = !this.isFlying && this.pos.y < WORLD_CONFIG.waterLevel - 0.3;
     const swimMult = isSwimming ? 0.72 : 1.0;
 
     if (!isResting && !blocked) {
@@ -282,10 +311,12 @@ export class PlayerMovementController {
         this.smoothSpeed = this.dashSpeed;
       } else {
         const agility = 1.15 - 0.14 * Math.min(1.25, this.growth);
-        const crouchMult = isCrouching ? 0.55 : 1.0;
+        const crouchMult = !this.isFlying && isCrouching ? 0.55 : 1.0;
+        const flySpeedMult = this.isFlying ? (isSprinting ? 1.45 : 1.15) : 1.0;
         const bmCarnivoreMult =
           worldEventsMutable.bloodMoonActive && spec.diet === "carnivore" ? 1.06 : 1.0;
-        const speedMult = liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult;
+        const speedMult =
+          liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult * flySpeedMult;
         if (movingFwd) {
           targetSpeed =
             (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
@@ -306,7 +337,10 @@ export class PlayerMovementController {
             swimMult *
             speedMult;
         }
-        const accel = Math.min(1, dt * liveTuningMutable.accelSmooth);
+        const accelRate = this.isFlying
+          ? Math.min(4.8, liveTuningMutable.accelSmooth * 0.65)
+          : liveTuningMutable.accelSmooth;
+        const accel = Math.min(1, dt * accelRate);
         this.smoothSpeed += (targetSpeed - this.smoothSpeed) * accel;
         if (Math.abs(this.smoothSpeed) > 0.01) {
           this.pos.x += fx * this.smoothSpeed * dt;
@@ -322,62 +356,72 @@ export class PlayerMovementController {
     const targetZ = this.pos.z;
     const intendedStep = Math.hypot(targetX - prevX, targetZ - prevZ);
 
-    // 5. Giải va chạm 3D + trượt tiếp tuyến + lấy góc nghiêng bám dốc 4 điểm chân
-    this.math.resolve_entity_pose_3d(
-      targetX,
-      targetZ,
-      this.rot,
-      body.radius,
-      body.stepHeight,
-      body.halfLen,
-      body.halfWidth,
-      this.poseBuffer,
-    );
-    let rx = this.poseBuffer[0];
-    let targetY = this.poseBuffer[1];
-    let rz = this.poseBuffer[2];
-    let targetPitch = this.poseBuffer[3];
-    let targetRoll = this.poseBuffer[4];
+    // 5. Giải va chạm 3D (chỉ đẩy vật cản mặt đất khi chưa bay cao trên +4m)
+    const rawGroundY = this.math.get_entity_ground_height(targetX, targetZ);
+    const highAirborne = this.isFlying && this.pos.y > rawGroundY + 4.0;
+    let rx = targetX;
+    let targetY = rawGroundY;
+    let rz = targetZ;
+    let targetPitch = 0;
+    let targetRoll = 0;
 
-    const fwdX = Math.sin(this.rot);
-    const fwdZ = Math.cos(this.rot);
-    if (movingFwd && intendedStep > 1e-4) {
-      const actualDx = rx - prevX;
-      const actualDz = rz - prevZ;
-      const forwardAdvance = actualDx * fwdX + actualDz * fwdZ;
-      if (forwardAdvance < intendedStep * 0.25) {
-        const pushX = rx - targetX;
-        const pushZ = rz - targetZ;
-        const pushLen = Math.hypot(pushX, pushZ);
-        if (pushLen > 1e-4) {
-          let tx = -pushZ / pushLen;
-          let tz = pushX / pushLen;
-          if (tx * fwdX + tz * fwdZ < 0) {
-            tx = -tx;
-            tz = -tz;
-          }
-          const slideX = prevX + tx * intendedStep;
-          const slideZ = prevZ + tz * intendedStep;
-          this.math.resolve_entity_pose_3d(
-            slideX,
-            slideZ,
-            this.rot,
-            body.radius,
-            body.stepHeight,
-            body.halfLen,
-            body.halfWidth,
-            this.poseBuffer,
-          );
-          const slideStep = Math.hypot(
-            this.poseBuffer[0] - prevX,
-            this.poseBuffer[2] - prevZ,
-          );
-          if (slideStep > Math.hypot(actualDx, actualDz) + 1e-4) {
-            rx = this.poseBuffer[0];
-            targetY = this.poseBuffer[1];
-            rz = this.poseBuffer[2];
-            targetPitch = this.poseBuffer[3];
-            targetRoll = this.poseBuffer[4];
+    if (!highAirborne) {
+      this.math.resolve_entity_pose_3d(
+        targetX,
+        targetZ,
+        this.rot,
+        body.radius,
+        body.stepHeight,
+        body.halfLen,
+        body.halfWidth,
+        this.poseBuffer,
+      );
+      rx = this.poseBuffer[0];
+      targetY = this.poseBuffer[1];
+      rz = this.poseBuffer[2];
+      targetPitch = this.isFlying ? 0 : this.poseBuffer[3];
+      targetRoll = this.isFlying ? 0 : this.poseBuffer[4];
+
+      const fwdX = Math.sin(this.rot);
+      const fwdZ = Math.cos(this.rot);
+      if (movingFwd && intendedStep > 1e-4) {
+        const actualDx = rx - prevX;
+        const actualDz = rz - prevZ;
+        const forwardAdvance = actualDx * fwdX + actualDz * fwdZ;
+        if (forwardAdvance < intendedStep * 0.25) {
+          const pushX = rx - targetX;
+          const pushZ = rz - targetZ;
+          const pushLen = Math.hypot(pushX, pushZ);
+          if (pushLen > 1e-4) {
+            let tx = -pushZ / pushLen;
+            let tz = pushX / pushLen;
+            if (tx * fwdX + tz * fwdZ < 0) {
+              tx = -tx;
+              tz = -tz;
+            }
+            const slideX = prevX + tx * intendedStep;
+            const slideZ = prevZ + tz * intendedStep;
+            this.math.resolve_entity_pose_3d(
+              slideX,
+              slideZ,
+              this.rot,
+              body.radius,
+              body.stepHeight,
+              body.halfLen,
+              body.halfWidth,
+              this.poseBuffer,
+            );
+            const slideStep = Math.hypot(
+              this.poseBuffer[0] - prevX,
+              this.poseBuffer[2] - prevZ,
+            );
+            if (slideStep > Math.hypot(actualDx, actualDz) + 1e-4) {
+              rx = this.poseBuffer[0];
+              targetY = this.poseBuffer[1];
+              rz = this.poseBuffer[2];
+              targetPitch = this.isFlying ? 0 : this.poseBuffer[3];
+              targetRoll = this.isFlying ? 0 : this.poseBuffer[4];
+            }
           }
         }
       }
@@ -385,6 +429,7 @@ export class PlayerMovementController {
 
     const finalStep = Math.hypot(rx - prevX, rz - prevZ);
     const isHeadOnStuck =
+      !highAirborne &&
       (movingFwd || isTurning) &&
       intendedStep > 1e-4 &&
       finalStep < intendedStep * 0.15;
@@ -396,8 +441,21 @@ export class PlayerMovementController {
 
     const nearWater = this.math.is_near_water(rx, rz);
     const regenRate = isResting ? 40 : nearWater ? 28 : 16;
-    if (isSprinting && !isHeadOnStuck) {
-      this.stamina = Math.max(0, this.stamina - dt * 8.0 * mods.staminaDrainMult);
+    const staminaCapacityMult = 100 / Math.max(100, spec.maxStamina ?? 100);
+    if (this.isFlying) {
+      const flyDrain = isSprinting ? 5.5 : 1.8;
+      this.stamina = Math.max(
+        0,
+        this.stamina - dt * flyDrain * mods.staminaDrainMult * staminaCapacityMult,
+      );
+      if (this.stamina <= 1) {
+        this.isFlying = false;
+      }
+    } else if (isSprinting && !isHeadOnStuck) {
+      this.stamina = Math.max(
+        0,
+        this.stamina - dt * 8.0 * mods.staminaDrainMult * staminaCapacityMult,
+      );
     } else if (!isSprinting) {
       this.stamina = Math.min(100, this.stamina + dt * regenRate);
     }
@@ -407,16 +465,55 @@ export class PlayerMovementController {
       useGameStore.setState({ stamina: roundedStamina });
     }
 
-    const ry =
-      Math.abs(targetY - this.pos.y) > 4.0
-        ? targetY
-        : this.pos.y + (targetY - this.pos.y) * Math.min(1, dt * 16);
+    let ry: number;
+    if (this.isFlying) {
+      const targetVVel = input.flyUpHeld ? 14.0 : input.flyDownHeld ? -15.0 : 0.0;
+      this.verticalVel += (targetVVel - this.verticalVel) * Math.min(1, dt * 8);
+      ry = this.pos.y + this.verticalVel * dt;
+      if (ry > targetY + 55.0) {
+        ry = targetY + 55.0;
+        if (this.verticalVel > 0) this.verticalVel = 0;
+      }
+      if ((input.flyDownHeld && ry <= targetY + 0.35) || ry <= targetY) {
+        ry = targetY;
+        this.verticalVel = 0;
+        if (input.flyDownHeld || this.stamina <= 1) {
+          this.isFlying = false;
+        }
+      }
+    } else {
+      this.verticalVel = 0;
+      ry =
+        Math.abs(targetY - this.pos.y) > 4.0
+          ? targetY
+          : this.pos.y + (targetY - this.pos.y) * Math.min(1, dt * 16);
+    }
 
     this.pos.set(rx, ry, rz);
+
+    const isInWater = !this.isFlying && ry < WORLD_CONFIG.waterLevel - 0.15;
+    if (isInWater) {
+      const oxygenDrain = isSwimming ? (isSprinting ? 6.0 : 3.6) : 1.4;
+      this.oxygen = Math.max(0, this.oxygen - dt * oxygenDrain);
+      if (this.oxygen <= 0) {
+        this.stamina = Math.max(0, this.stamina - dt * 12.0);
+      }
+    } else {
+      this.oxygen = Math.min(100, this.oxygen + dt * 18.0);
+    }
+    const roundedOxygen = Math.round(this.oxygen);
+    if (st.oxygen !== roundedOxygen || st.isInWater !== isInWater) {
+      useGameStore.setState({ oxygen: roundedOxygen, isInWater });
+    }
+
     localTransformMutable.x = rx;
     localTransformMutable.y = ry;
     localTransformMutable.z = rz;
     localTransformMutable.rot = this.rot;
+    localTransformMutable.isFlying = this.isFlying;
+    if (st.isFlying !== this.isFlying) {
+      useGameStore.setState({ isFlying: this.isFlying });
+    }
 
     // 6. Tư thế nghỉ/rón rén & Animation
     this.restBlend += ((isResting ? 1 : 0) - this.restBlend) * Math.min(1, dt * 7);
@@ -619,10 +716,17 @@ export class PlayerMovementController {
       1,
       Math.abs(this.smoothSpeed) / Math.max(1, spec.client.sprintSpeed),
     );
-    const targetBank =
-      -turnInput * speedRatio * liveTuningMutable.turnBankStrength;
+    const bankStrength = this.isFlying ? 0.42 : liveTuningMutable.turnBankStrength;
+    const targetBank = -turnInput * Math.max(this.isFlying ? 0.35 : 0, speedRatio) * bankStrength;
     this.smoothBankRoll +=
       (targetBank - this.smoothBankRoll) * Math.min(1, dt * 8);
+    const airPitch = this.isFlying
+      ? input.flyDownHeld
+        ? 0.24
+        : input.flyUpHeld
+          ? -0.22
+          : 0
+      : 0;
     const limpRoll =
       isLimping && (isMoving || isTurning) ? Math.sin(nowMs * 0.009) * 0.055 : 0;
     rig.setBonePoseInput({
@@ -632,6 +736,7 @@ export class PlayerMovementController {
       isResting,
       isDead: false,
       isSwimming,
+      isFlying: this.isFlying,
       callType: this.activeCallType,
       sniffBlend,
       isLimping,
@@ -645,7 +750,7 @@ export class PlayerMovementController {
       this.restBlend,
       this.crouchBlend,
       extraYaw,
-      targetPitch,
+      targetPitch + airPitch,
       targetRoll + this.smoothBankRoll,
     );
 
@@ -679,9 +784,11 @@ export class PlayerMovementController {
     if (!isResting && this.moveSyncAccum >= 0.05) {
       const changed =
         Math.abs(rx - this.lastSentX) > 0.015 ||
+        Math.abs(ry - (localTransformMutable.y ?? ry)) > 0.015 ||
         Math.abs(rz - this.lastSentZ) > 0.015 ||
         Math.abs(this.rot - this.lastSentRot) > 0.005 ||
-        this.desiredAnim !== this.lastSentAnim;
+        this.desiredAnim !== this.lastSentAnim ||
+        this.isFlying !== this.lastSentFlying;
       if (changed || this.idleHeartbeatAccum >= 0.25) {
         this.moveSyncAccum = 0;
         this.idleHeartbeatAccum = 0;
@@ -689,7 +796,8 @@ export class PlayerMovementController {
         this.lastSentZ = rz;
         this.lastSentRot = this.rot;
         this.lastSentAnim = this.desiredAnim;
-        ipcSocket.sendMove(rx, ry, rz, this.rot, this.desiredAnim);
+        this.lastSentFlying = this.isFlying;
+        ipcSocket.sendMove(rx, ry, rz, this.rot, this.desiredAnim, this.isFlying);
       }
     }
   }

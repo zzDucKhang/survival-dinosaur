@@ -116,7 +116,7 @@ export class ChunkPropPool {
     }
 
     const isRock = layerId === 0 || layerId === 1;
-    const isDetail = layerId >= 4;
+    const isDetail = layerId === 4 || layerId === 5;
     const castShadow = allowShadow && !isDetail;
     const receiveShadow = allowShadow && isRock;
     const renderOrder = isRock ? 1 : 3;
@@ -361,7 +361,7 @@ export class ChunkPropPool {
   public commitBatches(allowShadow: boolean, qualityChanged: boolean): void {
     for (const group of this.layers.values()) {
       const isRock = group.layerId === 0 || group.layerId === 1;
-      const isDetail = group.layerId >= 4;
+      const isDetail = group.layerId === 4 || group.layerId === 5;
 
       for (const b of group.near) {
         if (qualityChanged) {
