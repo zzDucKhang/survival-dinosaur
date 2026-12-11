@@ -6,6 +6,7 @@ import { useGameStore } from "../../store/useGameStore";
 
 interface ActionBtnProps {
   icon: string;
+  label: string;
   hotkey: string;
   title: string;
   active?: boolean;
@@ -17,6 +18,7 @@ interface ActionBtnProps {
 
 const SquareActionBtn: React.FC<ActionBtnProps> = ({
   icon,
+  label,
   hotkey,
   title,
   active = false,
@@ -33,12 +35,13 @@ const SquareActionBtn: React.FC<ActionBtnProps> = ({
     className={`primal-btn${active ? " primal-btn--active" : ""}`}
     style={{
       position: "relative",
-      width: "36px",
-      height: "36px",
-      padding: 0,
+      minWidth: "46px",
+      height: "46px",
+      padding: "3px 4px 2px",
       display: "flex",
+      flexDirection: "column",
       alignItems: "center",
-      justifyContent: "center",
+      justifyContent: "space-between",
       overflow: "hidden",
       opacity: disabled ? 0.52 : 1,
       cursor: disabled ? "not-allowed" : "pointer",
@@ -58,15 +61,27 @@ const SquareActionBtn: React.FC<ActionBtnProps> = ({
         }}
       />
     )}
-    <span style={{ position: "relative", fontSize: "15px", lineHeight: 1 }}>
-      {icon}
+    <span
+      style={{
+        position: "absolute",
+        top: "2px",
+        left: "3px",
+        fontSize: "7.5px",
+        fontWeight: 800,
+        color: active ? "#fef3c7" : "var(--primal-amber-bright)",
+        letterSpacing: "-0.2px",
+        lineHeight: 1,
+        textShadow: "0 1px 2px #000",
+      }}
+    >
+      {hotkey}
     </span>
     {badgeText ? (
       <span
         style={{
           position: "absolute",
-          top: "1px",
-          right: "2px",
+          top: "2px",
+          right: "3px",
           fontSize: "8px",
           fontWeight: 800,
           color: "#fef08a",
@@ -77,20 +92,20 @@ const SquareActionBtn: React.FC<ActionBtnProps> = ({
         {badgeText}
       </span>
     ) : null}
+    <span style={{ position: "relative", fontSize: "15px", lineHeight: 1, marginTop: "7px" }}>
+      {icon}
+    </span>
     <span
       style={{
-        position: "absolute",
-        bottom: "1px",
-        right: "3px",
-        fontSize: "7.5px",
-        fontWeight: 800,
+        position: "relative",
+        fontSize: "8.5px",
+        fontWeight: 700,
         color: active ? "#fef3c7" : "var(--primal-text-muted)",
-        letterSpacing: "-0.2px",
         lineHeight: 1,
-        textShadow: "0 1px 2px #000",
+        whiteSpace: "nowrap",
       }}
     >
-      {hotkey}
+      {label}
     </span>
   </button>
 );
@@ -203,6 +218,7 @@ export const ActionBar: React.FC = () => {
       >
         <SquareActionBtn
           icon="🦷"
+          label="Cắn"
           hotkey="LMB"
           title="Cắn (Chuột trái / Space / F)"
           disabled={isResting}
@@ -212,6 +228,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="🦎"
+          label="Đuôi"
           hotkey="E"
           title="Quất đuôi (Phím E)"
           disabled={isResting}
@@ -221,6 +238,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="⚡"
+          label="Chiêu"
           hotkey="V"
           title={`${dino.special.name} [V]: ${dino.special.desc}`}
           active={canUseSpecial}
@@ -234,8 +252,17 @@ export const ActionBar: React.FC = () => {
             soundEngine.playSpecial();
           })}
         />
+        <span
+          style={{
+            width: "1px",
+            height: "28px",
+            background: "var(--primal-border)",
+            margin: "0 2px",
+          }}
+        />
         <SquareActionBtn
           icon="🍖"
+          label="Ăn/Uống"
           hotkey="G"
           title="Ăn / Uống / Nhặt vật liệu tổ (Phím G)"
           disabled={isResting}
@@ -245,6 +272,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="🦴"
+          label="Tha mồi"
           hotkey="X"
           title="Mang / Thả chiến lợi phẩm (Phím X)"
           active={holdingBuildMat}
@@ -255,6 +283,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon={isResting ? (canExitRest ? "✅" : "🔒") : "💤"}
+          label={isResting ? "Dậy" : "Nghỉ"}
           hotkey="H"
           title={
             isResting
@@ -282,6 +311,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="👃"
+          label="Đánh hơi"
           hotkey="Q"
           title="Đánh hơi thức ăn, nước & vệt máu (Phím Q)"
           active={scentRemaining > 0}
@@ -292,6 +322,7 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="👁️"
+          label="Mắt đêm"
           hotkey="N"
           title="Tầm nhìn Ban Đêm (Phím N)"
           active={nightVision}
@@ -299,7 +330,8 @@ export const ActionBar: React.FC = () => {
         />
         <SquareActionBtn
           icon="🪺"
-          hotkey="🪺"
+          label="Làm tổ"
+          hotkey="100%"
           title={
             agePct >= 100
               ? "Quản lý Tổ & Ấp trứng"

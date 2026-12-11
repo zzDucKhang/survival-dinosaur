@@ -19,6 +19,8 @@ export const TopStatusBar: React.FC = () => {
   const toggleMapOpen = useGameStore((s) => s.toggleMapOpen);
   const showLeaderboard = useGameStore((s) => s.showLeaderboard);
   const setShowLeaderboard = useGameStore((s) => s.setShowLeaderboard);
+  const showHelp = useGameStore((s) => s.showHelp);
+  const toggleHelp = useGameStore((s) => s.toggleHelp);
   const worldEvents = useGameStore((s) => s.worldEvents);
   const migrationZone = useGameStore((s) => s.migrationZone);
 
@@ -152,6 +154,15 @@ export const TopStatusBar: React.FC = () => {
         style={compactBtnStyle}
       >
         🐾 <span style={kbdHintStyle}>P</span>
+      </button>
+      <button
+        type="button"
+        onClick={handleBtn(toggleHelp)}
+        title="Bảng hướng dẫn phím tắt cho người mới"
+        className={`primal-btn${showHelp ? " primal-btn--active" : ""}`}
+        style={compactBtnStyle}
+      >
+        ❓ <span style={kbdHintStyle}>Phím</span>
       </button>
       <button
         type="button"
