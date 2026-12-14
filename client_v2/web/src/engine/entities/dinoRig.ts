@@ -13,6 +13,7 @@ import {
 } from "./dinoAnimMatcher";
 import { DinoBoneRig } from "./dinoBoneRig";
 import { DinoAssetCache } from "./dinoMaterials";
+import { computeActionTimeScale, type StrideInput } from "./dinoStride";
 
 export { DinoAssetCache } from "./dinoMaterials";
 export type AnimVariant =
@@ -97,6 +98,7 @@ export class DinoRig {
   private desiredAnim: AnimState = "idle";
   private desiredSpeed = 1;
   private desiredVariant: AnimVariant = "default";
+  private desiredStride: StrideInput | null = null;
   private lookYaw = 0;
   private lookPitch = 0;
   private turnInput = 0;
@@ -467,10 +469,12 @@ export class DinoRig {
     state: AnimState,
     speed = 1,
     variant: AnimVariant = "default",
+    stride: StrideInput | null = null,
   ): void {
     this.desiredAnim = state;
     this.desiredSpeed = speed;
     this.desiredVariant = variant;
+    this.desiredStride = stride;
     this.applyAnimation(state, speed, variant, false);
   }
 
@@ -486,6 +490,8 @@ export class DinoRig {
       const va = this.variantActions.get(variant);
       if (va) return { action: va, finalSpeed: speed, isReverseRest: false };
     }
+    const isLocomotion = state === "walk" || state === "run" || state === "swim";
+    const stride = this.desiredStride;
     if (state === "walk" && variant !== "default") {
       const key =
         variant === "back"
@@ -502,7 +508,12 @@ export class DinoRig {
                     ? "walkRight"
                     : "";
       const va = key ? this.variantActions.get(key) : undefined;
-      if (va) return { action: va, finalSpeed: Math.abs(speed), isReverseRest: false };
+      if (va) {
+        const finalSpeed = stride
+          ? computeActionTimeScale(stride, va.getClip().duration, 1.0, variant)
+          : Math.abs(speed);
+        return { action: va, finalSpeed, isReverseRest: false };
+      }
     }
     if (state === "run" && variant !== "default") {
       const key =
@@ -514,7 +525,12 @@ export class DinoRig {
               ? "runRight"
               : "";
       const va = key ? this.variantActions.get(key) : undefined;
-      if (va) return { action: va, finalSpeed: speed, isReverseRest: false };
+      if (va) {
+        const finalSpeed = stride
+          ? computeActionTimeScale(stride, va.getClip().duration, 1.0, variant)
+          : speed;
+        return { action: va, finalSpeed, isReverseRest: false };
+      }
     }
     const effectiveState =
       this.speciesId === "tarisland_dragon" &&
@@ -524,9 +540,22 @@ export class DinoRig {
         : state;
     const entry = this.actions.get(effectiveState);
     if (!entry) return null;
+
+    if (isLocomotion && stride) {
+      const finalSpeed = computeActionTimeScale(
+        stride,
+        entry.action.getClip().duration,
+        entry.speedMult,
+        variant,
+      );
+      return {
+        action: entry.action,
+        finalSpeed,
+        isReverseRest: false,
+      };
+    }
+
     let wyvernWingSpeed = 1.0;
-    const isLocomotion =
-      state === "idle" || state === "walk" || state === "run" || state === "swim";
     if (isLocomotion && this.speciesId === "mega_wyvern") {
       if (this.boneFlying) {
         wyvernWingSpeed =

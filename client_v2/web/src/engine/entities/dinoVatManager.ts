@@ -3,7 +3,7 @@ import type { AnimState } from "../../types";
 import type { DinoAssetCache } from "./dinoMaterials";
 import { type BakedSpeciesVat, bakeSpeciesVat } from "./dinoVatBaker";
 
-const MAX_VAT_PER_SPECIES = 64;
+const MAX_VAT_PER_SPECIES = 128;
 
 interface SpeciesVatPool {
   status: "loading" | "ready" | "unsupported";
@@ -54,7 +54,7 @@ export class DinoVatManager {
   }
 
   public isReady(speciesId: string, activeBotCount = 0): boolean {
-    if (activeBotCount < 16) {
+    if (activeBotCount < 6) {
       return false;
     }
     const key = speciesId.toLowerCase();
@@ -157,6 +157,8 @@ export class DinoVatManager {
       if (norm) geom.setAttribute("normal", norm);
       const uvAttr = part.baseGeom.getAttribute("uv");
       if (uvAttr) geom.setAttribute("uv", uvAttr);
+      const uv1Attr = part.baseGeom.getAttribute("uv1");
+      if (uv1Attr) geom.setAttribute("uv1", uv1Attr);
       geom.setAttribute("aVertIdx", part.baseGeom.getAttribute("aVertIdx"));
       geom.setAttribute("aVatPose", poseAttr);
       geom.setAttribute("aVatAnim", animAttr);
@@ -197,6 +199,7 @@ export class DinoVatManager {
     extraYaw: number,
     anim: AnimState,
     phaseOffset: number,
+    animSpeed?: number,
   ): boolean {
     const pool = this.pools.get(speciesId.toLowerCase());
     if (!pool || pool.status !== "ready" || !pool.baked) return false;
@@ -212,7 +215,10 @@ export class DinoVatManager {
     pool.animData[o] = rot + pool.baked.explicitYaw + extraYaw;
     pool.animData[o + 1] = animToClipIndex(anim);
     pool.animData[o + 2] = phaseOffset;
-    pool.animData[o + 3] = animToSpeed(anim);
+    pool.animData[o + 3] =
+      animSpeed !== undefined && Number.isFinite(animSpeed)
+        ? animSpeed
+        : animToSpeed(anim);
     return true;
   }
 

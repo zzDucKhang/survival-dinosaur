@@ -14,6 +14,7 @@ import { useGameStore } from "../../store/useGameStore";
 import type { AnimState } from "../../types";
 import { calcDinoBodyMetrics } from "../entities/dinoMaterials";
 import type { AnimVariant, DinoRig } from "../entities/dinoRig";
+import type { StrideInput } from "../entities/dinoStride";
 import { floatingOrigin } from "../floatingOrigin";
 import type { CombatFxManager } from "../vfx/combatFx";
 import type { IWorldMathEngine } from "../wasmBridge";
@@ -85,10 +86,12 @@ export class PlayerMovementController {
   private hintCheckAccum = 0;
   private scentUiAccum = 0;
   private lastSentX = 0;
+  private lastSentY = 0;
   private lastSentZ = 0;
   private lastSentRot = 0;
   private lastSentAnim: AnimState = "idle";
   private lastSentFlying = false;
+  private flyTakeoffGrace = 0;
 
   constructor(math: IWorldMathEngine) {
     this.math = math;
@@ -118,7 +121,11 @@ export class PlayerMovementController {
     this.smoothBankRoll = 0;
     this.lastRespawnSeq = 0;
     this.lastAgePct = 15;
+    this.lastSentX = 0;
+    this.lastSentY = y;
+    this.lastSentZ = 0;
     this.lastSentFlying = false;
+    this.flyTakeoffGrace = 0;
     localTransformMutable.x = 0;
     localTransformMutable.y = y;
     localTransformMutable.z = 0;
@@ -199,14 +206,17 @@ export class PlayerMovementController {
     const specialCd = me?.specialCd ?? 0;
     const canFly = Boolean(spec.canFly || me?.canFly);
 
+    if (this.flyTakeoffGrace > 0) {
+      this.flyTakeoffGrace = Math.max(0, this.flyTakeoffGrace - dt);
+    }
     input.updateFlightHold(canFly, this.isFlying);
     if (!canFly || isResting || this.stamina <= 1) {
       this.isFlying = false;
-      this.verticalVel = 0;
     } else if (input.consumeTakeoff() && !this.isFlying && this.stamina > 5) {
       this.isFlying = true;
+      this.flyTakeoffGrace = 0.25;
       this.pos.y += 1.4;
-      this.verticalVel = 6.5;
+      this.verticalVel = 7.5;
       if (isCrouching) {
         ipcSocket.sendCrouch(false);
       }
@@ -474,12 +484,24 @@ export class PlayerMovementController {
         ry = targetY + 55.0;
         if (this.verticalVel > 0) this.verticalVel = 0;
       }
-      if ((input.flyDownHeld && ry <= targetY + 0.35) || ry <= targetY) {
+      if (
+        (input.flyDownHeld && ry <= targetY + 0.35) ||
+        (this.flyTakeoffGrace <= 0 && !input.flyUpHeld && ry <= targetY + 0.03)
+      ) {
         ry = targetY;
         this.verticalVel = 0;
-        if (input.flyDownHeld || this.stamina <= 1) {
-          this.isFlying = false;
-        }
+        this.isFlying = false;
+      } else if (ry < targetY) {
+        ry = targetY;
+        if (this.verticalVel < 0) this.verticalVel = 0;
+      }
+    } else if (this.pos.y > targetY + 0.15) {
+      // Rơi/lượn mượt xuống mặt đất khi hết thể lực trên không thay vì dịch chuyển tức thời
+      this.verticalVel = Math.max(-28.0, this.verticalVel - 24.0 * dt);
+      ry = this.pos.y + this.verticalVel * dt;
+      if (ry <= targetY) {
+        ry = targetY;
+        this.verticalVel = 0;
       }
     } else {
       this.verticalVel = 0;
@@ -560,17 +582,25 @@ export class PlayerMovementController {
       localEngineMutable.activeActionAnim = null;
       localEngineMutable.activeActionRemaining = 0;
       const suppressRun = isHeadOnStuck && this.blockedAnimHold >= 0.12;
-      this.desiredAnim = isSwimming
-        ? "swim"
-        : suppressRun
-          ? finalStep > 1e-4
-            ? "walk"
-            : "idle"
-          : isMoving || isTurning
-            ? isSprinting
-              ? "run"
-              : "walk"
-            : "idle";
+      this.desiredAnim = this.isFlying
+        ? spec.id === "tarisland_dragon"
+          ? "run"
+          : isSprinting
+            ? "run"
+            : isMoving || isTurning
+              ? "walk"
+              : "idle"
+        : isSwimming
+          ? "swim"
+          : suppressRun
+            ? finalStep > 1e-4
+              ? "walk"
+              : "idle"
+            : isMoving || isTurning
+              ? isSprinting
+                ? "run"
+                : "walk"
+              : "idle";
 
       if (this.desiredAnim === "idle") {
         if (sniffBlend > 0.1 && spec.animClips?.sniff) {
@@ -634,7 +664,11 @@ export class PlayerMovementController {
       this.animSpeed = baseAnimSpeed;
     }
 
-    if (combatFx && (isSprinting || this.dashLeft > 0 || (isSwimming && (isMoving || isTurning)))) {
+    if (
+      combatFx &&
+      !this.isFlying &&
+      (isSprinting || this.dashLeft > 0 || (isSwimming && (isMoving || isTurning)))
+    ) {
       combatFx.spawnFootDust(
         rx,
         isSwimming ? WORLD_CONFIG.waterLevel : ry,
@@ -666,7 +700,11 @@ export class PlayerMovementController {
     }
 
     // Bụi dưới chân khi chạy nhanh / lướt / gãy xương di chuyển, và giọt máu khi chảy máu
-    if (!isSwimming && (isSprinting || this.dashLeft > 0 || (hasBoneBreak && (isMoving || isTurning)))) {
+    if (
+      !this.isFlying &&
+      !isSwimming &&
+      (isSprinting || this.dashLeft > 0 || (hasBoneBreak && (isMoving || isTurning)))
+    ) {
       this.dustAccum += dt;
       const dustInterval = this.dashLeft > 0 ? 0.08 : 0.22;
       if (this.dustAccum >= dustInterval) {
@@ -742,7 +780,24 @@ export class PlayerMovementController {
       isLimping,
       limpRoll,
     });
-    rig.setAnimation(this.desiredAnim, this.animSpeed, animVariant);
+    const actualSpeed = finalStep / Math.max(0.001, dt);
+    const turnRate = isTurning ? spec.client.turnSpeed * 1.25 * (hasBoneBreak ? 0.7 : 1.0) : 0;
+    const strideInput: StrideInput = {
+      speciesId: spec.id,
+      anim: this.desiredAnim,
+      actualSpeed,
+      turnRate,
+      visualMult: totalMult,
+      isMoving,
+      movingBack,
+      isTurning,
+      isSprinting,
+      isCrouching,
+      isLimping: hasBoneBreak,
+      isFlying: this.isFlying,
+      isSwimming,
+    };
+    rig.setAnimation(this.desiredAnim, this.animSpeed, animVariant, strideInput);
     const visualDt = nowMs < localEngineMutable.hitStopUntilMs ? dt * 0.08 : dt;
     rig.updateVisual(
       visualDt,
@@ -784,7 +839,7 @@ export class PlayerMovementController {
     if (!isResting && this.moveSyncAccum >= 0.05) {
       const changed =
         Math.abs(rx - this.lastSentX) > 0.015 ||
-        Math.abs(ry - (localTransformMutable.y ?? ry)) > 0.015 ||
+        Math.abs(ry - this.lastSentY) > 0.015 ||
         Math.abs(rz - this.lastSentZ) > 0.015 ||
         Math.abs(this.rot - this.lastSentRot) > 0.005 ||
         this.desiredAnim !== this.lastSentAnim ||
@@ -793,6 +848,7 @@ export class PlayerMovementController {
         this.moveSyncAccum = 0;
         this.idleHeartbeatAccum = 0;
         this.lastSentX = rx;
+        this.lastSentY = ry;
         this.lastSentZ = rz;
         this.lastSentRot = this.rot;
         this.lastSentAnim = this.desiredAnim;

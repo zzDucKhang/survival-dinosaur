@@ -7,6 +7,7 @@ import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import { calcDinoBodyMetrics, DinoAssetCache } from "./dinoMaterials";
 import { DinoRig } from "./dinoRig";
+import { computeStrideFrequency, type StrideInput } from "./dinoStride";
 import { DinoVatManager } from "./dinoVatManager";
 
 const VAT_ENTER_DIST_SQ = 68 * 68;
@@ -27,12 +28,18 @@ interface RemoteEntry {
   rig: DinoRig | null;
   speciesId: string;
   wasCulled: boolean;
+  culledSince: number;
   usingVat: boolean;
   phaseOffset: number;
   x: number;
   y: number;
   z: number;
   rot: number;
+  prevX: number;
+  prevZ: number;
+  prevRot: number;
+  smoothSpeed: number;
+  smoothTurnRate: number;
   snapshots: RemoteSnapshot[];
   lastSampleX: number;
   lastSampleZ: number;
@@ -119,6 +126,7 @@ export class DinoEntityManager {
   private readonly projScreenMat = new THREE.Matrix4();
   private readonly testSphere = new THREE.Sphere(new THREE.Vector3(), 6);
   private readonly tiltBuffer = new Float32Array(2);
+  private lastPruneMs = 0;
 
   constructor(
     scene: THREE.Scene,
@@ -191,6 +199,16 @@ export class DinoEntityManager {
     const now = performance.now();
     this.vat.beginFrame();
 
+    if (now - this.lastPruneMs > 2500) {
+      this.lastPruneMs = now;
+      const killMap = localEngineMutable.recentKillTargets;
+      for (const k in killMap) {
+        if (now - killMap[k] > 5000) {
+          delete killMap[k];
+        }
+      }
+    }
+
     for (let i = this.dyingRigs.length - 1; i >= 0; i--) {
       const d = this.dyingRigs[i];
       d.elapsed += dt;
@@ -244,12 +262,18 @@ export class DinoEntityManager {
         rig: null,
         speciesId,
         wasCulled: false,
+        culledSince: 0,
         usingVat: false,
         phaseOffset: hashPhase(id),
         x: p.x,
         y: startY,
         z: p.z,
         rot: p.rot,
+        prevX: p.x,
+        prevZ: p.z,
+        prevRot: p.rot,
+        smoothSpeed: 0,
+        smoothTurnRate: 0,
         snapshots: [{ t: now, x: p.x, y: startY, z: p.z, rot: p.rot }],
         lastSampleX: p.x,
         lastSampleZ: p.z,
@@ -300,10 +324,17 @@ export class DinoEntityManager {
       const cullDist = isPackmate ? 220 : baseCull;
 
       if (distSq > cullDist * cullDist) {
+        if (!entry.wasCulled) {
+          entry.culledSince = now;
+        } else if (entry.rig && now - entry.culledSince > 4000) {
+          entry.rig.dispose(this.scene);
+          entry.rig = null;
+        }
         if (entry.rig) entry.rig.root.visible = false;
         entry.wasCulled = true;
         continue;
       }
+      entry.culledSince = 0;
 
       if (p.isDead) {
         if (entry.rig && !entry.movedToDying) {
@@ -319,8 +350,9 @@ export class DinoEntityManager {
       const snapY =
         typeof p.y === "number" && Number.isFinite(p.y) ? p.y : entry.cachedGroundY;
       const wasCulled = entry.wasCulled;
-      const teleported =
-        !lastSnap || Math.hypot(p.x - lastSnap.x, p.z - lastSnap.z) > 22;
+      const dxSnap = lastSnap ? p.x - lastSnap.x : 0;
+      const dzSnap = lastSnap ? p.z - lastSnap.z : 0;
+      const teleported = !lastSnap || dxSnap * dxSnap + dzSnap * dzSnap > 22 * 22;
 
       if (wasCulled || teleported) {
         entry.wasCulled = false;
@@ -329,6 +361,11 @@ export class DinoEntityManager {
         entry.x = p.x;
         entry.z = p.z;
         entry.rot = p.rot;
+        entry.prevX = p.x;
+        entry.prevZ = p.z;
+        entry.prevRot = p.rot;
+        entry.smoothSpeed = 0;
+        entry.smoothTurnRate = 0;
       } else {
         if (
           Math.abs(p.x - lastSnap.x) > 1e-4 ||
@@ -377,10 +414,12 @@ export class DinoEntityManager {
         }
       }
 
+      const dxMove = entry.x - entry.lastSampleX;
+      const dzMove = entry.z - entry.lastSampleZ;
       const moved =
         wasCulled ||
         teleported ||
-        Math.hypot(entry.x - entry.lastSampleX, entry.z - entry.lastSampleZ) > 0.08;
+        dxMove * dxMove + dzMove * dzMove > 0.08 * 0.08;
       const rotated =
         wasCulled ||
         teleported ||
@@ -424,11 +463,48 @@ export class DinoEntityManager {
       const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
       const showHp = now < entry.combatShowUntil && curHp > 0;
 
+      if (dt > 1e-4 && !wasCulled && !teleported) {
+        const vRaw = Math.hypot(entry.x - entry.prevX, entry.z - entry.prevZ) / dt;
+        let dRot = (entry.rot - entry.prevRot) % (Math.PI * 2);
+        if (dRot > Math.PI) dRot -= Math.PI * 2;
+        if (dRot < -Math.PI) dRot += Math.PI * 2;
+        const wRaw = Math.abs(dRot) / dt;
+        entry.prevX = entry.x;
+        entry.prevZ = entry.z;
+        entry.prevRot = entry.rot;
+        if (vRaw <= spec.client.sprintSpeed * 2.2) {
+          const alpha = 1 - Math.exp(-dt / 0.125);
+          entry.smoothSpeed += (vRaw - entry.smoothSpeed) * alpha;
+          entry.smoothTurnRate += (wRaw - entry.smoothTurnRate) * alpha;
+        }
+      }
+      const remoteSpeed = entry.smoothSpeed < 0.05 ? 0 : entry.smoothSpeed;
+      const remoteTurnRate = entry.smoothTurnRate < 0.05 ? 0 : entry.smoothTurnRate;
+      const remoteStride: StrideInput = {
+        speciesId: entry.speciesId,
+        anim,
+        actualSpeed: remoteSpeed,
+        turnRate: remoteTurnRate,
+        visualMult,
+        isMoving: remoteSpeed >= 0.08,
+        movingBack: false,
+        isTurning: remoteTurnRate >= 0.15,
+        isSprinting: anim === "run",
+        isCrouching: Boolean(p.isCrouching),
+        isLimping: (p.boneBreak ?? 0) > 0,
+        isFlying: Boolean(p.isFlying),
+        isSwimming: anim === "swim",
+      };
+      const vatFreqHz = computeStrideFrequency(remoteStride).frequencyHz;
+
       // Vùng đệm trễ (hysteresis): vào VAT tại > 68m, thoát VAT tại < 60m
       const vatEligibleAnim = anim === "idle" || anim === "walk" || anim === "run";
+      const hasCustomAppearance =
+        Boolean(p.skinId) || Boolean(p.mutations && p.mutations.length > 0);
       const wantVat =
         !showHp &&
         !p.isResting &&
+        !hasCustomAppearance &&
         vatEligibleAnim &&
         (entry.usingVat ? distSq > VAT_EXIT_DIST_SQ : distSq > VAT_ENTER_DIST_SQ);
 
@@ -445,6 +521,7 @@ export class DinoEntityManager {
           extraYaw,
           anim,
           entry.phaseOffset,
+          anim === "idle" ? 0.45 : vatFreqHz,
         )
       ) {
         entry.usingVat = true;
@@ -500,7 +577,9 @@ export class DinoEntityManager {
         isSwimming: anim === "swim",
         isFlying: Boolean(p.isFlying),
       });
-      rig.setAnimation(anim, p.isResting ? 0.4 : 1.0);
+      const remoteVariant =
+        p.isCrouching && (anim === "walk" || anim === "run") ? "crouch" : "default";
+      rig.setAnimation(anim, p.isResting ? 0.4 : 1.0, remoteVariant, remoteStride);
       let animDt = dt;
       if (distSq > 26 * 26) {
         const stepInterval = distSq > 50 * 50 ? 0.066 : 0.033;

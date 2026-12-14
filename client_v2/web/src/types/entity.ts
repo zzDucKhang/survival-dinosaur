@@ -70,6 +70,7 @@ export interface ClientDinoParams {
   walkSpeed: number;
   sprintSpeed: number;
   backSpeed: number;
+  strideMult?: number;
 }
 
 export interface DinoSpec {
@@ -115,6 +116,8 @@ export interface DinoSlotSnapshot {
   model: string;
   name: string;
   skinId?: string;
+  level?: number;
+  xpPct?: number;
   agePct: number;
   generation: number;
   mutations?: string[];
@@ -133,6 +136,19 @@ export interface AccountProfile {
   unlockedSkins: string[];
   maxSlots: number;
   slots: DinoSlotSnapshot[];
+}
+
+export interface RosterEntry {
+  id: string;
+  name: string;
+  model: DinoModelType;
+  diet?: DietType;
+  growth: number;
+  hp: number;
+  maxHp: number;
+  kills?: number;
+  isResting?: boolean;
+  packId?: string;
 }
 
 export interface PlayerData {
@@ -169,6 +185,8 @@ export interface PlayerData {
   isDead?: boolean;
   isAi?: boolean;
   aiState?: string;
+  level?: number;
+  xpPct?: number;
   agePct?: number;
   generation?: number;
   mutations?: string[];

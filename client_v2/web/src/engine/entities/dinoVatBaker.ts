@@ -52,6 +52,8 @@ function createVatMaterial(
   texH: number,
   rowsPerFrame: number,
   uTime: FloatUniformNode,
+  tintColor?: string,
+  isMythic?: boolean,
 ): MeshLambertNodeMaterial {
   const std = srcMat as THREE.MeshStandardMaterial;
   const aVertIdx = attribute("aVertIdx", "float");
@@ -86,8 +88,16 @@ function createVatMaterial(
   const wnx = normalLocal.x.mul(cy).add(normalLocal.z.mul(sy));
   const wnz = normalLocal.z.mul(cy).sub(normalLocal.x.mul(sy));
 
+  const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
+  if (!isMythic && tintColor) {
+    baseColor.multiply(new THREE.Color(tintColor));
+  }
+  if (std.map) {
+    std.map.colorSpace = THREE.SRGBColorSpace;
+  }
+
   const mat = new MeshLambertNodeMaterial({
-    color: std.color ? std.color.clone() : new THREE.Color(0xffffff),
+    color: baseColor,
     map: std.map ?? null,
     alphaTest: std.alphaTest ?? 0,
     transparent: false,
@@ -210,6 +220,8 @@ export function bakeSpeciesVat(
     if (normAttr) baseGeom.setAttribute("normal", normAttr);
     const uvAttr = sm.geometry.getAttribute("uv");
     if (uvAttr) baseGeom.setAttribute("uv", uvAttr);
+    const uv1Attr = sm.geometry.getAttribute("uv1");
+    if (uv1Attr) baseGeom.setAttribute("uv1", uv1Attr);
     if (sm.geometry.index) baseGeom.setIndex(sm.geometry.index);
 
     const vertIndices = new Float32Array(vertCount);
@@ -217,7 +229,16 @@ export function bakeSpeciesVat(
     baseGeom.setAttribute("aVertIdx", new THREE.BufferAttribute(vertIndices, 1));
 
     const srcMat = Array.isArray(sm.material) ? sm.material[0] : sm.material;
-    const mat = createVatMaterial(srcMat, vatTex, texW, texH, rowsPerFrame, uTime);
+    const mat = createVatMaterial(
+      srcMat,
+      vatTex,
+      texW,
+      texH,
+      rowsPerFrame,
+      uTime,
+      spec.tintColor,
+      spec.isMythic,
+    );
     parts.push({ baseGeom, material: mat, vatTexture: vatTex });
   }
 

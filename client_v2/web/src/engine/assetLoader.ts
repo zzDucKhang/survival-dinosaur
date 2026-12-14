@@ -1,6 +1,7 @@
 import { GLTFLoader } from "three/examples/jsm/loaders/GLTFLoader.js";
 import { KTX2Loader } from "three/examples/jsm/loaders/KTX2Loader.js";
 import { MeshoptDecoder } from "three/examples/jsm/libs/meshopt_decoder.module.js";
+import { registerGltfExtensions } from "./gltfExtensions";
 import type { GameRenderer } from "./rendererFactory";
 
 export interface AssetLoaderBundle {
@@ -22,6 +23,7 @@ export function createAssetLoaders(renderer: GameRenderer): AssetLoaderBundle {
   const gltfLoader = new GLTFLoader();
   gltfLoader.setKTX2Loader(ktx2Loader);
   gltfLoader.setMeshoptDecoder(MeshoptDecoder);
+  registerGltfExtensions(gltfLoader);
 
   return {
     gltfLoader,

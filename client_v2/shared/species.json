@@ -5,7 +5,6 @@
     "species": "Tyrannosaurus Rex (Adult)",
     "diet": "carnivore",
     "fileName": "t-rex.glb",
-    "tintColor": "#c8b5a0",
     "badge": "ĂN THỊT",
     "icon": "🦖",
     "description": "Bạo chúa đỉnh chuỗi thức ăn (203 HP), cú cắn gây chảy máu nặng.",
@@ -224,7 +223,8 @@
       "turnSpeed": 3.6,
       "walkSpeed": 8.2,
       "sprintSpeed": 15.8,
-      "backSpeed": 6.0
+      "backSpeed": 6.0,
+      "strideMult": 1.45
     },
     "animClips": {
       "idle": "idle",

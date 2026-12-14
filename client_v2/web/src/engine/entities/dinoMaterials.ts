@@ -4,6 +4,7 @@ import { GLTFLoader, type GLTF } from "three/examples/jsm/loaders/GLTFLoader.js"
 import { getDinoSpec } from "../../config/species";
 import { liveTuningMutable } from "../../store/liveTuning";
 import type { GraphicsQuality } from "../../types";
+import { registerGltfExtensions } from "../gltfExtensions";
 import { bindShadowMaterial } from "../world/shadowCascades";
 
 const sharedGltfCache = new Map<string, Promise<GLTF>>();
@@ -21,10 +22,12 @@ export function preloadSpecies(speciesId: string): Promise<GLTF> {
     if (!fallbackGltfLoader) {
       fallbackGltfLoader = new GLTFLoader();
       fallbackGltfLoader.setMeshoptDecoder(MeshoptDecoder);
+      registerGltfExtensions(fallbackGltfLoader);
     }
     const spec = getDinoSpec(key);
     promise = fallbackGltfLoader
       .loadAsync(`/models/dino/${spec.fileName}`)
+      .then(normalizeClipStartTimes)
       .catch((err) => {
         sharedGltfCache.delete(key);
         throw err;
@@ -63,7 +66,8 @@ export function calcDinoBodyMetrics(
 }
 
 function normalizeClipStartTimes(gltf: GLTF): GLTF {
-  for (const clip of gltf.animations) {
+  for (let i = 0; i < gltf.animations.length; i++) {
+    const clip = gltf.animations[i];
     let minT = Infinity;
     for (const track of clip.tracks) {
       if (track.times.length > 0 && track.times[0] < minT) {
@@ -72,11 +76,22 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
     }
     if (Number.isFinite(minT) && minT > 0.05) {
       for (const track of clip.tracks) {
-        for (let i = 0; i < track.times.length; i++) {
-          track.times[i] -= minT;
+        for (let j = 0; j < track.times.length; j++) {
+          track.times[j] -= minT;
         }
       }
       clip.resetDuration();
+    }
+    // Qishilong_fly2 dài ~36.6s gồm cả đoạn quay đầu/lượn vòng/hạ cánh; chỉ lấy 22% đầu (~8s) đang bay thẳng
+    if (clip.name === "Qishilong_fly2" && clip.duration > 10) {
+      const flyEndFrame = Math.max(1, Math.floor(clip.duration * 0.22 * 30));
+      gltf.animations[i] = THREE.AnimationUtils.subclip(
+        clip,
+        clip.name,
+        0,
+        flyEndFrame,
+        30,
+      );
     }
   }
   return gltf;
@@ -92,7 +107,7 @@ export class DinoAssetCache {
     resolve: (gltf: GLTF) => void;
     reject: (err: unknown) => void;
   }> = [];
-  private readonly farMatCache = new Map<THREE.Material, THREE.Material>();
+  private readonly farMatCache = new Map<string, THREE.Material>();
   private readonly speciesMatCache = new Map<string, THREE.Material>();
   public readonly shadowGeom: THREE.CircleGeometry;
   public readonly shadowMat: THREE.MeshBasicMaterial;
@@ -189,15 +204,11 @@ export class DinoAssetCache {
     speciesId: string,
     mat: THREE.Material,
     quality: GraphicsQuality,
-    isBot: boolean,
+    _isBot: boolean,
     slotIdx: number,
     mutationsKey: string,
     skinId: string,
   ): THREE.Material {
-    if (isBot && quality === "low" && !mutationsKey && !skinId) {
-      return this.getOrCreateFarSingle(mat, getDinoSpec(speciesId).tintColor, speciesId);
-    }
-
     const spKey = speciesId.toLowerCase();
     const cacheKey = `${spKey}:${quality}:${mutationsKey}:${skinId}:${mat.uuid}:${slotIdx}`;
     const cached = this.speciesMatCache.get(cacheKey);
@@ -213,11 +224,6 @@ export class DinoAssetCache {
     }
     if (copy instanceof THREE.MeshStandardMaterial) {
       copy.metalness = Math.min(copy.metalness ?? 0, 0.06);
-      copy.roughness = Math.max(
-        0.45,
-        Math.min(0.95, liveTuningMutable.skinRoughness ?? copy.roughness ?? 0.78),
-      );
-      copy.envMapIntensity = 0.75;
       if (copy.map) {
         copy.map.colorSpace = THREE.SRGBColorSpace;
       }
@@ -229,9 +235,7 @@ export class DinoAssetCache {
           Math.min(1, copy.emissive.b + lift * 0.0941),
         );
       }
-      if (!mutationsKey && spec.mythicElement) {
-        applyMythicElementEmissive(copy, spec.mythicElement);
-      }
+      copy.userData.baseEmissive = copy.emissive.clone();
     }
 
     if (skinId && !mutationsKey && !preserveOriginalTex) {
@@ -239,12 +243,14 @@ export class DinoAssetCache {
     }
     if (mutationsKey) {
       applyVisualMutationsToMaterial(copy, mutationsKey.split(","));
+      if (copy instanceof THREE.MeshStandardMaterial) {
+        copy.userData.baseEmissive = copy.emissive.clone();
+      }
     }
 
-    while (this.speciesMatCache.size >= 64) {
+    while (this.speciesMatCache.size >= 128) {
       const oldestKey = this.speciesMatCache.keys().next().value;
       if (oldestKey === undefined) break;
-      this.speciesMatCache.get(oldestKey)?.dispose();
       this.speciesMatCache.delete(oldestKey);
     }
     this.speciesMatCache.set(cacheKey, copy);
@@ -268,13 +274,20 @@ export class DinoAssetCache {
     speciesId?: string,
   ): THREE.Material {
     if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;
-    const cached = this.farMatCache.get(mat);
+    const spKey = speciesId ? speciesId.toLowerCase() : "";
+    const cacheKey = `${spKey}:${tintHex ?? ""}:${mat.uuid}`;
+    const cached = this.farMatCache.get(cacheKey);
     if (cached) return cached;
 
-    const resolvedTint = tintHex ?? (speciesId ? getDinoSpec(speciesId).tintColor : undefined);
+    const spec = spKey ? getDinoSpec(spKey) : undefined;
+    const preserveOriginalTex = Boolean(spec?.isMythic);
+    const resolvedTint = preserveOriginalTex ? undefined : (tintHex ?? spec?.tintColor);
     const color = mat.color.clone();
     if (resolvedTint) {
       color.multiply(new THREE.Color(resolvedTint));
+    }
+    if (mat.map) {
+      mat.map.colorSpace = THREE.SRGBColorSpace;
     }
     const lambert = new THREE.MeshLambertMaterial({
       color,
@@ -286,20 +299,22 @@ export class DinoAssetCache {
       vertexColors: mat.vertexColors,
     });
     bindShadowMaterial(lambert);
-    this.farMatCache.set(mat, lambert);
+    this.farMatCache.set(cacheKey, lambert);
     return lambert;
   }
 
   public syncLiveTuning(quality: GraphicsQuality): void {
-    const rough = Math.max(0.45, Math.min(0.95, liveTuningMutable.skinRoughness));
     const lift = quality === "low" ? liveTuningMutable.nightLift : 0;
     for (const mat of this.speciesMatCache.values()) {
       if (mat instanceof THREE.MeshStandardMaterial) {
-        mat.roughness = rough;
+        const base = mat.userData.baseEmissive as THREE.Color | undefined;
+        const br = base ? base.r : 0;
+        const bg = base ? base.g : 0;
+        const bb = base ? base.b : 0;
         mat.emissive.setRGB(
-          Math.min(1, lift * 0.0667),
-          Math.min(1, lift * 0.0784),
-          Math.min(1, lift * 0.0941),
+          Math.min(1, br + lift * 0.0667),
+          Math.min(1, bg + lift * 0.0784),
+          Math.min(1, bb + lift * 0.0941),
         );
       }
     }
@@ -325,14 +340,6 @@ export class DinoAssetCache {
       mat.dispose();
     }
     this.farMatCache.clear();
-  }
-}
-
-function applyMythicElementEmissive(mat: THREE.MeshStandardMaterial, element: string): void {
-  if (element === "fire") {
-    mat.emissive.add(new THREE.Color("#7c2d12").multiplyScalar(0.24));
-  } else if (element === "shadow") {
-    mat.emissive.add(new THREE.Color("#3b0764").multiplyScalar(0.22));
   }
 }
 
