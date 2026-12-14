@@ -123,6 +123,7 @@ export const GameCanvas3D: React.FC = () => {
       let fpsWindowStart = prevTime;
       let lastMapRenderMs = 0;
       let lastLobbyRenderMs = 0;
+      let lastSweepMs = prevTime;
       let avgFrameMs = 16.67;
       let drsIntegralErr = 0;
       let lastDrsAdjustMs = prevTime;
@@ -146,7 +147,7 @@ export const GameCanvas3D: React.FC = () => {
 
         const dt = Math.min(0.1, Math.max(0.001, (now - prevTime) / 1000));
         prevTime = now;
-        elapsed += dt;
+        elapsed = (elapsed + dt) % 3600;
 
         const st = useGameStore.getState();
         if (st.graphicsQuality !== appliedQuality) {
@@ -296,6 +297,13 @@ export const GameCanvas3D: React.FC = () => {
         weatherFx.update(dt, elapsed, renderFocusPos, st.weather, st.graphicsQuality);
         scentFx.update(dt, worldFocusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt, camera);
+
+        if (now - lastSweepMs >= 45000) {
+          lastSweepMs = now;
+          worldItems.sweepStaleCaches();
+          scentFx.sweepStaleCaches();
+          world.sweepStaleCaches();
+        }
 
         postPipeline.render(st.isJoined ? st.graphicsQuality : "low");
         cpuMsSum += performance.now() - frameStart;

@@ -399,9 +399,17 @@ export class DinoEntityManager {
           if (now - lastSnap.t > 350) {
             lastSnap.t = now - 50;
           }
-          snaps.push({ t: now, x: p.x, y: snapY, z: p.z, rot: p.rot });
-          if (snaps.length > MAX_SNAPSHOTS) {
-            snaps.shift();
+          if (typeof document !== "undefined" && document.hidden) {
+            lastSnap.t = now;
+            lastSnap.x = p.x;
+            lastSnap.y = snapY;
+            lastSnap.z = p.z;
+            lastSnap.rot = p.rot;
+          } else {
+            snaps.push({ t: now, x: p.x, y: snapY, z: p.z, rot: p.rot });
+            if (snaps.length > MAX_SNAPSHOTS) {
+              snaps.shift();
+            }
           }
         }
 

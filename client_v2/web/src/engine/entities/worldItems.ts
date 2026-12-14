@@ -531,6 +531,31 @@ export class WorldItemsManager {
     }
   }
 
+  public sweepStaleCaches(): void {
+    for (const id of this.foodGroundY.keys()) {
+      if (!foodsMutable[id]) this.foodGroundY.delete(id);
+    }
+    if (this.bloodGroundY.size > 0) {
+      const activeBlood = new Set<string>();
+      for (const b of bloodTrailsMutable) activeBlood.add(b.id);
+      for (const id of this.bloodGroundY.keys()) {
+        if (!activeBlood.has(id)) this.bloodGroundY.delete(id);
+      }
+    }
+    for (const id of this.nestGroundY.keys()) {
+      if (!nestsMutable[id]) this.nestGroundY.delete(id);
+    }
+    for (const id of this.nmatGroundY.keys()) {
+      if (!nestMaterialsMutable[id]) this.nmatGroundY.delete(id);
+    }
+    for (const id of this.wildNestGroundY.keys()) {
+      if (!wildNestsMutable[id]) this.wildNestGroundY.delete(id);
+    }
+    for (const id of this.trophyGroundY.keys()) {
+      if (!worldTrophiesMutable[id]) this.trophyGroundY.delete(id);
+    }
+  }
+
   public dispose(): void {
     this.disposed = true;
     this.batcher.dispose();

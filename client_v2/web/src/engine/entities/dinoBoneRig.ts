@@ -170,20 +170,21 @@ export class DinoBoneRig {
     this.smoothLookPitch += (targetPitch - this.smoothLookPitch) * lerpFast;
     this.smoothTurn += (targetTurn - this.smoothTurn) * lerpMed;
 
+    const twoPi = Math.PI * 2;
     const eatTarget = !lockHead && input.isEatOrDrink ? 1 : 0;
     this.smoothEat += (eatTarget - this.smoothEat) * lerpFast;
     this.eatPhase = this.smoothEat > 0.02
-      ? this.eatPhase + dt * (input.isDrink ? 5.2 : 8.5)
+      ? (this.eatPhase + dt * (input.isDrink ? 5.2 : 8.5)) % twoPi
       : 0;
 
     this.smoothSwim += ((input.isSwimming && !lockHead ? 1 : 0) - this.smoothSwim) * lerpMed;
-    this.swimPhase = this.smoothSwim > 0.02 ? this.swimPhase + dt * 4.2 : 0;
-    this.breathPhase += dt * (input.isResting ? 1.8 : 2.6);
+    this.swimPhase = this.smoothSwim > 0.02 ? (this.swimPhase + dt * 4.2) % twoPi : 0;
+    this.breathPhase = (this.breathPhase + dt * (input.isResting ? 1.8 : 2.6)) % twoPi;
     const hitTarget = input.desiredAnim === "hit" && !lockHead ? 1 : 0;
     this.hitBlend += (hitTarget - this.hitBlend) * (hitTarget > 0 ? Math.min(1, dt * 18) : lerpFast);
-    this.sniffPhase = input.sniffBlend > 0.02 && !lockHead ? this.sniffPhase + dt * 5.0 : 0;
-    this.roarPhase = input.isRoar && !lockHead ? this.roarPhase + dt * 4.5 : 0;
-    this.limpPhase = input.isLimping && !lockHead ? this.limpPhase + dt * 5.5 : 0;
+    this.sniffPhase = input.sniffBlend > 0.02 && !lockHead ? (this.sniffPhase + dt * 5.0) % twoPi : 0;
+    this.roarPhase = input.isRoar && !lockHead ? (this.roarPhase + dt * 4.5) % twoPi : 0;
+    this.limpPhase = input.isLimping && !lockHead ? (this.limpPhase + dt * 5.5) % twoPi : 0;
 
     if (input.speciesId === "mega_wyvern" || input.speciesId === "tarisland_dragon") {
       const isRun = input.desiredAnim === "run";
@@ -202,7 +203,7 @@ export class DinoBoneRig {
             : isWalk
               ? -0.08
               : 0;
-      this.flightPhase += dt * (isRun ? 9.5 : isWalk ? 6.5 : 4.2);
+      this.flightPhase = (this.flightPhase + dt * (isRun ? 9.5 : isWalk ? 6.5 : 4.2)) % twoPi;
       const bobAmp = lockHead ? 0 : isFly ? (isRun ? 0.16 : isWalk ? 0.11 : 0.07) : 0.02;
       const pitchAmp = lockHead ? 0 : isFly ? (isRun ? 0.04 : 0.025) : 0.01;
       const targetBob = Math.sin(this.flightPhase) * bobAmp;

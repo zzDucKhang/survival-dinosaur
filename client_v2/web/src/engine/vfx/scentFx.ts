@@ -364,6 +364,19 @@ export class ScentFxManager {
     }
   }
 
+  public sweepStaleCaches(): void {
+    for (const id of this.foodGroundY.keys()) {
+      if (!foodsMutable[id]) this.foodGroundY.delete(id);
+    }
+    if (this.bloodGroundY.size > 0) {
+      const activeBlood = new Set<string>();
+      for (const b of bloodTrailsMutable) activeBlood.add(b.id);
+      for (const id of this.bloodGroundY.keys()) {
+        if (!activeBlood.has(id)) this.bloodGroundY.delete(id);
+      }
+    }
+  }
+
   public dispose(): void {
     this.scene.remove(
       this.pulseRing,

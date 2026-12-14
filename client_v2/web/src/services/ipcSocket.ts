@@ -71,6 +71,7 @@ class DirectGameSocket {
   private intentionalClose = false;
   private lastLocalSpecialAt = 0;
   private readonly shortIdMeta = new Map<number, ShortEntityMeta>();
+  private readonly activeShortIds = new Set<number>();
   private readonly moveBuf = new ArrayBuffer(26);
   private readonly moveView = new DataView(this.moveBuf);
   private readonly textDecoder = new TextDecoder();
@@ -254,9 +255,11 @@ class DirectGameSocket {
     }
 
     const players: Record<string, PlayerData> = {};
+    this.activeShortIds.clear();
     for (let i = 0; i < entityCount; i++) {
       if (offset + 26 > buf.byteLength) break;
       const shortId = view.getUint32(offset, true);
+      this.activeShortIds.add(shortId);
       const x = view.getFloat32(offset + 4, true);
       const y = view.getFloat32(offset + 8, true);
       const z = view.getFloat32(offset + 12, true);
@@ -300,6 +303,14 @@ class DirectGameSocket {
         }
       }
       players[meta.id] = dto;
+    }
+
+    if (this.shortIdMeta.size > this.activeShortIds.size + 32) {
+      for (const sid of this.shortIdMeta.keys()) {
+        if (!this.activeShortIds.has(sid)) {
+          this.shortIdMeta.delete(sid);
+        }
+      }
     }
 
     let msg: ServerInboundMsg = {
@@ -405,8 +416,19 @@ class DirectGameSocket {
         let playedSpecial = false;
         const now = performance.now();
 
+        const isHidden = typeof document !== "undefined" && document.hidden;
         for (const ev of msg.events) {
-          localEngineMutable.pendingVfxEvents.push(ev);
+          if (
+            !isHidden ||
+            (ev.attackType !== "dust" &&
+              ev.attackType !== "eat" &&
+              ev.attackType !== "drink" &&
+              ev.attackType !== "heal")
+          ) {
+            if (localEngineMutable.pendingVfxEvents.length < 64) {
+              localEngineMutable.pendingVfxEvents.push(ev);
+            }
+          }
           if (ev.isKill && ev.targetId) {
             localEngineMutable.recentKillTargets[ev.targetId] = now;
           }

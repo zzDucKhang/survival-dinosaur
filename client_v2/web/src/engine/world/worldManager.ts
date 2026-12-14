@@ -222,6 +222,10 @@ export class WorldManager {
     );
   }
 
+  public sweepStaleCaches(): void {
+    this.terrain.updateOriginOffset();
+  }
+
   public dispose(): void {
     this.terrain.dispose(this.scene);
     this.water.dispose(this.scene);
