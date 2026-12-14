@@ -45,12 +45,29 @@ type DualModChoice struct {
 }
 
 type Entity struct {
+	// Nhóm trường nóng 20Hz gom đầu struct để nằm gọn trong 1-2 CPU cache line 64-byte
+	X               float64
+	Y               float64
+	Z               float64
+	Rotation        float64
+	Growth          float64
+	HP              int
+	MaxHP           int
+	ShortID         uint32
+	IsAI            bool
+	IsDead          bool
+	IsFlying        bool
+	IsResting       bool
+	IsCrouching     bool
+	HoldingBuildMat bool
+	IsBoss          bool
+
 	ID        string
 	Name      string
 	Model     string
 	Diet      string
-	IsAI      bool
-	IsBoss    bool
+	AnimState string
+	PackID    string
 
 	AccountKey         string
 	SlotIndex          int
@@ -68,7 +85,6 @@ type Entity struct {
 	GenePoints         int
 	MutationLuck       float64
 	SafeLogProgress    float64
-	HoldingBuildMat    bool
 	CarryingTrophyID   string
 	CarryingKind       string
 	Quests             []PlayerQuest
@@ -77,38 +93,24 @@ type Entity struct {
 	QuestRefreshAccum  float64
 	RestQuestAccum     float64
 
-	X         float64
-	Y         float64
-	Z         float64
-	Rotation  float64
-	AnimState string
-
-	HP              int
-	MaxHP           int
 	BaseMaxHP       int
 	Stamina         float64
 	Hunger          float64
 	Thirst          float64
-	Growth          float64
 	CanFly          bool
-	IsFlying        bool
 	BleedTimer      float64
 	BoneBreakTimer  float64
 	SpecialCDLeft   float64
 	Kills           int
-	IsResting       bool
 	RestUnlockLeft  float64
 	CombatTimerLeft float64
 	RegenRate       int
-	IsCrouching     bool
 
-	PackID         string
 	PackInviteFrom string
 	PackInviteName string
 
 	RespawnSeq   int
 	LastKilledBy string
-	IsDead       bool
 
 	Timers Timers
 	AI     AIControl

@@ -56,6 +56,13 @@ func (r *WSRouter) HandleMessage(
 	sendFn func([]byte) bool,
 	rawMsg []byte,
 ) {
+	if len(rawMsg) > 0 && rawMsg[0] == protocol.BinOpcodeMove {
+		if payload, ok := protocol.DecodeBinaryMove(rawMsg); ok {
+			r.engine.UpdatePlayerMoveFlight(clientID, payload.X, payload.Y, payload.Z, payload.Rotation, payload.AnimState, payload.IsFlying)
+		}
+		return
+	}
+
 	var inbound protocol.InboundMessage
 	if err := json.Unmarshal(rawMsg, &inbound); err != nil {
 		return

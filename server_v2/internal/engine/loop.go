@@ -282,45 +282,63 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 
 	forceAux := e.tickCount%100 == 0
 	e.store.CommitAuxVersionsLocked()
-	outbound := make([]queuedClientSync, 0, len(targets))
-	for _, t := range targets {
-		outbound = append(outbound, queuedClientSync{
-			queueLen: t.queueLen,
-			send:     t.send,
-			msg:      e.store.BuildClientSyncLocked(t.id, forceAux),
-		})
+	targetIDs := make([]string, len(targets))
+	for i, t := range targets {
+		targetIDs[i] = t.id
 	}
-	e.store.ClearPendingTickBuffersLocked()
+	e.store.PrepareClientSyncLocked(targetIDs, forceAux)
 	e.store.Unlock()
 
-	if len(outbound) < 8 {
-		for i := range outbound {
-			encodeAndSendSync(&outbound[i])
+	e.store.RLock()
+	sendBinarySync := func(t clientSyncTarget) {
+		if t.queueLen != nil && t.queueLen() >= 32 {
+			return
 		}
-		return
+		buf := syncBufPool.Get().(*bytes.Buffer)
+		buf.Reset()
+		err := e.store.BuildClientSyncBinary(buf, t.id, forceAux)
+		if err == nil && buf.Len() > 0 {
+			payload := make([]byte, buf.Len())
+			copy(payload, buf.Bytes())
+			syncBufPool.Put(buf)
+			t.send(payload)
+			return
+		}
+		syncBufPool.Put(buf)
 	}
 
-	workers := runtime.GOMAXPROCS(0)
-	if workers < 2 {
-		workers = 2
-	}
-	if workers > len(outbound) {
-		workers = len(outbound)
-	}
-	var nextIdx atomic.Int64
-	var wg sync.WaitGroup
-	wg.Add(workers)
-	for w := 0; w < workers; w++ {
-		go func() {
-			defer wg.Done()
-			for {
-				i := int(nextIdx.Add(1) - 1)
-				if i >= len(outbound) {
-					return
+	if len(targets) < 8 {
+		for _, t := range targets {
+			sendBinarySync(t)
+		}
+	} else {
+		workers := runtime.GOMAXPROCS(0)
+		if workers < 2 {
+			workers = 2
+		}
+		if workers > len(targets) {
+			workers = len(targets)
+		}
+		var nextIdx atomic.Int64
+		var wg sync.WaitGroup
+		wg.Add(workers)
+		for w := 0; w < workers; w++ {
+			go func() {
+				defer wg.Done()
+				for {
+					i := int(nextIdx.Add(1) - 1)
+					if i >= len(targets) {
+						return
+					}
+					sendBinarySync(targets[i])
 				}
-				encodeAndSendSync(&outbound[i])
-			}
-		}()
+			}()
+		}
+		wg.Wait()
 	}
-	wg.Wait()
+	e.store.RUnlock()
+
+	e.store.Lock()
+	e.store.ClearPendingTickBuffersLocked()
+	e.store.Unlock()
 }

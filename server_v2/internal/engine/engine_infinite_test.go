@@ -1,6 +1,7 @@
 package engine
 
 import (
+	"encoding/binary"
 	"encoding/json"
 	"fmt"
 	"math"
@@ -13,6 +14,72 @@ import (
 	"dino-server-v2/internal/store"
 	"dino-server-v2/internal/world"
 )
+
+func decodeSyncPacketForTest(t *testing.T, raw []byte) protocol.OutboundMessage {
+	t.Helper()
+	if len(raw) > 0 && raw[0] == '{' {
+		var msg protocol.OutboundMessage
+		if err := json.Unmarshal(raw, &msg); err != nil {
+			t.Fatal(err)
+		}
+		return msg
+	}
+	if len(raw) < 9 || raw[0] != protocol.BinOpcodeSync {
+		t.Fatalf("unexpected sync packet header: len=%d", len(raw))
+	}
+	flags := raw[1]
+	entityCount := int(binary.LittleEndian.Uint16(raw[7:9]))
+	off := 9
+	shortMap := make(map[uint32]string)
+	if flags&protocol.BinSyncFlagHasMappings != 0 {
+		metaCount := int(binary.LittleEndian.Uint16(raw[off : off+2]))
+		off += 2
+		readShortStr := func() string {
+			n := int(raw[off])
+			off++
+			s := string(raw[off : off+n])
+			off += n
+			return s
+		}
+		for i := 0; i < metaCount; i++ {
+			sid := binary.LittleEndian.Uint32(raw[off : off+4])
+			off += 4
+			id := readShortStr()
+			_ = readShortStr() // name
+			_ = readShortStr() // model
+			off++              // dietId
+			_ = readShortStr() // skinId
+			_ = readShortStr() // mutations
+			shortMap[sid] = id
+		}
+	}
+	players := make(map[string]json.RawMessage, entityCount)
+	for i := 0; i < entityCount; i++ {
+		sid := binary.LittleEndian.Uint32(raw[off : off+4])
+		off += 26
+		if id, ok := shortMap[sid]; ok {
+			players[id] = json.RawMessage(`{}`)
+		}
+	}
+	var msg protocol.OutboundMessage
+	if flags&protocol.BinSyncFlagHasAux != 0 && off+4 <= len(raw) {
+		jsonLen := int(binary.LittleEndian.Uint32(raw[off : off+4]))
+		off += 4
+		if err := json.Unmarshal(raw[off:off+jsonLen], &msg); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if msg.Players == nil {
+		msg.Players = players
+	} else {
+		for id, v := range players {
+			if _, exists := msg.Players[id]; !exists {
+				msg.Players[id] = v
+			}
+		}
+	}
+	return msg
+}
 
 type mockBroadcaster struct {
 	mu      sync.Mutex
@@ -117,13 +184,8 @@ func TestInfiniteLifecycleRespawnAndAOIStepTick(t *testing.T) {
 		t.Fatalf("expected 1 SYNC per client, got p1=%d p2=%d", len(hub.inbox["p1"]), len(hub.inbox["p2"]))
 	}
 
-	var syncP1, syncP2 protocol.OutboundMessage
-	if err := json.Unmarshal(hub.inbox["p1"][0], &syncP1); err != nil {
-		t.Fatal(err)
-	}
-	if err := json.Unmarshal(hub.inbox["p2"][0], &syncP2); err != nil {
-		t.Fatal(err)
-	}
+	syncP1 := decodeSyncPacketForTest(t, hub.inbox["p1"][0])
+	syncP2 := decodeSyncPacketForTest(t, hub.inbox["p2"][0])
 	if syncP1.Players["bot-far"] != nil {
 		t.Fatal("expected p1 AOI to exclude bot-far")
 	}
@@ -171,10 +233,7 @@ func TestStepTick200Players(t *testing.T) {
 	if len(hub.inbox) != numPlayers {
 		t.Fatalf("expected %d clients synced, got %d", numPlayers, len(hub.inbox))
 	}
-	var sample protocol.OutboundMessage
-	if err := json.Unmarshal(hub.inbox["stress-p-0"][0], &sample); err != nil {
-		t.Fatal(err)
-	}
+	sample := decodeSyncPacketForTest(t, hub.inbox["stress-p-0"][0])
 	if len(sample.Players) >= 40 {
 		t.Fatalf("expected AOI culling to keep local Players compact, got %d", len(sample.Players))
 	}

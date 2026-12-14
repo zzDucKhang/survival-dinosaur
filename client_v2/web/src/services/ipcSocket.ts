@@ -1,11 +1,44 @@
 import { getLoadedWorldMathEngine } from "../engine/wasmBridge";
 import { setWorkerWorldSeed } from "../engine/workers/wasmWorkerClient";
 import { scheduleTerrainPrewarm } from "../features/map/mapRenderer";
-import type { GraphicsQuality, ServerInboundMsg } from "../types";
+import type { DietType, GraphicsQuality, PlayerData, ServerInboundMsg } from "../types";
 import { liveTuningMutable } from "../store/liveTuning";
 import { localEngineMutable, localTransformMutable } from "../store/mutableCache";
 import { useGameStore } from "../store/useGameStore";
 import { soundEngine } from "./soundEngine";
+
+const BIN_OPCODE_MOVE = 0x01;
+const BIN_OPCODE_SYNC = 0x02;
+const BIN_ANIM_LIST = [
+  "idle",
+  "walk",
+  "run",
+  "bite",
+  "special",
+  "roar",
+  "tail",
+  "rest",
+  "eat",
+  "drink",
+  "hit",
+  "death",
+  "swim",
+] as const;
+const BIN_ANIM_TO_ID: Record<string, number> = Object.fromEntries(
+  BIN_ANIM_LIST.map((a, i) => [a, i]),
+);
+const BIN_WEATHER_LIST = ["clear", "rain", "fog", "storm"] as const;
+const BIN_DIET_LIST = ["herbivore", "carnivore"] as const;
+const TWO_PI = Math.PI * 2;
+
+interface ShortEntityMeta {
+  id: string;
+  name: string;
+  model: string;
+  diet: DietType;
+  skinId: string;
+  mutations?: string[];
+}
 
 function resolveWebSocketUrl(): string {
   const envWs = import.meta.env.VITE_WS_URL?.trim();
@@ -36,6 +69,10 @@ class DirectGameSocket {
   private reconnectAttempt = 0;
   private intentionalClose = false;
   private lastLocalSpecialAt = 0;
+  private readonly shortIdMeta = new Map<number, ShortEntityMeta>();
+  private readonly moveBuf = new ArrayBuffer(26);
+  private readonly moveView = new DataView(this.moveBuf);
+  private readonly textDecoder = new TextDecoder();
 
   constructor() {
     this.url = resolveWebSocketUrl();
@@ -70,6 +107,7 @@ class DirectGameSocket {
     let ws: WebSocket;
     try {
       ws = new WebSocket(this.url);
+      ws.binaryType = "arraybuffer";
     } catch (err) {
       console.error("[WS] Cannot create WebSocket:", err);
       this.scheduleReconnect();
@@ -101,6 +139,10 @@ class DirectGameSocket {
 
     ws.onmessage = (event) => {
       if (this.ws !== ws) return;
+      if (event.data instanceof ArrayBuffer) {
+        this.handleBinaryMessage(event.data);
+        return;
+      }
       const raw = typeof event.data === "string" ? event.data : "";
       if (!raw) return;
       try {
@@ -125,6 +167,136 @@ class DirectGameSocket {
         this.scheduleReconnect();
       }
     };
+  }
+
+  private readShortString(
+    bytes: Uint8Array,
+    offset: number,
+  ): [string, number] {
+    if (offset >= bytes.length) return ["", offset];
+    const len = bytes[offset];
+    const start = offset + 1;
+    const end = Math.min(bytes.length, start + len);
+    return [this.textDecoder.decode(bytes.subarray(start, end)), end];
+  }
+
+  private handleBinaryMessage(buf: ArrayBuffer): void {
+    if (buf.byteLength < 9) return;
+    const view = new DataView(buf);
+    if (view.getUint8(0) !== BIN_OPCODE_SYNC) return;
+
+    const flags = view.getUint8(1);
+    const worldTime = view.getFloat32(2, true);
+    const weather = BIN_WEATHER_LIST[view.getUint8(6)] ?? "clear";
+    const entityCount = view.getUint16(7, true);
+    let offset = 9;
+    const bytes = new Uint8Array(buf);
+
+    if ((flags & 0x02) !== 0) {
+      if (offset + 2 > buf.byteLength) return;
+      const metaCount = view.getUint16(offset, true);
+      offset += 2;
+      for (let i = 0; i < metaCount; i++) {
+        if (offset + 4 > buf.byteLength) return;
+        const shortId = view.getUint32(offset, true);
+        offset += 4;
+        let id: string;
+        let name: string;
+        let model: string;
+        let skinId: string;
+        let mutStr: string;
+        [id, offset] = this.readShortString(bytes, offset);
+        [name, offset] = this.readShortString(bytes, offset);
+        [model, offset] = this.readShortString(bytes, offset);
+        const dietId = offset < bytes.length ? bytes[offset++] : 0;
+        [skinId, offset] = this.readShortString(bytes, offset);
+        [mutStr, offset] = this.readShortString(bytes, offset);
+        this.shortIdMeta.set(shortId, {
+          id,
+          name,
+          model,
+          diet: BIN_DIET_LIST[dietId] ?? "herbivore",
+          skinId,
+          mutations: mutStr ? mutStr.split(",") : undefined,
+        });
+      }
+    }
+
+    const players: Record<string, PlayerData> = {};
+    for (let i = 0; i < entityCount; i++) {
+      if (offset + 26 > buf.byteLength) break;
+      const shortId = view.getUint32(offset, true);
+      const x = view.getFloat32(offset + 4, true);
+      const y = view.getFloat32(offset + 8, true);
+      const z = view.getFloat32(offset + 12, true);
+      const qRot = view.getUint16(offset + 16, true);
+      const hp = view.getUint16(offset + 18, true);
+      const maxHp = view.getUint16(offset + 20, true);
+      const growth = view.getUint16(offset + 22, true) / 1000;
+      const animId = view.getUint8(offset + 24);
+      const ef = view.getUint8(offset + 25);
+      offset += 26;
+
+      const meta = this.shortIdMeta.get(shortId);
+      if (!meta) continue;
+      players[meta.id] = {
+        id: meta.id,
+        name: meta.name,
+        model: meta.model,
+        diet: meta.diet,
+        skinId: meta.skinId,
+        mutations: meta.mutations,
+        x,
+        y,
+        z,
+        rot: (qRot / 65535) * TWO_PI,
+        hp,
+        maxHp,
+        growth,
+        anim: BIN_ANIM_LIST[animId] ?? "idle",
+        isAi: (ef & (1 << 0)) !== 0,
+        isDead: (ef & (1 << 1)) !== 0,
+        isFlying: (ef & (1 << 2)) !== 0,
+        isResting: (ef & (1 << 3)) !== 0,
+        isCrouching: (ef & (1 << 4)) !== 0,
+        holdingBuildMat: (ef & (1 << 5)) !== 0,
+      };
+    }
+
+    let msg: ServerInboundMsg = {
+      type: "SYNC",
+      players,
+      worldTime,
+      weather,
+    };
+
+    if ((flags & 0x01) !== 0 && offset + 4 <= buf.byteLength) {
+      const jsonLen = view.getUint32(offset, true);
+      offset += 4;
+      if (jsonLen > 0 && offset + jsonLen <= buf.byteLength) {
+        try {
+          const aux = JSON.parse(
+            this.textDecoder.decode(bytes.subarray(offset, offset + jsonLen)),
+          ) as ServerInboundMsg;
+          if (aux.players) {
+            for (const [id, dto] of Object.entries(aux.players)) {
+              players[id] = dto;
+            }
+          }
+          msg = {
+            ...aux,
+            type: "SYNC",
+            players,
+            worldTime,
+            weather,
+          };
+        } catch {
+          // Bỏ qua phần aux hỏng
+        }
+      }
+    }
+
+    this.handleMessage(msg);
   }
 
   private handleMessage(msg: ServerInboundMsg): void {
@@ -400,14 +572,15 @@ class DirectGameSocket {
     animState: string,
     isFlying = false,
   ): void {
-    this.sendGo("MOVE", {
-      x: Math.round(x * 100) / 100,
-      y: Math.round(y * 100) / 100,
-      z: Math.round(z * 100) / 100,
-      rotation: Math.round(rotation * 1000) / 1000,
-      animState,
-      isFlying,
-    });
+    if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
+    this.moveView.setUint8(0, BIN_OPCODE_MOVE);
+    this.moveView.setFloat32(1, x, true);
+    this.moveView.setFloat32(5, y, true);
+    this.moveView.setFloat32(9, z, true);
+    this.moveView.setFloat32(13, rotation, true);
+    this.moveView.setUint8(17, BIN_ANIM_TO_ID[animState] ?? 0);
+    this.moveView.setUint8(18, isFlying ? 1 : 0);
+    this.ws.send(this.moveBuf);
   }
 
   public sendAttack(attackType: "bite" | "tail"): void {

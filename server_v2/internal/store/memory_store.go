@@ -1,6 +1,7 @@
 package store
 
 import (
+	"bytes"
 	"encoding/json"
 	"strings"
 	"sync"
@@ -88,6 +89,7 @@ type MemoryStore struct {
 	spatialNestsVersion  uint64
 	cachedRoster         json.RawMessage
 	cachedRemoteEntities map[string]cachedRemoteEntity
+	nextShortID          uint32
 }
 
 func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float64) *MemoryStore {
@@ -121,6 +123,7 @@ func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float6
 		nestsByOwner:         make(map[string][]*domain.PlayerNest, 16),
 		packMembers:          make(map[string][]*domain.Entity, 16),
 		cachedRemoteEntities: make(map[string]cachedRemoteEntity, 64),
+		nextShortID:          1,
 	}
 }
 
@@ -366,6 +369,315 @@ func entitySignature(e *domain.Entity) string {
 		b.WriteString("|fly")
 	}
 	return b.String()
+}
+
+// PrepareClientSyncLocked chuẩn bị SpatialGrid, Roster, ShortID và ViewerSync trước khi hạ khóa xuống RLock() để dựng SYNC song song.
+func (s *MemoryStore) PrepareClientSyncLocked(viewerIDs []string, forceAux bool) {
+	if s.entityGrid == nil || s.spatialTick != s.TickSeq || s.TickSeq == 0 || s.FoodsDirty {
+		s.RebuildSpatialIndicesLocked()
+	}
+	if s.cachedRoster == nil && (forceAux || s.TickSeq == 0) {
+		s.cachedRoster = protocol.BuildRosterJSON(s.Entities)
+	}
+	for _, e := range s.Entities {
+		if e != nil && e.ShortID == 0 {
+			e.ShortID = s.nextShortID
+			s.nextShortID++
+		}
+	}
+	for _, viewerID := range viewerIDs {
+		if _, hasViewer := s.Entities[viewerID]; !hasViewer {
+			continue
+		}
+		vs := s.ViewerSync[viewerID]
+		if vs == nil {
+			s.ViewerSync[viewerID] = &ViewerSyncState{
+				KnownEntities: make(map[string]string, 32),
+			}
+		} else if vs.KnownEntities == nil {
+			vs.KnownEntities = make(map[string]string, 32)
+		}
+	}
+}
+
+// BuildClientSyncBinary dựng gói tin SYNC nhị phân trực tiếp vào buf. An toàn khi chạy song song dưới s.RLock() với các viewerID khác nhau.
+func (s *MemoryStore) BuildClientSyncBinary(buf *bytes.Buffer, viewerID string, forceAux bool) error {
+	viewer, hasViewer := s.Entities[viewerID]
+	vx, vz := 0.0, 0.0
+	viewerPack := ""
+	if hasViewer {
+		vx, vz = viewer.X, viewer.Z
+		viewerPack = viewer.PackID
+	}
+
+	var vs *ViewerSyncState
+	needFoods := forceAux || s.FoodsDirty
+	needBlood := forceAux || s.BloodDirty
+	needNests := s.NestsDirty
+	needWorldEvents := s.WorldEventsDirty
+	needRoster := forceAux
+	if hasViewer {
+		vs = s.ViewerSync[viewerID]
+		if vs != nil {
+			movedFood := !vs.FoodInitialized || (vx-vs.LastFoodX)*(vx-vs.LastFoodX)+(vz-vs.LastFoodZ)*(vz-vs.LastFoodZ) > AOIMoveRefreshSq
+			needFoods = needFoods || vs.LastFoodsVersion != s.FoodsVersion || movedFood
+
+			movedBlood := !vs.BloodInitialized || (vx-vs.LastBloodX)*(vx-vs.LastBloodX)+(vz-vs.LastBloodZ)*(vz-vs.LastBloodZ) > AOIMoveRefreshSq
+			needBlood = needBlood || vs.LastBloodVersion != s.BloodVersion || movedBlood
+
+			movedNest := !vs.NestInitialized || (vx-vs.LastNestX)*(vx-vs.LastNestX)+(vz-vs.LastNestZ)*(vz-vs.LastNestZ) > NestMoveRefreshSq
+			needNests = needNests || !vs.NestInitialized || vs.LastNestsVersion != s.NestsVersion || movedNest
+
+			periodicEvents := vs.LastEventsSentTick == 0 || s.TickSeq-vs.LastEventsSentTick >= 20
+			needWorldEvents = needWorldEvents || vs.LastWorldEventsVersion != s.WorldEventsVersion || periodicEvents
+			needRoster = needRoster || !vs.RosterInitialized || (s.TickSeq > 0 && s.TickSeq%40 == 1)
+		}
+	}
+
+	entities := make([]*domain.Entity, 0, 24)
+	newMeta := make([]*domain.Entity, 0, 4)
+	seenIDs := make(map[string]struct{}, 24)
+
+	addEntity := func(e *domain.Entity, bypassAOI bool) {
+		if e == nil {
+			return
+		}
+		if _, exists := seenIDs[e.ID]; exists {
+			return
+		}
+		if !bypassAOI && e.ID != viewerID {
+			dx := e.X - vx
+			dz := e.Z - vz
+			if dx*dx+dz*dz > AOIEntityRadiusSq {
+				return
+			}
+		}
+		seenIDs[e.ID] = struct{}{}
+		entities = append(entities, e)
+		if vs != nil {
+			sig := entitySignature(e)
+			if !forceAux {
+				if prevSig, known := vs.KnownEntities[e.ID]; known && prevSig == sig {
+					return
+				}
+			}
+			vs.KnownEntities[e.ID] = sig
+			if e.ID != viewerID {
+				newMeta = append(newMeta, e)
+			}
+		} else if e.ID != viewerID {
+			newMeta = append(newMeta, e)
+		}
+	}
+
+	if hasViewer {
+		addEntity(viewer, true)
+	}
+	if viewerPack != "" {
+		for _, mate := range s.packMembers[viewerPack] {
+			addEntity(mate, true)
+		}
+	}
+	s.entityGrid.QueryRadius(vx, vz, AOIEntityRadius, func(e *domain.Entity) {
+		addEntity(e, false)
+	})
+
+	if vs != nil {
+		for knownID := range vs.KnownEntities {
+			if _, ok := seenIDs[knownID]; !ok {
+				delete(vs.KnownEntities, knownID)
+			}
+		}
+	}
+
+	var selfMap map[string]json.RawMessage
+	if hasViewer {
+		dto := protocol.EntityToDTO(viewer)
+		if raw, err := json.Marshal(dto); err == nil {
+			selfMap = map[string]json.RawMessage{viewerID: raw}
+		}
+	}
+
+	var fSnap map[string]*protocol.WorldFoodDTO
+	if needFoods {
+		fSnap = make(map[string]*protocol.WorldFoodDTO, 32)
+		s.foodGrid.QueryRadius(vx, vz, AOIAuxRadius, func(f *domain.WorldFood) {
+			dx := f.X - vx
+			dz := f.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				fSnap[f.ID] = protocol.FoodToDTO(f)
+			}
+		})
+		if vs != nil {
+			vs.LastFoodX = vx
+			vs.LastFoodZ = vz
+			vs.LastFoodsVersion = s.FoodsVersion
+			vs.FoodInitialized = true
+		}
+	}
+
+	var bSnap []protocol.BloodTrailDTO
+	if needBlood {
+		bSnap = make([]protocol.BloodTrailDTO, 0)
+		s.bloodGrid.QueryRadius(vx, vz, AOIAuxRadius, func(bt domain.BloodTrail) {
+			dx := bt.X - vx
+			dz := bt.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				bSnap = append(bSnap, protocol.BloodTrailToDTO(bt))
+			}
+		})
+		if vs != nil {
+			vs.LastBloodX = vx
+			vs.LastBloodZ = vz
+			vs.LastBloodVersion = s.BloodVersion
+			vs.BloodInitialized = true
+		}
+	}
+
+	var nSnap map[string]*domain.PlayerNest
+	var nmSnap map[string]*domain.NestMaterialNode
+	var wnSnap map[string]*domain.WildNest
+	var trSnap map[string]*domain.WorldTrophy
+	if needNests {
+		nSnap = make(map[string]*domain.PlayerNest)
+		addNest := func(n *domain.PlayerNest) {
+			if _, ok := nSnap[n.ID]; ok {
+				return
+			}
+			cp := *n
+			if len(n.Eggs) > 0 {
+				cp.Eggs = append([]domain.NestEgg(nil), n.Eggs...)
+			}
+			nSnap[n.ID] = &cp
+		}
+		for _, n := range s.nestsByOwner[viewerID] {
+			addNest(n)
+		}
+		s.nestGrid.QueryRadius(vx, vz, AOIAuxRadius, func(n *domain.PlayerNest) {
+			dx := n.X - vx
+			dz := n.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				addNest(n)
+			}
+		})
+
+		nmSnap = make(map[string]*domain.NestMaterialNode)
+		s.nestMatGrid.QueryRadius(vx, vz, AOIAuxRadius, func(m *domain.NestMaterialNode) {
+			dx := m.X - vx
+			dz := m.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				cp := *m
+				nmSnap[m.ID] = &cp
+			}
+		})
+
+		wnSnap = make(map[string]*domain.WildNest)
+		s.wildNestGrid.QueryRadius(vx, vz, AOIAuxRadius, func(wn *domain.WildNest) {
+			dx := wn.X - vx
+			dz := wn.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				cp := *wn
+				if len(wn.GuardIDs) > 0 {
+					cp.GuardIDs = append([]string(nil), wn.GuardIDs...)
+				}
+				wnSnap[wn.ID] = &cp
+			}
+		})
+
+		trSnap = make(map[string]*domain.WorldTrophy)
+		s.trophyGrid.QueryRadius(vx, vz, AOIAuxRadius, func(t *domain.WorldTrophy) {
+			if t.CarrierID != "" {
+				return
+			}
+			dx := t.X - vx
+			dz := t.Z - vz
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				cp := *t
+				trSnap[t.ID] = &cp
+			}
+		})
+		if vs != nil {
+			vs.LastNestX = vx
+			vs.LastNestZ = vz
+			vs.LastNestsVersion = s.NestsVersion
+			vs.NestInitialized = true
+		}
+	}
+
+	var events []protocol.CombatEventDTO
+	if len(s.PendingCombatEvents) > 0 {
+		for _, ev := range s.PendingCombatEvents {
+			if ev.IsKill || ev.AttackerID == viewerID || ev.TargetID == viewerID {
+				events = append(events, protocol.CombatEventToDTO(ev))
+				continue
+			}
+			dx := ev.X - vx
+			dz := ev.Z - vz
+			if dx*dx+dz*dz <= AOICombatRadiusSq {
+				events = append(events, protocol.CombatEventToDTO(ev))
+			}
+		}
+	}
+
+	var chats []protocol.ChatMessageDTO
+	if len(s.PendingChats) > 0 {
+		chats = protocol.MapChatsToDTO(s.PendingChats)
+	}
+
+	var mzPtr *domain.MigrationZone
+	var wePtr *domain.WorldEventState
+	if needWorldEvents || !hasViewer {
+		if s.MigrationZone.Active {
+			mz := s.MigrationZone
+			mzPtr = &mz
+		}
+		we := s.WorldEvents
+		wePtr = &we
+		if vs != nil {
+			vs.LastWorldEventsVersion = s.WorldEventsVersion
+			vs.LastEventsSentTick = s.TickSeq
+		}
+	}
+
+	var quests []domain.PlayerQuest
+	if hasViewer && (viewer.QuestsDirty || forceAux) {
+		if len(viewer.Quests) > 0 {
+			quests = append([]domain.PlayerQuest(nil), viewer.Quests...)
+		}
+		viewer.QuestsDirty = false
+	}
+
+	var rosterRaw json.RawMessage
+	if needRoster && len(s.cachedRoster) > 0 {
+		rosterRaw = s.cachedRoster
+		if vs != nil {
+			vs.RosterInitialized = true
+		}
+	}
+
+	var auxPtr *protocol.OutboundMessage
+	if selfMap != nil || rosterRaw != nil || fSnap != nil || nSnap != nil || nmSnap != nil || wnSnap != nil || trSnap != nil || bSnap != nil || len(events) > 0 || len(chats) > 0 || mzPtr != nil || wePtr != nil || quests != nil {
+		auxPtr = &protocol.OutboundMessage{
+			Type:          "SYNC",
+			Players:       selfMap,
+			Roster:        rosterRaw,
+			Foods:         fSnap,
+			Nests:         nSnap,
+			NestMaterials: nmSnap,
+			WildNests:     wnSnap,
+			WorldTrophies: trSnap,
+			BloodTrails:   bSnap,
+			Events:        events,
+			Chats:         chats,
+			WorldTime:     s.WorldTime,
+			Weather:       s.Weather,
+			MigrationZone: mzPtr,
+			WorldEvents:   wePtr,
+			Quests:        quests,
+		}
+	}
+
+	return protocol.EncodeBinarySync(buf, s.WorldTime, s.Weather, entities, newMeta, auxPtr)
 }
 
 // BuildClientSyncLocked tạo bản tin SYNC đã lọc AOI riêng cho một viewer mà không xóa Pending buffers dùng chung.

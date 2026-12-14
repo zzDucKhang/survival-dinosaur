@@ -5,6 +5,7 @@ import (
 	"crypto/rand"
 	"fmt"
 	"log"
+	"net"
 	"net/http"
 	"sync"
 	"sync/atomic"
@@ -172,6 +173,9 @@ func ServeWs(hub *Hub, w http.ResponseWriter, r *http.Request) {
 	if err != nil {
 		log.Println("[ServeWs] Upgrade error:", err)
 		return
+	}
+	if tcpConn, ok := conn.NetConn().(*net.TCPConn); ok {
+		_ = tcpConn.SetNoDelay(true)
 	}
 	client := &Client{
 		Hub:  hub,

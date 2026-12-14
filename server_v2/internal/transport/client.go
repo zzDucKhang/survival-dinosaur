@@ -123,7 +123,11 @@ func (c *Client) WritePump() {
 				_ = c.Conn.WriteMessage(websocket.CloseMessage, []byte{})
 				return
 			}
-			if err := c.Conn.WriteMessage(websocket.TextMessage, message); err != nil {
+			msgType := websocket.BinaryMessage
+			if len(message) > 0 && (message[0] == '{' || message[0] == '[') {
+				msgType = websocket.TextMessage
+			}
+			if err := c.Conn.WriteMessage(msgType, message); err != nil {
 				return
 			}
 		case <-ticker.C:

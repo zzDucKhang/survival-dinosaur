@@ -10,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"runtime/debug"
 	"strings"
 	"syscall"
 	"time"
@@ -59,6 +60,9 @@ func displayMountedDir(dir string) string {
 }
 
 func main() {
+	debug.SetGCPercent(200)
+	debug.SetMemoryLimit(1 << 30)
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
