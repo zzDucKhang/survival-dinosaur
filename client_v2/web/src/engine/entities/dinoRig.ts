@@ -605,6 +605,9 @@ export class DinoRig {
       }
 
       if (prev === nextAction && !oneShot && !force) {
+        nextAction.paused = false;
+        nextAction.enabled = true;
+        nextAction.setEffectiveWeight(1);
         nextAction.timeScale = finalSpeed;
         if (!nextAction.isRunning()) nextAction.play();
         return;
@@ -623,6 +626,7 @@ export class DinoRig {
         }
       }
 
+      nextAction.paused = false;
       nextAction.enabled = true;
       nextAction.setEffectiveWeight(1);
       nextAction.timeScale = finalSpeed;
@@ -630,8 +634,17 @@ export class DinoRig {
       if (prev && prev !== nextAction) {
         prev.crossFadeTo(nextAction, 0.16, true);
       }
-    } else if (Math.abs(nextAction.timeScale - finalSpeed) > 0.01) {
-      nextAction.timeScale = finalSpeed;
+    } else {
+      const oneShot = isOneShotAnim(state) || isReverseRest;
+      if (!oneShot && (nextAction.paused || !nextAction.isRunning())) {
+        nextAction.paused = false;
+        nextAction.enabled = true;
+        nextAction.setEffectiveWeight(1);
+        nextAction.play();
+      }
+      if (Math.abs(nextAction.timeScale - finalSpeed) > 0.01) {
+        nextAction.timeScale = finalSpeed;
+      }
     }
   }
 
