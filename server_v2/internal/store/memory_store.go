@@ -1,6 +1,8 @@
 package store
 
 import (
+	"encoding/json"
+	"strings"
 	"sync"
 
 	"dino-server-v2/internal/domain"
@@ -35,6 +37,7 @@ type ViewerSyncState struct {
 	FoodInitialized        bool
 	BloodInitialized       bool
 	NestInitialized        bool
+	RosterInitialized      bool
 	KnownEntities          map[string]string
 }
 
@@ -64,6 +67,12 @@ type MemoryStore struct {
 	WorldEventsVersion  uint64
 	TickSeq             uint64
 	ViewerSync          map[string]*ViewerSyncState
+	entityGrid          *SpatialGrid[*domain.Entity]
+	foodGrid            *SpatialGrid[*domain.WorldFood]
+	packMembers         map[string][]*domain.Entity
+	spatialTick         uint64
+	spatialFoodVersion  uint64
+	cachedRoster        json.RawMessage
 }
 
 func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float64) *MemoryStore {
@@ -86,7 +95,10 @@ func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float6
 		FoodsDirty:          true,
 		BloodDirty:          true,
 		NestsDirty:          true,
-		ViewerSync:          make(map[string]*ViewerSyncState, 32),
+		ViewerSync:          make(map[string]*ViewerSyncState, 64),
+		entityGrid:          NewSpatialGrid[*domain.Entity](128.0, 128),
+		foodGrid:            NewSpatialGrid[*domain.WorldFood](128.0, 256),
+		packMembers:         make(map[string][]*domain.Entity, 16),
 	}
 }
 
@@ -133,6 +145,63 @@ func (s *MemoryStore) CommitAuxVersionsLocked() {
 		s.WorldEventsDirty = false
 	}
 	s.TickSeq++
+	s.RebuildSpatialIndicesLocked()
+	if s.cachedRoster == nil || s.TickSeq%40 == 1 {
+		s.cachedRoster = protocol.BuildRosterJSON(s.Entities)
+	}
+}
+
+func (s *MemoryStore) RebuildSpatialIndicesLocked() {
+	if s.entityGrid == nil {
+		s.entityGrid = NewSpatialGrid[*domain.Entity](128.0, 128)
+	}
+	if s.foodGrid == nil {
+		s.foodGrid = NewSpatialGrid[*domain.WorldFood](128.0, 256)
+	}
+	if s.packMembers == nil {
+		s.packMembers = make(map[string][]*domain.Entity, 16)
+	} else {
+		for k, list := range s.packMembers {
+			s.packMembers[k] = list[:0]
+		}
+	}
+
+	s.entityGrid.Reset()
+	for _, e := range s.Entities {
+		s.entityGrid.Insert(e.X, e.Z, e)
+		if !e.IsAI && e.PackID != "" {
+			s.packMembers[e.PackID] = append(s.packMembers[e.PackID], e)
+		}
+	}
+
+	if s.spatialTick == 0 || s.spatialFoodVersion != s.FoodsVersion || s.FoodsDirty {
+		s.foodGrid.Reset()
+		for _, f := range s.Foods {
+			s.foodGrid.Insert(f.X, f.Z, f)
+		}
+		s.spatialFoodVersion = s.FoodsVersion
+	}
+	s.spatialTick = s.TickSeq
+}
+
+func (s *MemoryStore) QueryEntitiesInRadius(x, z, radius float64, fn func(*domain.Entity)) {
+	if s.entityGrid != nil && s.spatialTick > 0 {
+		s.entityGrid.QueryRadius(x, z, radius, fn)
+		return
+	}
+	for _, e := range s.Entities {
+		fn(e)
+	}
+}
+
+func (s *MemoryStore) QueryFoodsInRadius(x, z, radius float64, fn func(*domain.WorldFood)) {
+	if s.foodGrid != nil && s.spatialTick > 0 && !s.FoodsDirty && s.spatialFoodVersion == s.FoodsVersion {
+		s.foodGrid.QueryRadius(x, z, radius, fn)
+		return
+	}
+	for _, f := range s.Foods {
+		fn(f)
+	}
 }
 
 func (s *MemoryStore) ClearPendingTickBuffersLocked() {
@@ -164,10 +233,19 @@ func (s *MemoryStore) GetFullSnapshot() (
 
 // BuildClientSyncLocked tạo bản tin SYNC đã lọc AOI riêng cho một viewer mà không xóa Pending buffers dùng chung.
 func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) protocol.OutboundMessage {
+	if s.entityGrid == nil || s.spatialTick != s.TickSeq || s.TickSeq == 0 || s.FoodsDirty {
+		s.RebuildSpatialIndicesLocked()
+	}
+	if s.cachedRoster == nil && (forceAux || s.TickSeq == 0) {
+		s.cachedRoster = protocol.BuildRosterJSON(s.Entities)
+	}
+
 	viewer, hasViewer := s.Entities[viewerID]
 	vx, vz := 0.0, 0.0
+	viewerPack := ""
 	if hasViewer {
 		vx, vz = viewer.X, viewer.Z
+		viewerPack = viewer.PackID
 	}
 
 	// Không tạo ViewerSyncState khi viewer chưa JOIN hoặc vừa bị RemovePlayer (tránh leak bộ nhớ).
@@ -176,6 +254,7 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 	needBlood := forceAux || s.BloodDirty
 	needNests := s.NestsDirty
 	needWorldEvents := s.WorldEventsDirty
+	needRoster := forceAux
 	if hasViewer {
 		vs = s.ViewerSync[viewerID]
 		if vs == nil {
@@ -197,37 +276,67 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 
 		periodicEvents := vs.LastEventsSentTick == 0 || s.TickSeq-vs.LastEventsSentTick >= 20
 		needWorldEvents = needWorldEvents || vs.LastWorldEventsVersion != s.WorldEventsVersion || periodicEvents
+		needRoster = needRoster || !vs.RosterInitialized || (s.TickSeq > 0 && s.TickSeq%40 == 1)
 	}
 
-	pSnap := make(map[string]*protocol.PlayerDTO, len(s.Entities))
-	for id, e := range s.Entities {
-		if id != viewerID && e.IsAI {
+	pSnap := make(map[string]*protocol.PlayerDTO, 24)
+	addEntityDTO := func(e *domain.Entity, bypassAOI bool) {
+		if e == nil {
+			return
+		}
+		if _, exists := pSnap[e.ID]; exists {
+			return
+		}
+		if !bypassAOI && e.ID != viewerID {
 			dx := e.X - vx
 			dz := e.Z - vz
 			if dx*dx+dz*dz > AOIEntityRadiusSq {
-				continue
+				return
 			}
 		}
-		dto := protocol.EntityToDTO(e)
+		var dto *protocol.PlayerDTO
+		if e.ID == viewerID {
+			dto = protocol.EntityToDTO(e)
+		} else {
+			dto = protocol.RemoteEntityToDTO(e)
+		}
 		if vs != nil {
-			sig := e.Name + "|" + e.Model + "|" + e.Diet
+			sig := e.Name + "|" + e.Model + "|" + e.Diet + "|" + e.SkinID
+			if len(e.Mutations) > 0 {
+				sig += "|" + strings.Join(e.Mutations, ",")
+			}
 			if e.IsFlying {
 				sig += "|fly"
 			}
-			if !forceAux {
-				if prevSig, known := vs.KnownEntities[id]; known && prevSig == sig {
+			if !forceAux && e.ID != viewerID {
+				if prevSig, known := vs.KnownEntities[e.ID]; known && prevSig == sig {
 					dto.Name = ""
 					dto.Model = ""
 					dto.Diet = ""
+					dto.SkinID = ""
+					dto.Mutations = nil
 				} else {
-					vs.KnownEntities[id] = sig
+					vs.KnownEntities[e.ID] = sig
 				}
 			} else {
-				vs.KnownEntities[id] = sig
+				vs.KnownEntities[e.ID] = sig
 			}
 		}
-		pSnap[id] = dto
+		pSnap[e.ID] = dto
 	}
+
+	if hasViewer {
+		addEntityDTO(viewer, true)
+	}
+	if viewerPack != "" {
+		for _, mate := range s.packMembers[viewerPack] {
+			addEntityDTO(mate, true)
+		}
+	}
+	s.entityGrid.QueryRadius(vx, vz, AOIEntityRadius, func(e *domain.Entity) {
+		addEntityDTO(e, false)
+	})
+
 	if vs != nil {
 		for knownID := range vs.KnownEntities {
 			if _, ok := pSnap[knownID]; !ok {
@@ -238,14 +347,14 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 
 	var fSnap map[string]*protocol.WorldFoodDTO
 	if needFoods {
-		fSnap = make(map[string]*protocol.WorldFoodDTO)
-		for id, f := range s.Foods {
+		fSnap = make(map[string]*protocol.WorldFoodDTO, 32)
+		s.foodGrid.QueryRadius(vx, vz, AOIAuxRadius, func(f *domain.WorldFood) {
 			dx := f.X - vx
 			dz := f.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
-				fSnap[id] = protocol.FoodToDTO(f)
+				fSnap[f.ID] = protocol.FoodToDTO(f)
 			}
-		}
+		})
 		if vs != nil {
 			vs.LastFoodX = vx
 			vs.LastFoodZ = vz
@@ -282,7 +391,11 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 			dx := n.X - vx
 			dz := n.Z - vz
 			if n.OwnerID == viewerID || dx*dx+dz*dz <= AOIAuxRadiusSq {
-				nSnap[id] = n
+				cp := *n
+				if len(n.Eggs) > 0 {
+					cp.Eggs = append([]domain.NestEgg(nil), n.Eggs...)
+				}
+				nSnap[id] = &cp
 			}
 		}
 		nmSnap = make(map[string]*domain.NestMaterialNode)
@@ -290,7 +403,8 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 			dx := m.X - vx
 			dz := m.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
-				nmSnap[id] = m
+				cp := *m
+				nmSnap[id] = &cp
 			}
 		}
 		wnSnap = make(map[string]*domain.WildNest)
@@ -298,7 +412,11 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 			dx := wn.X - vx
 			dz := wn.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
-				wnSnap[id] = wn
+				cp := *wn
+				if len(wn.GuardIDs) > 0 {
+					cp.GuardIDs = append([]string(nil), wn.GuardIDs...)
+				}
+				wnSnap[id] = &cp
 			}
 		}
 		trSnap = make(map[string]*domain.WorldTrophy)
@@ -309,7 +427,8 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 			dx := t.X - vx
 			dz := t.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
-				trSnap[id] = t
+				cp := *t
+				trSnap[id] = &cp
 			}
 		}
 		if vs != nil {
@@ -359,9 +478,18 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 		quests = append([]domain.PlayerQuest(nil), viewer.Quests...)
 	}
 
+	var rosterRaw json.RawMessage
+	if needRoster && len(s.cachedRoster) > 0 {
+		rosterRaw = s.cachedRoster
+		if vs != nil {
+			vs.RosterInitialized = true
+		}
+	}
+
 	return protocol.OutboundMessage{
 		Type:          "SYNC",
 		Players:       pSnap,
+		Roster:        rosterRaw,
 		Foods:         fSnap,
 		Nests:         nSnap,
 		NestMaterials: nmSnap,

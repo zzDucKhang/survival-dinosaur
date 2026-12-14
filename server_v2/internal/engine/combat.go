@@ -37,14 +37,14 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 	mods := CalcEffectiveModifiers(attacker)
 	spec := e.reg.GetSpecies(attacker.Model)
 	baseDamage := float64(spec.BiteDamage)
-	attackRange := 7.2 + attacker.Growth*1.5
+	attackRange := 5.5 + attacker.Growth*1.2
 	bleedSec := spec.BleedSec
 	if bleedSec > 0 || mods.BleedBonusSec > 0 {
 		bleedSec += mods.BleedBonusSec
 	}
 	if attackType == "tail" {
 		baseDamage *= spec.TailMult
-		attackRange += 1.5
+		attackRange += 1.2
 	}
 
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
@@ -53,28 +53,26 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		baseFinalDamage *= 1.12
 	}
 	attackRangeSq := attackRange * attackRange
-	forwardX := math.Sin(attacker.Rotation)
-	forwardZ := math.Cos(attacker.Rotation)
+	isTail := attackType == "tail"
+	queryRadius := math.Max(16.0, attackRange+8.0)
 
-	for id, target := range e.store.Entities {
+	e.store.QueryEntitiesInRadius(attacker.X, attacker.Z, queryRadius, func(target *domain.Entity) {
+		id := target.ID
 		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
-			continue
+			return
 		}
-		dx := target.X - attacker.X
-		dz := target.Z - attacker.Z
-		distSq := dx*dx + dz*dz
-		if distSq > attackRangeSq || distSq < 0.000001 {
-			continue
-		}
-		if math.Abs(attacker.Y-target.Y) > 5.0 {
-			continue
-		}
-		if attackType != "tail" {
-			dist := math.Sqrt(distSq)
-			dot := forwardX*(dx/dist) + forwardZ*(dz/dist)
-			if dot < 0.25 {
-				continue
-			}
+		targetSpec := e.reg.GetSpecies(target.Model)
+		hit, _, _, _ := domain.CheckMouthMeleeHit(
+			attacker,
+			spec.Client.TargetSize,
+			target,
+			targetSpec.Client.TargetSize,
+			isTail,
+			0.0,
+			0.0,
+		)
+		if !hit {
+			return
 		}
 
 		attacker.Timers.LastCombat = now
@@ -87,7 +85,6 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 			dmgFloat *= 1.4
 		}
 		finalDamage := int(math.Round(dmgFloat))
-		targetSpec := e.reg.GetSpecies(target.Model)
 		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
 		hitX, hitY, hitZ := target.X, target.Y+math.Max(0.7, tStepH*1.15), target.Z
 		target.HP -= finalDamage
@@ -121,7 +118,7 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 			Y:          hitY,
 			Z:          hitZ,
 		})
-	}
+	})
 	e.damageNearbyNestsLocked(attacker, attackRangeSq, baseFinalDamage, now)
 	e.damageNearbyWildNestsLocked(attacker, attackRangeSq, baseFinalDamage, now)
 }
@@ -168,32 +165,53 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	}
 
 	mods := CalcEffectiveModifiers(attacker)
-	attackRange := 8.5 + attacker.Growth*1.8 + sp.RangeBonus
+	aRad, aStepH := domain.CalcEntityBody(spec.Client.TargetSize, attacker.Growth)
+	attackRange := aRad*1.45 + sp.RangeBonus
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
 	baseFinalDamage := sp.Damage * growthScale * mods.DamageMult
 	if e.store.WorldEvents.BloodMoonActive && attacker.Diet == domain.DietCarnivore {
 		baseFinalDamage *= 1.12
 	}
 	rangeSq := attackRange * attackRange
+	queryRadius := math.Max(18.0, attackRange+8.0)
 
-	for id, target := range e.store.Entities {
+	e.store.QueryEntitiesInRadius(attacker.X, attacker.Z, queryRadius, func(target *domain.Entity) {
+		id := target.ID
 		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
-			continue
+			return
 		}
-		dx := target.X - attacker.X
-		dz := target.Z - attacker.Z
-		distSq := dx*dx + dz*dz
-		if distSq > rangeSq || distSq < 0.000001 {
-			continue
-		}
-		if math.Abs(attacker.Y-target.Y) > 10.0 {
-			continue
-		}
-		dist := math.Sqrt(distSq)
-		if !sp.Is360 {
-			dot := forwardX*(dx/dist) + forwardZ*(dz/dist)
-			if dot < 0.15 {
-				continue
+		targetSpec := e.reg.GetSpecies(target.Model)
+		var dx, dz, dist float64
+		if sp.Is360 {
+			tRad, _ := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
+			dx = target.X - attacker.X
+			dz = target.Z - attacker.Z
+			distSq := dx*dx + dz*dz
+			maxR := math.Max(2.2, aRad*1.35) + sp.RangeBonus + tRad*0.85
+			if distSq > maxR*maxR || distSq < 0.000001 {
+				return
+			}
+			extraV := math.Max(0.5, aStepH*0.35+sp.RangeBonus*0.4)
+			if !domain.IsWithinVerticalMeleeReach(attacker, spec.Client.TargetSize, target, targetSpec.Client.TargetSize, extraV) {
+				return
+			}
+			dist = math.Sqrt(distSq)
+		} else {
+			var hit bool
+			hit, dx, dz, dist = domain.CheckMouthMeleeHit(
+				attacker,
+				spec.Client.TargetSize,
+				target,
+				targetSpec.Client.TargetSize,
+				false,
+				sp.RangeBonus*0.65,
+				0.35,
+			)
+			if !hit {
+				return
+			}
+			if dist < 0.001 {
+				dx, dz, dist = forwardX, forwardZ, 1.0
 			}
 		}
 
@@ -207,7 +225,6 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 			dmgFloat *= 1.4
 		}
 		finalDamage := int(math.Round(dmgFloat))
-		targetSpec := e.reg.GetSpecies(target.Model)
 		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
 		hitX, hitY, hitZ := target.X, target.Y+math.Max(0.7, tStepH*1.15), target.Z
 		target.HP -= finalDamage
@@ -261,7 +278,7 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 			Y:          hitY,
 			Z:          hitZ,
 		})
-	}
+	})
 	e.damageNearbyNestsLocked(attacker, rangeSq, baseFinalDamage, now)
 	e.damageNearbyWildNestsLocked(attacker, rangeSq, baseFinalDamage, now)
 }

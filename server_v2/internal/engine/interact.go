@@ -129,9 +129,9 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 
 	var bestFood *domain.WorldFood
 	bestDistSq := 64.0 // bán kính 8m
-	for _, f := range e.store.Foods {
+	e.store.QueryFoodsInRadius(p.X, p.Z, 8.0, func(f *domain.WorldFood) {
 		if f.Type != desiredType || f.Amount <= 0 {
-			continue
+			return
 		}
 		dx := f.X - p.X
 		dz := f.Z - p.Z
@@ -140,7 +140,7 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 			bestDistSq = dSq
 			bestFood = f
 		}
-	}
+	})
 
 	if bestFood == nil {
 		return
@@ -173,19 +173,42 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 		Z:          p.Z + math.Cos(p.Rotation)*1.5,
 	})
 
-	if p.AgePct < 100.0 {
-		mods := CalcEffectiveModifiers(p)
-		ageBonus := 16.0 * mods.GrowRateMult
-		if e.isInMigrationZone(p.X, p.Z) {
-			ageBonus *= 1.5
+	if p.Level < 1 {
+		p.Level = 1
+	}
+	if p.Level < domain.MaxDinoLevel {
+		p.XpPct += domain.XPPerMeat
+		leveledUp := false
+		for p.XpPct >= domain.XPPerLevel && p.Level < domain.MaxDinoLevel {
+			p.XpPct -= domain.XPPerLevel
+			p.Level++
+			leveledUp = true
 		}
-		p.AgePct = math.Min(100.0, p.AgePct+ageBonus)
+		if p.Level >= domain.MaxDinoLevel {
+			p.Level = domain.MaxDinoLevel
+			p.XpPct = domain.XPPerLevel
+		}
+		p.AgePct = domain.LevelAndXPToAgePct(p.Level, p.XpPct)
 		p.Growth = domain.AgePctToGrowth(p.AgePct)
+		mods := CalcEffectiveModifiers(p)
 		newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
 		if newMax > p.MaxHP {
 			p.HP += newMax - p.MaxHP
 			p.MaxHP = newMax
 		}
 		e.checkEvolutionMilestonesLocked(p)
+		if leveledUp {
+			lvlText := fmt.Sprintf("⬆️ %s đã lên Cấp %d/%d!", p.Name, p.Level, domain.MaxDinoLevel)
+			if p.Level >= domain.MaxDinoLevel {
+				lvlText = fmt.Sprintf("🏆 %s đã đạt Cấp tối đa (%d/%d)!", p.Name, p.Level, domain.MaxDinoLevel)
+			}
+			e.store.AppendChatLocked(domain.ChatMessage{
+				ID:        fmt.Sprintf("lvl-%d-%s", now.UnixNano(), p.ID),
+				Sender:    "ISLE",
+				Text:      lvlText,
+				IsSystem:  true,
+				Timestamp: now.UnixMilli(),
+			})
+		}
 	}
 }
