@@ -88,11 +88,11 @@ export class WorldEngine {
      */
     wrap_grass_field(cx: number, cz: number, origin_x: number, origin_z: number, field_span: number, active_count: number, force_all: boolean, base_x: Float32Array | number[], base_z: Float32Array | number[], pos_scale: Float32Array, meta: Float32Array): boolean;
     /**
-     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader (không cấp phát Vec trung gian).
      */
     write_all_layer_bounds(layer_id: number, dst: Float32Array): number;
     /**
-     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling (không cấp phát Vec trung gian).
      */
     write_all_layer_matrices(layer_id: number, dst: Float32Array): number;
     write_chunk_layer_matrices(cx: number, cz: number, layer_id: number, dst: Float32Array): number;

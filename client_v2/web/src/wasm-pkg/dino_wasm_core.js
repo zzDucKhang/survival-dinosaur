@@ -698,7 +698,7 @@ export class WorldEngine {
         return ret !== 0;
     }
     /**
-     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+     * Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader (không cấp phát Vec trung gian).
      * @param {number} layer_id
      * @param {Float32Array} dst
      * @returns {number}
@@ -708,7 +708,7 @@ export class WorldEngine {
         return ret >>> 0;
     }
     /**
-     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+     * Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling (không cấp phát Vec trung gian).
      * @param {number} layer_id
      * @param {Float32Array} dst
      * @returns {number}
