@@ -82,12 +82,12 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
       }
       clip.resetDuration();
     }
-    // Qishilong_fly2 dài ~36.6s: 0..1.5s đầu là động tác cất cánh (nhấc 2 chân lên),
-    // sau ~8s là lượn vòng/quay đầu. Lấy đoạn bay ổn định ở giữa (frame 50..95 @ 30fps, ~1.5s) và bỏ track xoay gốc.
+    // Qishilong_fly2 dài ~36.6s: 0..2.0s đầu là động tác cất cánh (nhấc 2 chân lên),
+    // sau ~8s là lượn vòng/quay đầu. Lấy đoạn bay ổn định (frame 60..95 @ 30fps, 2.0s..3.17s) và bỏ track xoay gốc.
     if (clip.name === "Qishilong_fly2" && clip.duration > 3.5) {
       const totalFrames = Math.floor(clip.duration * 30);
-      const flapStartFrame = Math.min(50, Math.max(0, totalFrames - 30));
-      const flapEndFrame = Math.min(totalFrames, flapStartFrame + 45);
+      const flapStartFrame = Math.min(60, Math.max(0, totalFrames - 30));
+      const flapEndFrame = Math.min(totalFrames, flapStartFrame + 35);
       const trimmed = THREE.AnimationUtils.subclip(
         clip,
         clip.name,
