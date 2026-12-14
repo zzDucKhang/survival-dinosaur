@@ -71,6 +71,19 @@ export class WorldEngine {
         wasm.worldengine_build_terrain(this.__wbg_ptr);
     }
     /**
+     * Tính sẵn lưới độ sâu mặt nước `(segs+1)x(segs+1)` trong 1 lần gọi WASM (thay 289 lần gọi lẻ).
+     * @param {number} chunk_x
+     * @param {number} chunk_z
+     * @param {number} segs
+     * @returns {Float32Array}
+     */
+    build_terrain_water_depths(chunk_x, chunk_z, segs) {
+        const ret = wasm.worldengine_build_terrain_water_depths(this.__wbg_ptr, chunk_x, chunk_z, segs);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * @param {number} growth
      * @returns {number}
      */
@@ -94,6 +107,19 @@ export class WorldEngine {
      */
     copy_heightfield() {
         const ret = wasm.worldengine_copy_heightfield(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
+     * Quét tối đa `max_points` điểm nước gần nhất cho hiệu ứng đánh hơi [Q] trong 1 lần gọi WASM.
+     * @param {number} px
+     * @param {number} pz
+     * @param {number} max_points
+     * @returns {Float32Array}
+     */
+    find_nearest_water_points(px, pz, max_points) {
+        const ret = wasm.worldengine_find_nearest_water_points(this.__wbg_ptr, px, pz, max_points);
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;

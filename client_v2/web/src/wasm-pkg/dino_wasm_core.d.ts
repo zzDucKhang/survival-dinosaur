@@ -13,12 +13,20 @@ export class WorldEngine {
     build_minimap_rgba(px_size: number): Uint8Array;
     build_terrain_chunk(cx: number, cz: number, grid_size: number): void;
     build_terrain(): void;
+    /**
+     * Tính sẵn lưới độ sâu mặt nước `(segs+1)x(segs+1)` trong 1 lần gọi WASM (thay 289 lần gọi lẻ).
+     */
+    build_terrain_water_depths(chunk_x: number, chunk_z: number, segs: number): Float32Array;
     calc_growth_visual_scale(growth: number): number;
     chunk_layer_count(cx: number, cz: number, layer_id: number): number;
     /**
      * Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
      */
     copy_heightfield(): Float32Array;
+    /**
+     * Quét tối đa `max_points` điểm nước gần nhất cho hiệu ứng đánh hơi [Q] trong 1 lần gọi WASM.
+     */
+    find_nearest_water_points(px: number, pz: number, max_points: number): Float32Array;
     get_chunk_layer_bounds(cx: number, cz: number, layer_id: number, out_bounds: Float32Array): boolean;
     get_entity_ground_height(x: number, z: number): number;
     get_mesh_terrain_height(x: number, z: number): number;
@@ -79,9 +87,11 @@ export interface InitOutput {
     readonly worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
     readonly worldengine_build_terrain: (a: number) => void;
     readonly worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
+    readonly worldengine_build_terrain_water_depths: (a: number, b: number, c: number, d: number) => [number, number];
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
     readonly worldengine_chunk_layer_count: (a: number, b: number, c: number, d: number) => number;
     readonly worldengine_copy_heightfield: (a: number) => [number, number];
+    readonly worldengine_find_nearest_water_points: (a: number, b: number, c: number, d: number) => [number, number];
     readonly worldengine_get_chunk_layer_bounds: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => number;
     readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
     readonly worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;

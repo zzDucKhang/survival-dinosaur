@@ -8,9 +8,11 @@ export const worldengine_build_minimap_region_rgba: (a: number, b: number, c: nu
 export const worldengine_build_minimap_rgba: (a: number, b: number) => [number, number];
 export const worldengine_build_terrain: (a: number) => void;
 export const worldengine_build_terrain_chunk: (a: number, b: number, c: number, d: number) => void;
+export const worldengine_build_terrain_water_depths: (a: number, b: number, c: number, d: number) => [number, number];
 export const worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
 export const worldengine_chunk_layer_count: (a: number, b: number, c: number, d: number) => number;
 export const worldengine_copy_heightfield: (a: number) => [number, number];
+export const worldengine_find_nearest_water_points: (a: number, b: number, c: number, d: number) => [number, number];
 export const worldengine_get_chunk_layer_bounds: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => number;
 export const worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
 export const worldengine_get_mesh_terrain_height: (a: number, b: number, c: number) => number;
