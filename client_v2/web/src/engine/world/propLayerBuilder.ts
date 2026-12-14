@@ -1,9 +1,12 @@
 import * as THREE from "three";
 import {
   float,
+  max,
   mix,
   modelWorldMatrix,
   normalLocal,
+  positionLocal,
+  sin,
   texture,
   transformNormalToView,
   uniform,
@@ -53,12 +56,17 @@ function isExcludedMesh(name: string): boolean {
 }
 
 const uFoliageNightLift = uniform(new THREE.Color(0, 0, 0));
+const uFoliageTime = uniform(0);
 
-/** Đồng bộ độ nâng sáng ban đêm cho tán lá/bụi dương xỉ/cỏ dại để không bị đen kịt lúc 20:00–04:00. */
+/** Đồng bộ độ nâng sáng ban đêm & thời gian gió đung đưa tán lá. */
 export function syncFoliageNightLift(
   dayFactor: number,
   nvStrength: number,
+  timeSec?: number,
 ): void {
+  if (timeSec !== undefined) {
+    uFoliageTime.value = timeSec;
+  }
   if (dayFactor >= 0.7 && nvStrength <= 0.01) {
     uFoliageNightLift.value.setRGB(0, 0, 0);
     return;
@@ -92,7 +100,7 @@ function createPropMaterial(
     return lambert;
   }
 
-  // Nâng pháp tuyến lá/bụi hướng lên trời để mặt dưới tán lá không bị tối đen trên DoubleSide
+  // Nâng pháp tuyến lá/bụi hướng lên trời + đung đưa gió nhẹ + ánh tán xạ lá tự nhiên
   const mat = new MeshLambertNodeMaterial({
     color: color.clone(),
     map,
@@ -102,12 +110,20 @@ function createPropMaterial(
     fog: true,
     toneMapped: true,
   });
+  const worldPos = modelWorldMatrix.mul(vec3(0.0, 0.0, 0.0));
+  const swayWeight = max(float(0.0), positionLocal.y.sub(0.55)).mul(0.035);
+  const windPhase = uFoliageTime.mul(1.6).add(worldPos.x.mul(0.35)).add(worldPos.z.mul(0.28));
+  const swayX = sin(windPhase).mul(swayWeight);
+  const swayZ = sin(windPhase.mul(0.83).add(1.3)).mul(swayWeight).mul(0.65);
+  mat.positionNode = positionLocal.add(vec3(swayX, float(0.0), swayZ));
+
   const worldNormal = normalLocal.transformDirection(modelWorldMatrix);
-  const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.65));
+  const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.68));
   mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
   const uTint = uniform(color.clone());
   const colorSample = map ? texture(map).rgb.mul(uTint.rgb) : uTint.rgb;
-  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb);
+  // Tán xạ nhẹ giúp lá cây không bị xám phẳng trong bóng râm
+  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.05, 0.06, 0.03)));
   return mat;
 }
 
@@ -240,7 +256,10 @@ export async function prepareLayerSubMeshes(
     }
 
     const map = std.map ?? null;
-    if (map) map.anisotropy = 1;
+    if (map) {
+      map.anisotropy = 4;
+      map.colorSpace = THREE.SRGBColorSpace;
+    }
     const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
     const side =
       (cfg.alphaMask && (std.alphaTest > 0 || std.transparent)) || isRockLayer
@@ -255,7 +274,7 @@ export async function prepareLayerSubMeshes(
     const nearGeom = await simplifyGeometryCached(
       math,
       baseGeom,
-      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v6`,
+      `${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v7`,
       cfg.nearTargetTris,
       useLeafMask,
     );
@@ -265,7 +284,7 @@ export async function prepareLayerSubMeshes(
       const candidate = await simplifyGeometryCached(
         math,
         baseGeom,
-        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v6`,
+        `${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v7`,
         cfg.farTargetTris,
         useLeafMask,
       );

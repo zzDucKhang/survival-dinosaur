@@ -196,6 +196,7 @@ export class WorldManager {
     syncFoliageNightLift(
       this.atmosphere.dayFactor,
       this.atmosphere.nvStrength,
+      elapsed,
     );
     this.props.update(
       camera,

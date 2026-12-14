@@ -31,6 +31,7 @@ interface RemoteEntry {
   culledSince: number;
   usingVat: boolean;
   phaseOffset: number;
+  vatPhase: number;
   x: number;
   y: number;
   z: number;
@@ -287,6 +288,7 @@ export class DinoEntityManager {
         culledSince: 0,
         usingVat: false,
         phaseOffset: hashPhase(id),
+        vatPhase: hashPhase(id),
         x: p.x,
         y: startY,
         z: p.z,
@@ -518,6 +520,8 @@ export class DinoEntityManager {
         isSwimming: anim === "swim",
       };
       const vatFreqHz = computeStrideFrequency(remoteStride).frequencyHz;
+      const effectiveVatFreq = anim === "idle" ? 0.45 : vatFreqHz;
+      entry.vatPhase = (entry.vatPhase + dt * effectiveVatFreq) % 1.0;
 
       // Vùng đệm trễ (hysteresis): vào VAT tại > 68m, thoát VAT tại < 60m
       const vatEligibleAnim = anim === "idle" || anim === "walk" || anim === "run";
@@ -542,8 +546,8 @@ export class DinoEntityManager {
           entry.rot,
           extraYaw,
           anim,
-          entry.phaseOffset,
-          anim === "idle" ? 0.45 : vatFreqHz,
+          entry.vatPhase,
+          0,
         )
       ) {
         entry.usingVat = true;
@@ -602,22 +606,10 @@ export class DinoEntityManager {
       const remoteVariant =
         p.isCrouching && (anim === "walk" || anim === "run") ? "crouch" : "default";
       rig.setAnimation(anim, p.isResting ? 0.4 : 1.0, remoteVariant, remoteStride);
-      let animDt = dt;
-      if (distSq > 26 * 26) {
-        const stepInterval = distSq > 50 * 50 ? 0.066 : 0.033;
-        entry.animAccum += dt;
-        if (entry.animAccum < stepInterval) {
-          animDt = 0;
-        } else {
-          animDt = entry.animAccum;
-          entry.animAccum = 0;
-        }
-      } else {
-        entry.animAccum = 0;
-      }
+      entry.animAccum = 0;
 
       rig.updateVisual(
-        animDt,
+        dt,
         visualMult,
         entry.restBlend,
         entry.crouchBlend,
