@@ -9,7 +9,7 @@ mod terrain;
 
 use chunk_cache::ChunkCache;
 use foliage::{WorldProps, LAYER_COUNT, PROP_CHUNK_GRID};
-use js_sys::Float32Array;
+use js_sys::{Float32Array, Uint32Array};
 use mesh_opt::{simplify_mesh_buffers, SimplifiedMeshBuffers};
 use terrain::{
     build_minimap_region_rgba, build_minimap_rgba, build_terrain_chunk, build_terrain_mesh,
@@ -171,9 +171,176 @@ impl WorldEngine {
         out
     }
 
+    pub fn terrain_positions_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.positions.len() as u32)
+    }
+
+    pub fn copy_terrain_positions_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.positions.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.positions);
+            dst.set(&view, 0);
+        }
+        m.positions.clear();
+        len as u32
+    }
+
+    pub fn terrain_normals_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.normals.len() as u32)
+    }
+
+    pub fn copy_terrain_normals_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.normals.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.normals);
+            dst.set(&view, 0);
+        }
+        m.normals.clear();
+        len as u32
+    }
+
+    pub fn terrain_uvs_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.uvs.len() as u32)
+    }
+
+    pub fn copy_terrain_uvs_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.uvs.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.uvs);
+            dst.set(&view, 0);
+        }
+        m.uvs.clear();
+        len as u32
+    }
+
+    pub fn terrain_colors_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.colors.len() as u32)
+    }
+
+    pub fn copy_terrain_colors_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.colors.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.colors);
+            dst.set(&view, 0);
+        }
+        m.colors.clear();
+        len as u32
+    }
+
+    pub fn terrain_biome_weights_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.biome_weights.len() as u32)
+    }
+
+    pub fn copy_terrain_biome_weights_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.biome_weights.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.biome_weights);
+            dst.set(&view, 0);
+        }
+        m.biome_weights.clear();
+        len as u32
+    }
+
+    pub fn terrain_water_depths_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.water_depths.len() as u32)
+    }
+
+    pub fn copy_terrain_water_depths_to(&mut self, dst: &Float32Array) -> u32 {
+        let Some(m) = self.terrain_mesh.as_mut() else {
+            return 0;
+        };
+        let len = m.water_depths.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(&m.water_depths);
+            dst.set(&view, 0);
+        }
+        m.water_depths.clear();
+        len as u32
+    }
+
+    pub fn terrain_indices_len(&self) -> u32 {
+        self.terrain_mesh.as_ref().map_or(0, |m| m.indices.len() as u32)
+    }
+
+    pub fn copy_terrain_indices_to(&mut self, dst: &Uint32Array) -> u32 {
+        let Some(mut m) = self.terrain_mesh.take() else {
+            return 0;
+        };
+        let len = m.indices.len();
+        if len > 0 && (dst.length() as usize) >= len {
+            unsafe {
+                let view = Uint32Array::view(&m.indices);
+                dst.set(&view, 0);
+            }
+            m.indices.clear();
+            return len as u32;
+        }
+        self.terrain_mesh = Some(m);
+        0
+    }
+
     pub fn build_chunk_props(&mut self, cx: i32, cz: i32) {
         let out = chunk_props::generate_chunk_props(cx, cz, &self.cfg, true);
         self.staged_chunk_props = Some(out.layer_matrices);
+    }
+
+    pub fn staged_chunk_layer_len(&self, layer_id: usize) -> u32 {
+        self.staged_chunk_props
+            .as_ref()
+            .and_then(|layers| layers.get(layer_id))
+            .map_or(0, |v| v.len() as u32)
+    }
+
+    pub fn write_chunk_layer_matrices_to(&mut self, layer_id: usize, dst: &Float32Array) -> u32 {
+        let Some(layers) = self.staged_chunk_props.as_mut() else {
+            return 0;
+        };
+        let Some(src) = layers.get_mut(layer_id) else {
+            return 0;
+        };
+        let len = src.len();
+        if len == 0 || (dst.length() as usize) < len {
+            return 0;
+        }
+        unsafe {
+            let view = Float32Array::view(src);
+            dst.set(&view, 0);
+        }
+        src.clear();
+        len as u32
     }
 
     pub fn take_chunk_layer_matrices(&mut self, layer_id: usize) -> Vec<f32> {

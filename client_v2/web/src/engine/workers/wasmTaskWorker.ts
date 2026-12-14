@@ -19,6 +19,22 @@ interface RawWorkerRust {
   take_terrain_biome_weights?: () => Float32Array;
   take_terrain_water_depths?: () => Float32Array;
   take_terrain_indices?: () => Uint32Array;
+  terrain_positions_len?: () => number;
+  copy_terrain_positions_to?: (dst: Float32Array) => number;
+  terrain_normals_len?: () => number;
+  copy_terrain_normals_to?: (dst: Float32Array) => number;
+  terrain_uvs_len?: () => number;
+  copy_terrain_uvs_to?: (dst: Float32Array) => number;
+  terrain_colors_len?: () => number;
+  copy_terrain_colors_to?: (dst: Float32Array) => number;
+  terrain_biome_weights_len?: () => number;
+  copy_terrain_biome_weights_to?: (dst: Float32Array) => number;
+  terrain_water_depths_len?: () => number;
+  copy_terrain_water_depths_to?: (dst: Float32Array) => number;
+  terrain_indices_len?: () => number;
+  copy_terrain_indices_to?: (dst: Uint32Array) => number;
+  staged_chunk_layer_len?: (layerId: number) => number;
+  write_chunk_layer_matrices_to?: (layerId: number, dst: Float32Array) => number;
   build_terrain_water_depths?: (cx: number, cz: number, segs: number) => Float32Array;
   build_chunk_props?: (cx: number, cz: number) => void;
   take_chunk_layer_matrices?: (layerId: number) => Float32Array;
@@ -139,8 +155,20 @@ function takeChunkProps(
     typeof eng.has_rust_broadleaf === "function" && eng.has_rust_broadleaf();
   const layers: Float32Array[] = [];
   const count = hasRustBroadleaf ? WASM_LAYER_COUNT + 1 : WASM_LAYER_COUNT;
+  const useZeroCopy =
+    typeof eng.staged_chunk_layer_len === "function" &&
+    typeof eng.write_chunk_layer_matrices_to === "function";
   for (let i = 0; i < count; i++) {
-    layers.push(eng.take_chunk_layer_matrices(i));
+    if (useZeroCopy) {
+      const len = eng.staged_chunk_layer_len!(i);
+      const arr = new Float32Array(len);
+      if (len > 0) {
+        eng.write_chunk_layer_matrices_to!(i, arr);
+      }
+      layers.push(arr);
+    } else {
+      layers.push(eng.take_chunk_layer_matrices(i));
+    }
   }
   if (!hasRustBroadleaf) {
     const seedNum =
@@ -212,42 +240,97 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         req.segs,
         req.skirtDepth,
       );
-      const positions = eng.take_terrain_positions();
-      const normals = eng.take_terrain_normals();
-      const uvs = eng.take_terrain_uvs();
-      const colors = eng.take_terrain_colors();
-      const biomeWeights =
-        eng.take_terrain_biome_weights?.() ?? new Float32Array(0);
+      const useZeroCopyTerrain =
+        typeof eng.terrain_positions_len === "function" &&
+        typeof eng.copy_terrain_positions_to === "function" &&
+        typeof eng.terrain_normals_len === "function" &&
+        typeof eng.copy_terrain_normals_to === "function" &&
+        typeof eng.terrain_uvs_len === "function" &&
+        typeof eng.copy_terrain_uvs_to === "function" &&
+        typeof eng.terrain_colors_len === "function" &&
+        typeof eng.copy_terrain_colors_to === "function" &&
+        typeof eng.terrain_indices_len === "function" &&
+        typeof eng.copy_terrain_indices_to === "function";
+
+      let positions: Float32Array;
+      let normals: Float32Array;
+      let uvs: Float32Array;
+      let colors: Float32Array;
+      let biomeWeights: Float32Array;
       let waterDepths: Float32Array | undefined;
-      if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
-        if (typeof eng.take_terrain_water_depths === "function") {
-          const taken = eng.take_terrain_water_depths();
-          if (taken.length === WATER_VERTS) {
-            waterDepths = taken;
+      let indices: Uint32Array;
+
+      if (useZeroCopyTerrain) {
+        const pLen = eng.terrain_positions_len!();
+        positions = new Float32Array(pLen);
+        if (pLen > 0) eng.copy_terrain_positions_to!(positions);
+
+        const nLen = eng.terrain_normals_len!();
+        normals = new Float32Array(nLen);
+        if (nLen > 0) eng.copy_terrain_normals_to!(normals);
+
+        const uLen = eng.terrain_uvs_len!();
+        uvs = new Float32Array(uLen);
+        if (uLen > 0) eng.copy_terrain_uvs_to!(uvs);
+
+        const cLen = eng.terrain_colors_len!();
+        colors = new Float32Array(cLen);
+        if (cLen > 0) eng.copy_terrain_colors_to!(colors);
+
+        const bwLen = eng.terrain_biome_weights_len?.() ?? 0;
+        biomeWeights = new Float32Array(bwLen);
+        if (bwLen > 0) eng.copy_terrain_biome_weights_to?.(biomeWeights);
+
+        if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
+          const wdLen = eng.terrain_water_depths_len?.() ?? 0;
+          if (wdLen === WATER_VERTS && eng.copy_terrain_water_depths_to) {
+            waterDepths = new Float32Array(wdLen);
+            eng.copy_terrain_water_depths_to(waterDepths);
+          } else if (typeof eng.build_terrain_water_depths === "function") {
+            waterDepths = eng.build_terrain_water_depths(req.cx, req.cz, WATER_SEGS);
           }
         }
-        if (!waterDepths) {
-          if (typeof eng.build_terrain_water_depths === "function") {
-            waterDepths = eng.build_terrain_water_depths(req.cx, req.cz, WATER_SEGS);
-          } else if (typeof eng.get_terrain_height === "function") {
-            waterDepths = new Float32Array(WATER_VERTS);
-            const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
-            const step = chunkSize / WATER_SEGS;
-            const originX = req.cx * chunkSize;
-            const originZ = req.cz * chunkSize;
-            const wl = WORLD_CONFIG.waterLevel;
-            let vi = 0;
-            for (let iz = 0; iz <= WATER_SEGS; iz++) {
-              const wz = originZ + iz * step;
-              for (let ix = 0; ix <= WATER_SEGS; ix++) {
-                const wx = originX + ix * step;
-                waterDepths[vi++] = wl - eng.get_terrain_height(wx, wz);
+
+        const iLen = eng.terrain_indices_len!();
+        indices = new Uint32Array(iLen);
+        if (iLen > 0) eng.copy_terrain_indices_to!(indices);
+      } else {
+        positions = eng.take_terrain_positions();
+        normals = eng.take_terrain_normals();
+        uvs = eng.take_terrain_uvs();
+        colors = eng.take_terrain_colors();
+        biomeWeights =
+          eng.take_terrain_biome_weights?.() ?? new Float32Array(0);
+        if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
+          if (typeof eng.take_terrain_water_depths === "function") {
+            const taken = eng.take_terrain_water_depths();
+            if (taken.length === WATER_VERTS) {
+              waterDepths = taken;
+            }
+          }
+          if (!waterDepths) {
+            if (typeof eng.build_terrain_water_depths === "function") {
+              waterDepths = eng.build_terrain_water_depths(req.cx, req.cz, WATER_SEGS);
+            } else if (typeof eng.get_terrain_height === "function") {
+              waterDepths = new Float32Array(WATER_VERTS);
+              const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
+              const step = chunkSize / WATER_SEGS;
+              const originX = req.cx * chunkSize;
+              const originZ = req.cz * chunkSize;
+              const wl = WORLD_CONFIG.waterLevel;
+              let vi = 0;
+              for (let iz = 0; iz <= WATER_SEGS; iz++) {
+                const wz = originZ + iz * step;
+                for (let ix = 0; ix <= WATER_SEGS; ix++) {
+                  const wx = originX + ix * step;
+                  waterDepths[vi++] = wl - eng.get_terrain_height(wx, wz);
+                }
               }
             }
           }
         }
+        indices = eng.take_terrain_indices();
       }
-      const indices = eng.take_terrain_indices();
 
       if (positions.length === 0 || indices.length === 0) {
         self.postMessage({ id: req.id, ok: false });
