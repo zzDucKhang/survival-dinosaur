@@ -112,6 +112,62 @@ export class WorldEngine {
         return v1;
     }
     /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_biome_weights_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_biome_weights_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_colors_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_colors_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Uint32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_indices_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_indices_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_normals_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_normals_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_positions_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_positions_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_uvs_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_uvs_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    copy_terrain_water_depths_to(dst) {
+        const ret = wasm.worldengine_copy_terrain_water_depths_to(this.__wbg_ptr, dst);
+        return ret >>> 0;
+    }
+    /**
      * Quét tối đa `max_points` điểm nước gần nhất cho hiệu ứng đánh hơi [Q] trong 1 lần gọi WASM.
      * @param {number} px
      * @param {number} pz
@@ -385,6 +441,14 @@ export class WorldEngine {
     }
     /**
      * @param {number} layer_id
+     * @returns {number}
+     */
+    staged_chunk_layer_len(layer_id) {
+        const ret = wasm.worldengine_staged_chunk_layer_len(this.__wbg_ptr, layer_id);
+        return ret >>> 0;
+    }
+    /**
+     * @param {number} layer_id
      * @returns {Float32Array}
      */
     take_chunk_layer_matrices(layer_id) {
@@ -498,6 +562,55 @@ export class WorldEngine {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_biome_weights_len() {
+        const ret = wasm.worldengine_terrain_biome_weights_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_colors_len() {
+        const ret = wasm.worldengine_terrain_colors_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_indices_len() {
+        const ret = wasm.worldengine_terrain_indices_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_normals_len() {
+        const ret = wasm.worldengine_terrain_normals_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_positions_len() {
+        const ret = wasm.worldengine_terrain_positions_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_uvs_len() {
+        const ret = wasm.worldengine_terrain_uvs_len(this.__wbg_ptr);
+        return ret >>> 0;
+    }
+    /**
+     * @returns {number}
+     */
+    terrain_water_depths_len() {
+        const ret = wasm.worldengine_terrain_water_depths_len(this.__wbg_ptr);
+        return ret >>> 0;
     }
     /**
      * Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
@@ -615,6 +728,15 @@ export class WorldEngine {
         const ret = wasm.worldengine_write_chunk_layer_matrices(this.__wbg_ptr, cx, cz, layer_id, dst);
         return ret >>> 0;
     }
+    /**
+     * @param {number} layer_id
+     * @param {Float32Array} dst
+     * @returns {number}
+     */
+    write_chunk_layer_matrices_to(layer_id, dst) {
+        const ret = wasm.worldengine_write_chunk_layer_matrices_to(this.__wbg_ptr, layer_id, dst);
+        return ret >>> 0;
+    }
 }
 if (Symbol.dispose) WorldEngine.prototype[Symbol.dispose] = WorldEngine.prototype.free;
 function __wbg_get_imports() {
@@ -630,7 +752,14 @@ function __wbg_get_imports() {
             const ret = arg0.length;
             return ret;
         },
+        __wbg_length_c702d06d28b96b72: function(arg0) {
+            const ret = arg0.length;
+            return ret;
+        },
         __wbg_set_06b83ca632e9a5b3: function(arg0, arg1, arg2) {
+            arg0.set(arg1, arg2 >>> 0);
+        },
+        __wbg_set_33fed6813b060081: function(arg0, arg1, arg2) {
             arg0.set(arg1, arg2 >>> 0);
         },
         __wbindgen_generic_0000000000000001: function(arg0, arg1) {
@@ -639,6 +768,11 @@ function __wbg_get_imports() {
             return ret;
         },
         __wbindgen_generic_0000000000000002: function(arg0, arg1) {
+            // Cast intrinsic for `Ref(Slice(U32)) -> NamedExternref("Uint32Array")`.
+            const ret = getArrayU32FromWasm0(arg0, arg1);
+            return ret;
+        },
+        __wbindgen_generic_0000000000000003: function(arg0, arg1) {
             // Cast intrinsic for `Ref(String) -> Externref`.
             const ret = getStringFromWasm0(arg0, arg1);
             return ret;

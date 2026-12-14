@@ -23,6 +23,13 @@ export class WorldEngine {
      * Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
      */
     copy_heightfield(): Float32Array;
+    copy_terrain_biome_weights_to(dst: Float32Array): number;
+    copy_terrain_colors_to(dst: Float32Array): number;
+    copy_terrain_indices_to(dst: Uint32Array): number;
+    copy_terrain_normals_to(dst: Float32Array): number;
+    copy_terrain_positions_to(dst: Float32Array): number;
+    copy_terrain_uvs_to(dst: Float32Array): number;
+    copy_terrain_water_depths_to(dst: Float32Array): number;
     /**
      * Quét tối đa `max_points` điểm nước gần nhất cho hiệu ứng đánh hơi [Q] trong 1 lần gọi WASM.
      */
@@ -50,6 +57,7 @@ export class WorldEngine {
     sample_surface_tilt(x: number, z: number, rot: number, half_len: number, half_width: number, step_height: number, out_tilt: Float32Array): void;
     set_world_seed(seed: bigint): void;
     simplify_env_mesh(positions: Float32Array | number[], normals: Float32Array | number[], uvs: Float32Array | number[], indices: Uint32Array | number[], target_tris: number, alpha_mask: boolean): number;
+    staged_chunk_layer_len(layer_id: number): number;
     take_chunk_layer_matrices(layer_id: number): Float32Array;
     take_opt_indices(): Uint32Array;
     take_opt_normals(): Float32Array;
@@ -63,6 +71,13 @@ export class WorldEngine {
     take_terrain_positions(): Float32Array;
     take_terrain_uvs(): Float32Array;
     take_terrain_water_depths(): Float32Array;
+    terrain_biome_weights_len(): number;
+    terrain_colors_len(): number;
+    terrain_indices_len(): number;
+    terrain_normals_len(): number;
+    terrain_positions_len(): number;
+    terrain_uvs_len(): number;
+    terrain_water_depths_len(): number;
     /**
      * Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
      * và trả về số lượng `visibleCount` thực tế để GPU chỉ vẽ đúng số cụm cỏ hiển thị.
@@ -81,6 +96,7 @@ export class WorldEngine {
      */
     write_all_layer_matrices(layer_id: number, dst: Float32Array): number;
     write_chunk_layer_matrices(cx: number, cz: number, layer_id: number, dst: Float32Array): number;
+    write_chunk_layer_matrices_to(layer_id: number, dst: Float32Array): number;
 }
 
 export type InitInput = RequestInfo | URL | Response | BufferSource | WebAssembly.Module;
@@ -98,6 +114,13 @@ export interface InitOutput {
     readonly worldengine_calc_growth_visual_scale: (a: number, b: number) => number;
     readonly worldengine_chunk_layer_count: (a: number, b: number, c: number, d: number) => number;
     readonly worldengine_copy_heightfield: (a: number) => [number, number];
+    readonly worldengine_copy_terrain_biome_weights_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_colors_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_indices_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_normals_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_positions_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_uvs_to: (a: number, b: any) => number;
+    readonly worldengine_copy_terrain_water_depths_to: (a: number, b: any) => number;
     readonly worldengine_find_nearest_water_points: (a: number, b: number, c: number, d: number) => [number, number];
     readonly worldengine_get_chunk_layer_bounds: (a: number, b: number, c: number, d: number, e: number, f: number, g: any) => number;
     readonly worldengine_get_entity_ground_height: (a: number, b: number, c: number) => number;
@@ -122,6 +145,7 @@ export interface InitOutput {
     readonly worldengine_sample_surface_tilt: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: any) => void;
     readonly worldengine_set_world_seed: (a: number, b: bigint) => void;
     readonly worldengine_simplify_env_mesh: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number) => number;
+    readonly worldengine_staged_chunk_layer_len: (a: number, b: number) => number;
     readonly worldengine_take_chunk_layer_matrices: (a: number, b: number) => [number, number];
     readonly worldengine_take_opt_indices: (a: number) => [number, number];
     readonly worldengine_take_opt_normals: (a: number) => [number, number];
@@ -135,11 +159,19 @@ export interface InitOutput {
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
     readonly worldengine_take_terrain_water_depths: (a: number) => [number, number];
+    readonly worldengine_terrain_biome_weights_len: (a: number) => number;
+    readonly worldengine_terrain_colors_len: (a: number) => number;
+    readonly worldengine_terrain_indices_len: (a: number) => number;
+    readonly worldengine_terrain_normals_len: (a: number) => number;
+    readonly worldengine_terrain_positions_len: (a: number) => number;
+    readonly worldengine_terrain_uvs_len: (a: number) => number;
+    readonly worldengine_terrain_water_depths_len: (a: number) => number;
     readonly worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: any, p: number, q: number, r: any) => number;
     readonly worldengine_wrap_grass_field_compact: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: any, o: number, p: number, q: any) => number;
     readonly worldengine_write_all_layer_bounds: (a: number, b: number, c: any) => number;
     readonly worldengine_write_all_layer_matrices: (a: number, b: number, c: any) => number;
     readonly worldengine_write_chunk_layer_matrices: (a: number, b: number, c: number, d: number, e: any) => number;
+    readonly worldengine_write_chunk_layer_matrices_to: (a: number, b: number, c: any) => number;
     readonly __wbindgen_externrefs: WebAssembly.Table;
     readonly __wbindgen_free: (a: number, b: number, c: number) => void;
     readonly __wbindgen_malloc: (a: number, b: number) => number;
