@@ -5,6 +5,7 @@ import (
 	"testing"
 
 	"dino-server-v2/internal/domain"
+	"dino-server-v2/internal/store"
 )
 
 func TestMaintainDynamicPlantsAndSafeRespawnAround(t *testing.T) {
@@ -20,8 +21,12 @@ func TestMaintainDynamicPlantsAndSafeRespawnAround(t *testing.T) {
 		"plant-far": {ID: "plant-far", Type: "plant", X: 350, Z: 0, Amount: 100, MaxAmount: 100},
 		"meat-keep": {ID: "meat-keep", Type: "meat", X: 350, Z: 0, Amount: 100, MaxAmount: 100},
 	}
+	foodGrid := store.NewSpatialGrid[*domain.WorldFood](128.0, 64)
+	for _, f := range foods {
+		foodGrid.Insert(f.X, f.Z, f)
+	}
 	var seq uint64
-	dirty := w.MaintainDynamicPlants(foods, []*domain.Entity{human}, []*domain.Entity{human}, &seq)
+	dirty := w.MaintainDynamicPlants(foods, foodGrid, []*domain.Entity{human}, []*domain.Entity{human}, &seq)
 	if !dirty {
 		t.Fatal("expected dirty=true after pruning far plant and spawning near plants")
 	}

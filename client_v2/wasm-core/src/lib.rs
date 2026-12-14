@@ -27,6 +27,7 @@ pub struct WorldEngine {
     props: Option<WorldProps>,
     chunk_cache: ChunkCache,
     terrain_mesh: Option<TerrainMeshBuffers>,
+    terrain_scratch: chunk_terrain::TerrainScratchBuffers,
     staged_chunk_props: Option<[Vec<f32>; chunk_props::INFINITE_LAYER_COUNT]>,
     opt_mesh: Option<SimplifiedMeshBuffers>,
 }
@@ -47,6 +48,7 @@ impl WorldEngine {
             props,
             chunk_cache: ChunkCache::default_lru(),
             terrain_mesh: None,
+            terrain_scratch: chunk_terrain::TerrainScratchBuffers::default(),
             staged_chunk_props: None,
             opt_mesh: None,
         }
@@ -110,7 +112,14 @@ impl WorldEngine {
         segs: usize,
         skirt_depth: f32,
     ) -> f32 {
-        let mesh = chunk_terrain::build_infinite_terrain_chunk(&self.cfg, cx, cz, segs, skirt_depth);
+        let mesh = chunk_terrain::build_infinite_terrain_chunk(
+            &self.cfg,
+            cx,
+            cz,
+            segs,
+            skirt_depth,
+            &mut self.terrain_scratch,
+        );
         let min_h = mesh.min_height;
         self.terrain_mesh = Some(mesh);
         min_h

@@ -385,7 +385,8 @@ func (e *GameEngine) maintainDynamicPlantsLocked() {
 			livingHumans = append(livingHumans, ent)
 		}
 	}
-	if e.world.MaintainDynamicPlants(e.store.Foods, humans, livingHumans, &e.plantSeq) {
+	foodGrid := e.store.EnsureFoodGridLocked()
+	if e.world.MaintainDynamicPlants(e.store.Foods, foodGrid, humans, livingHumans, &e.plantSeq) {
 		e.store.FoodsDirty = true
 	}
 }

@@ -54,6 +54,12 @@ fn push_skirt_strip(
     }
 }
 
+#[derive(Default)]
+pub struct TerrainScratchBuffers {
+    pub heights: Vec<f64>,
+    pub biomes: Vec<BiomeSample>,
+}
+
 /// Dựng 1 chunk địa hình vô hạn `(cx, cz)` kích thước `chunk_size × chunk_size` kèm `biome_weights` & `skirt_depth`.
 pub fn build_infinite_terrain_chunk(
     wcfg: &WorldConfig,
@@ -61,6 +67,7 @@ pub fn build_infinite_terrain_chunk(
     cz: i32,
     segs_in: usize,
     skirt_depth: f32,
+    scratch: &mut TerrainScratchBuffers,
 ) -> TerrainMeshBuffers {
     let segs = segs_in.max(1);
     let chunk_size = if wcfg.chunk_size > 0.0 { wcfg.chunk_size } else { 64.0 };
@@ -74,8 +81,15 @@ pub fn build_infinite_terrain_chunk(
     let skirt_verts = if has_skirt { verts_row * 4 } else { 0 };
     let total_verts = main_verts + skirt_verts;
 
-    let mut heights = vec![0.0f64; grid_w * grid_w];
-    let mut biomes: Vec<BiomeSample> = Vec::with_capacity(main_verts);
+    scratch.heights.clear();
+    scratch.heights.resize(grid_w * grid_w, 0.0f64);
+    scratch.biomes.clear();
+    let missing_cap = main_verts.saturating_sub(scratch.biomes.capacity());
+    if missing_cap > 0 {
+        scratch.biomes.reserve(missing_cap);
+    }
+    let heights = &mut scratch.heights;
+    let biomes = &mut scratch.biomes;
     for gz in 0..grid_w {
         let iz = (gz as isize) - 1;
         let z = origin_z + (iz as f64) * step;

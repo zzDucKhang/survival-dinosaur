@@ -124,6 +124,7 @@ export const GameCanvas3D: React.FC = () => {
       let cpuMsSum = 0;
       let fpsWindowStart = prevTime;
       let lastMapRenderMs = 0;
+      let lastLobbyRenderMs = 0;
       const worldFocusPos = new THREE.Vector3();
       const renderFocusPos = new THREE.Vector3();
 
@@ -232,6 +233,12 @@ export const GameCanvas3D: React.FC = () => {
           highFpsStreak = 0;
           if (now - lastMapRenderMs < 66) return;
           lastMapRenderMs = now;
+        } else if (!st.isJoined) {
+          // Ở màn hình Login, tiết chế render nền ~30 FPS để giảm tải GPU
+          lowFpsStreak = 0;
+          highFpsStreak = 0;
+          if (now - lastLobbyRenderMs < 33) return;
+          lastLobbyRenderMs = now;
         }
 
         if (st.isJoined) {
@@ -293,7 +300,7 @@ export const GameCanvas3D: React.FC = () => {
         scentFx.update(dt, worldFocusPos, localEngineMutable.scentRemaining);
         combatFx.update(dt, camera);
 
-        postPipeline.render(st.graphicsQuality);
+        postPipeline.render(st.isJoined ? st.graphicsQuality : "low");
         cpuMsSum += performance.now() - frameStart;
 
         frameCount++;

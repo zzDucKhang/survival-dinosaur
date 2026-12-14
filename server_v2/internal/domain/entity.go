@@ -72,6 +72,7 @@ type Entity struct {
 	CarryingTrophyID   string
 	CarryingKind       string
 	Quests             []PlayerQuest
+	QuestsDirty        bool
 	LastBiomeID        uint8
 	QuestRefreshAccum  float64
 	RestQuestAccum     float64

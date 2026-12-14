@@ -438,6 +438,17 @@ export class DinoEntityManager {
         }
       }
 
+      const renderX = entry.x - ox;
+      const renderZ = entry.z - oz;
+      if (!wasCulled && !teleported) {
+        this.testSphere.center.set(renderX, entry.y + 2.5, renderZ);
+        this.testSphere.radius = 7.5;
+        if (!this.frustum.intersectsSphere(this.testSphere)) {
+          if (entry.rig) entry.rig.root.visible = false;
+          continue;
+        }
+      }
+
       const dxMove = entry.x - entry.lastSampleX;
       const dzMove = entry.z - entry.lastSampleZ;
       const moved =
@@ -470,13 +481,13 @@ export class DinoEntityManager {
             : entry.y + (targetY - entry.y) * yLerp;
       }
 
-      const renderX = entry.x - ox;
-      const renderZ = entry.z - oz;
-      this.testSphere.center.set(renderX, entry.y + 2.5, renderZ);
-      this.testSphere.radius = 7.5;
-      if (!this.frustum.intersectsSphere(this.testSphere)) {
-        if (entry.rig) entry.rig.root.visible = false;
-        continue;
+      if (wasCulled || teleported) {
+        this.testSphere.center.set(renderX, entry.y + 2.5, renderZ);
+        this.testSphere.radius = 7.5;
+        if (!this.frustum.intersectsSphere(this.testSphere)) {
+          if (entry.rig) entry.rig.root.visible = false;
+          continue;
+        }
       }
 
       const growth = p.growth && p.growth > 0 ? p.growth : 0.9;

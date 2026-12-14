@@ -51,6 +51,7 @@ func (e *GameEngine) ensurePlayerQuestsLocked(p *domain.Entity, dt float64) {
 				}
 			}
 			p.Quests = kept
+			p.QuestsDirty = true
 		}
 	} else {
 		p.QuestRefreshAccum = 0
@@ -94,6 +95,7 @@ func (e *GameEngine) ensurePlayerQuestsLocked(p *domain.Entity, dt float64) {
 			RewardDNA: tpl.RewardDNA,
 			RewardAge: tpl.RewardAge,
 		})
+		p.QuestsDirty = true
 	}
 }
 
@@ -106,7 +108,11 @@ func (e *GameEngine) advanceQuestLocked(p *domain.Entity, kind string, amount in
 		if q.Completed || q.Kind != kind {
 			continue
 		}
-		q.Progress = minInt(q.Target, q.Progress+amount)
+		newProgress := minInt(q.Target, q.Progress+amount)
+		if newProgress != q.Progress {
+			q.Progress = newProgress
+			p.QuestsDirty = true
+		}
 		if q.Progress >= q.Target {
 			q.Completed = true
 			p.GenePoints += q.RewardDNA

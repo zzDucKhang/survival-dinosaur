@@ -84,4 +84,22 @@ func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T) {
 	if _, leaked := st.ViewerSync["ghost-unjoined"]; leaked {
 		t.Fatal("expected no ViewerSync allocation for unjoined/removed viewer")
 	}
+
+	// QuestsDirty: initial sync (forceAux=true) sends quests, clean tick omits, dirty tick resends & clears flag
+	st.Entities["p1"].Quests = []domain.PlayerQuest{{ID: "q-1", Kind: "eat_3", Target: 3, Progress: 0}}
+	st.Entities["p1"].QuestsDirty = true
+	msgInit := st.BuildClientSyncLocked("p1", true)
+	if len(msgInit.Quests) != 1 || st.Entities["p1"].QuestsDirty {
+		t.Fatalf("expected quests sent on forceAux and QuestsDirty cleared, got quests=%+v dirty=%v", msgInit.Quests, st.Entities["p1"].QuestsDirty)
+	}
+	msgClean := st.BuildClientSyncLocked("p1", false)
+	if msgClean.Quests != nil {
+		t.Fatalf("expected nil Quests when QuestsDirty=false and forceAux=false, got %+v", msgClean.Quests)
+	}
+	st.Entities["p1"].Quests[0].Progress = 1
+	st.Entities["p1"].QuestsDirty = true
+	msgDirty := st.BuildClientSyncLocked("p1", false)
+	if len(msgDirty.Quests) != 1 || msgDirty.Quests[0].Progress != 1 || st.Entities["p1"].QuestsDirty {
+		t.Fatalf("expected updated quests sent when QuestsDirty=true and flag cleared, got quests=%+v dirty=%v", msgDirty.Quests, st.Entities["p1"].QuestsDirty)
+	}
 }

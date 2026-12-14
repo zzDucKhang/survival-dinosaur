@@ -289,6 +289,20 @@ func (s *MemoryStore) QueryEntitiesInRadius(x, z, radius float64, fn func(*domai
 	}
 }
 
+func (s *MemoryStore) EnsureFoodGridLocked() *SpatialGrid[*domain.WorldFood] {
+	if s.foodGrid == nil {
+		s.foodGrid = NewSpatialGrid[*domain.WorldFood](128.0, 256)
+	}
+	if s.spatialTick == 0 || s.spatialFoodVersion != s.FoodsVersion || s.FoodsDirty {
+		s.foodGrid.Reset()
+		for _, f := range s.Foods {
+			s.foodGrid.Insert(f.X, f.Z, f)
+		}
+		s.spatialFoodVersion = s.FoodsVersion
+	}
+	return s.foodGrid
+}
+
 func (s *MemoryStore) QueryFoodsInRadius(x, z, radius float64, fn func(*domain.WorldFood)) {
 	if s.foodGrid != nil && s.spatialTick > 0 && !s.FoodsDirty && s.spatialFoodVersion == s.FoodsVersion {
 		s.foodGrid.QueryRadius(x, z, radius, fn)
@@ -631,8 +645,11 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 		}
 	}
 	var quests []domain.PlayerQuest
-	if hasViewer && len(viewer.Quests) > 0 {
-		quests = append([]domain.PlayerQuest(nil), viewer.Quests...)
+	if hasViewer && (viewer.QuestsDirty || forceAux) {
+		if len(viewer.Quests) > 0 {
+			quests = append([]domain.PlayerQuest(nil), viewer.Quests...)
+		}
+		viewer.QuestsDirty = false
 	}
 
 	var rosterRaw json.RawMessage
