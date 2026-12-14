@@ -1,4 +1,4 @@
-import type { AccountProfile, PlayerData } from "./entity";
+import type { AccountProfile, PlayerData, RosterEntry } from "./entity";
 import type {
   BloodTrail,
   ChatMessage,
@@ -21,6 +21,7 @@ export interface ServerInboundMsg {
   id?: string;
   worldSeed?: number;
   players?: Record<string, PlayerData>;
+  roster?: RosterEntry[];
   foods?: Record<string, FoodItem>;
   nests?: Record<string, PlayerNest>;
   nestMaterials?: Record<string, NestMaterialNode>;

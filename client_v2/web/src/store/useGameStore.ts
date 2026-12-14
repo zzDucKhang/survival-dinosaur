@@ -11,6 +11,7 @@ import type {
   PlayerData,
   PlayerNest,
   PlayerQuest,
+  RosterEntry,
   WeatherType,
   WildNest,
   WorldEventState,
@@ -26,6 +27,7 @@ import {
   nestMaterialsMutable,
   nestsMutable,
   playersMutable,
+  rosterMutable,
   syncGuardsMutable,
   wildNestsMutable,
   worldEventsMutable,
@@ -48,6 +50,7 @@ interface SyncActions {
   applyLocalTelemetry: (msg: LocalTelemetryMsg) => void;
   syncFromServer: (payload: {
     players?: Record<string, PlayerData>;
+    roster?: RosterEntry[];
     foods?: Record<string, FoodItem>;
     nests?: Record<string, PlayerNest>;
     nestMaterials?: Record<string, NestMaterialNode>;
@@ -162,6 +165,7 @@ export const useGameStore = create<GameStore>()((...a) => {
 
     syncFromServer: ({
       players,
+      roster,
       foods,
       nests,
       nestMaterials,
@@ -187,11 +191,19 @@ export const useGameStore = create<GameStore>()((...a) => {
         patch.weather = weather;
       }
 
+      if (roster) {
+        rosterMutable.list = roster;
+        patch.rosterVersion = state.rosterVersion + 1;
+      }
+
       if (players) {
+        let playerKeysChanged = false;
         for (const key in playersMutable) {
-          if (!(key in players)) delete playersMutable[key];
+          if (!(key in players)) {
+            delete playersMutable[key];
+            playerKeysChanged = true;
+          }
         }
-        const incomingIds: string[] = [];
         for (const id in players) {
           const prev = playersMutable[id];
           const next = players[id];
@@ -199,9 +211,12 @@ export const useGameStore = create<GameStore>()((...a) => {
             if (!next.name) next.name = prev.name;
             if (!next.model) next.model = prev.model;
             if (!next.diet) next.diet = prev.diet;
+            if (!next.skinId && prev.skinId) next.skinId = prev.skinId;
+            if (!next.mutations && prev.mutations) next.mutations = prev.mutations;
+          } else {
+            playerKeysChanged = true;
           }
           playersMutable[id] = next;
-          incomingIds.push(id);
         }
 
         const myId = state.myId;
@@ -226,6 +241,14 @@ export const useGameStore = create<GameStore>()((...a) => {
             typeof me.agePct === "number"
               ? Math.round(me.agePct * 10) / 10
               : state.agePct;
+          const nextLevel =
+            typeof me.level === "number" && me.level >= 1
+              ? me.level
+              : state.level;
+          const nextXpPct =
+            typeof me.xpPct === "number"
+              ? Math.round(me.xpPct * 100) / 100
+              : state.xpPct;
           const nextGen =
             typeof me.generation === "number" && me.generation > 0
               ? me.generation
@@ -283,6 +306,8 @@ export const useGameStore = create<GameStore>()((...a) => {
             patch.holdingBuildMat = nextHoldingMat;
           }
           if (nextGrowth !== state.growth) patch.growth = nextGrowth;
+          if (nextLevel !== state.level) patch.level = nextLevel;
+          if (nextXpPct !== state.xpPct) patch.xpPct = nextXpPct;
           if (nextAgePct !== state.agePct) patch.agePct = nextAgePct;
           if (nextGen !== state.generation) patch.generation = nextGen;
           if (nextGenePoints !== state.genePoints) patch.genePoints = nextGenePoints;
@@ -328,23 +353,28 @@ export const useGameStore = create<GameStore>()((...a) => {
           }
         }
 
-        if (!arraysEqual(state.playerIds, incomingIds)) {
-          patch.playerIds = incomingIds;
+        if (playerKeysChanged) {
+          patch.playerIds = Object.keys(playersMutable);
         }
       }
 
       if (foods) {
+        let foodKeysChanged = false;
         for (const key in foodsMutable) {
-          if (!(key in foods)) delete foodsMutable[key];
+          if (!(key in foods)) {
+            delete foodsMutable[key];
+            foodKeysChanged = true;
+          }
         }
-        const incomingFoodIds: string[] = [];
         for (const id in foods) {
+          if (!(id in foodsMutable)) {
+            foodKeysChanged = true;
+          }
           foodsMutable[id] = foods[id];
-          incomingFoodIds.push(id);
         }
         localEngineMutable.foodsVersion++;
-        if (!arraysEqual(state.foodIds, incomingFoodIds)) {
-          patch.foodIds = incomingFoodIds;
+        if (foodKeysChanged) {
+          patch.foodIds = Object.keys(foodsMutable);
         }
       }
 

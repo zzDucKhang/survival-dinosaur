@@ -8,12 +8,14 @@ import type {
   NestMaterialNode,
   PlayerData,
   PlayerNest,
+  RosterEntry,
   WildNest,
   WorldEventState,
   WorldTrophy,
 } from "../types";
 
 export const playersMutable: Record<string, PlayerData> = {};
+export const rosterMutable: { list: RosterEntry[] } = { list: [] };
 export const foodsMutable: Record<string, FoodItem> = {};
 export const nestsMutable: Record<string, PlayerNest> = {};
 export const nestMaterialsMutable: Record<string, NestMaterialNode> = {};

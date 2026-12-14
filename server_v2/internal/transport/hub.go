@@ -13,8 +13,8 @@ import (
 )
 
 var upgrader = websocket.Upgrader{
-	ReadBufferSize:  2048,
-	WriteBufferSize: 4096,
+	ReadBufferSize:  4096,
+	WriteBufferSize: 16384,
 	CheckOrigin: func(r *http.Request) bool {
 		return true
 	},
@@ -88,12 +88,7 @@ func (h *Hub) ForEachSyncClient(fn func(clientID string, queueLen func() int, se
 	h.mu.Unlock()
 
 	for _, client := range snapshot {
-		c := client
-		fn(c.ID, c.SendQueueLen, func(msg []byte) {
-			if !c.TrySend(msg) && !c.IsClosed() {
-				h.Unregister(c)
-			}
-		})
+		fn(client.ID, client.SendQueueLen, client.SendOrUnregister)
 	}
 }
 

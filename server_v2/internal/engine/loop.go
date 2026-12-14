@@ -5,7 +5,10 @@ import (
 	"encoding/json"
 	"fmt"
 	"log"
+	"runtime"
 	"strings"
+	"sync"
+	"sync/atomic"
 	"time"
 
 	"dino-server-v2/internal/config"
@@ -254,15 +257,51 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 	e.store.ClearPendingTickBuffersLocked()
 	e.store.Unlock()
 
-	for i := range outbound {
-		hasPriority := len(outbound[i].msg.Events) > 0 || len(outbound[i].msg.Chats) > 0
-		if !hasPriority && outbound[i].queueLen != nil && outbound[i].queueLen() > 4 {
-			continue
+	if len(outbound) < 8 {
+		for i := range outbound {
+			hasPriority := len(outbound[i].msg.Events) > 0 || len(outbound[i].msg.Chats) > 0
+			if !hasPriority && outbound[i].queueLen != nil && outbound[i].queueLen() > 4 {
+				continue
+			}
+			payload, err := json.Marshal(outbound[i].msg)
+			if err != nil {
+				continue
+			}
+			outbound[i].send(payload)
 		}
-		payload, err := json.Marshal(outbound[i].msg)
-		if err != nil {
-			continue
-		}
-		outbound[i].send(payload)
+		return
 	}
+
+	workers := runtime.GOMAXPROCS(0)
+	if workers < 2 {
+		workers = 2
+	}
+	if workers > len(outbound) {
+		workers = len(outbound)
+	}
+	var nextIdx atomic.Int64
+	var wg sync.WaitGroup
+	wg.Add(workers)
+	for w := 0; w < workers; w++ {
+		go func() {
+			defer wg.Done()
+			for {
+				i := int(nextIdx.Add(1) - 1)
+				if i >= len(outbound) {
+					return
+				}
+				item := &outbound[i]
+				hasPriority := len(item.msg.Events) > 0 || len(item.msg.Chats) > 0
+				if !hasPriority && item.queueLen != nil && item.queueLen() > 4 {
+					continue
+				}
+				payload, err := json.Marshal(item.msg)
+				if err != nil {
+					continue
+				}
+				item.send(payload)
+			}
+		}()
+	}
+	wg.Wait()
 }

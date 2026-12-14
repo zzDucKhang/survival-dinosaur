@@ -2,29 +2,54 @@ import React from "react";
 import { createPortal } from "react-dom";
 import { getDinoSpec } from "../../config/species";
 import { ipcSocket } from "../../services/ipcSocket";
-import { playersMutable } from "../../store/mutableCache";
+import { playersMutable, rosterMutable } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 
 export const LeaderboardModal: React.FC = () => {
   const showLeaderboard = useGameStore((s) => s.showLeaderboard);
+  if (!showLeaderboard || typeof document === "undefined") return null;
+  return <LeaderboardContent />;
+};
+
+const LeaderboardContent: React.FC = () => {
   const setShowLeaderboard = useGameStore((s) => s.setShowLeaderboard);
   const myId = useGameStore((s) => s.myId);
   const myPackId = useGameStore((s) => s.packId);
   const selectedModel = useGameStore((s) => s.selectedModel);
   const playerIds = useGameStore((s) => s.playerIds);
-
-  if (!showLeaderboard || typeof document === "undefined") return null;
+  const rosterVersion = useGameStore((s) => s.rosterVersion);
+  void rosterVersion;
 
   const myDiet = getDinoSpec(selectedModel).diet;
-  const list = playerIds
-    .map((id) => playersMutable[id])
-    .filter(Boolean)
-    .sort((a, b) => {
-      if (Boolean(a.isAi) !== Boolean(b.isAi)) return a.isAi ? 1 : -1;
-      const killDiff = (b.kills || 0) - (a.kills || 0);
-      if (killDiff !== 0) return killDiff;
-      return (b.growth || 0) - (a.growth || 0);
-    });
+  const merged = new Map<
+    string,
+    {
+      id: string;
+      name: string;
+      model?: string;
+      diet?: string;
+      growth?: number;
+      hp?: number;
+      maxHp?: number;
+      kills?: number;
+      isAi?: boolean;
+      isResting?: boolean;
+      packId?: string;
+    }
+  >();
+  for (const r of rosterMutable.list) {
+    merged.set(r.id, r);
+  }
+  for (const id of playerIds) {
+    const p = playersMutable[id];
+    if (p) merged.set(id, p);
+  }
+  const list = Array.from(merged.values()).sort((a, b) => {
+    if (Boolean(a.isAi) !== Boolean(b.isAi)) return a.isAi ? 1 : -1;
+    const killDiff = (b.kills || 0) - (a.kills || 0);
+    if (killDiff !== 0) return killDiff;
+    return (b.growth || 0) - (a.growth || 0);
+  });
 
   return createPortal(
     <div

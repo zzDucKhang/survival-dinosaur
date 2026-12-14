@@ -55,6 +55,8 @@ type Entity struct {
 	AccountKey         string
 	SlotIndex          int
 	SkinID             string
+	Level              int
+	XpPct              float64
 	AgePct             float64
 	Generation         int
 	Mutations          []string

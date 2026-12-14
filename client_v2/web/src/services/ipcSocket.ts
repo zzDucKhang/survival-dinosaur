@@ -146,6 +146,7 @@ class DirectGameSocket {
       scheduleTerrainPrewarm();
       store.syncFromServer({
         players: msg.players,
+        roster: msg.roster,
         foods: msg.foods,
         nests: msg.nests,
         nestMaterials: msg.nestMaterials,
@@ -282,6 +283,7 @@ class DirectGameSocket {
 
       store.syncFromServer({
         players: msg.players,
+        roster: msg.roster,
         foods: msg.foods,
         nests: msg.nests,
         nestMaterials: msg.nestMaterials,

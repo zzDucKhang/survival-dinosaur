@@ -19,6 +19,8 @@ export interface VitalsSlice {
   hunger: number;
   thirst: number;
   growth: number;
+  level: number;
+  xpPct: number;
   agePct: number;
   generation: number;
   mutations: string[];
@@ -67,8 +69,10 @@ export const createVitalsSlice: StateCreator<GameStore, [], [], VitalsSlice> = (
   maxHealth: 100,
   hunger: 90,
   thirst: 90,
-  growth: 0.43,
-  agePct: 15,
+  growth: 0.4,
+  level: 1,
+  xpPct: 0,
+  agePct: 10,
   generation: 1,
   mutations: [],
   traits: [],

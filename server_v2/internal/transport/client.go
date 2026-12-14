@@ -12,7 +12,7 @@ const (
 	writeWait      = 10 * time.Second
 	pongWait       = 60 * time.Second
 	pingPeriod     = (pongWait * 9) / 10
-	maxMessageSize = 4096
+	maxMessageSize = 8192
 )
 
 type Client struct {
@@ -41,6 +41,12 @@ func (c *Client) GetName() string {
 
 func (c *Client) SendQueueLen() int {
 	return len(c.Send)
+}
+
+func (c *Client) SendOrUnregister(msg []byte) {
+	if !c.TrySend(msg) && !c.IsClosed() && c.Hub != nil {
+		c.Hub.Unregister(c)
+	}
 }
 
 func (c *Client) TrySend(msg []byte) bool {

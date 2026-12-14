@@ -77,7 +77,7 @@ func (c *Controller) stepDynamicSpawner(
 		if !bot.IsAI {
 			continue
 		}
-		if bot.IsBoss || isBotProtectedInCombat(bot, now) || isWithinRadiusOfAny(bot.X, bot.Z, humans, dynDespawnRadiusSq) {
+		if bot.IsBoss || isBotProtectedInCombat(bot, now) || c.hasHumanWithinRadius(bot.X, bot.Z, humans, dynDespawnRadius, dynDespawnRadiusSq) {
 			totalBots++
 			continue
 		}
@@ -92,7 +92,7 @@ func (c *Controller) stepDynamicSpawner(
 		if totalBots >= dynMaxServerBots {
 			break
 		}
-		totalAI, regularCount := countLivingBotsDetailWithinRadius(entities, player.X, player.Z, dynPlayerLocalRadiusSq)
+		totalAI, regularCount := c.countLivingBotsDetailWithinRadius(entities, player.X, player.Z, dynPlayerLocalRadius, dynPlayerLocalRadiusSq)
 		if totalAI >= 11 && regularCount >= 2 {
 			continue
 		}
@@ -155,9 +155,42 @@ func isWithinRadiusOfAny(x, z float64, list []*domain.Entity, radiusSq float64) 
 	return false
 }
 
-func countLivingBotsWithinRadius(entities map[string]*domain.Entity, x, z, radiusSq float64) int {
-	total, _ := countLivingBotsDetailWithinRadius(entities, x, z, radiusSq)
-	return total
+func (c *Controller) hasHumanWithinRadius(x, z float64, humans []*domain.Entity, radius, radiusSq float64) bool {
+	if c.humanGrid != nil {
+		found := false
+		c.humanGrid.QueryRadius(x, z, radius, func(target *domain.Entity) {
+			if found {
+				return
+			}
+			dx := x - target.X
+			dz := z - target.Z
+			if dx*dx+dz*dz <= radiusSq {
+				found = true
+			}
+		})
+		return found
+	}
+	return isWithinRadiusOfAny(x, z, humans, radiusSq)
+}
+
+func (c *Controller) countLivingBotsDetailWithinRadius(entities map[string]*domain.Entity, x, z, radius, radiusSq float64) (totalAI, regularBots int) {
+	if c.entityGrid != nil {
+		c.entityGrid.QueryRadius(x, z, radius, func(e *domain.Entity) {
+			if !e.IsAI || e.IsDead {
+				return
+			}
+			dx := e.X - x
+			dz := e.Z - z
+			if dx*dx+dz*dz <= radiusSq {
+				totalAI++
+				if !e.IsBoss && e.AI.HomeNestID == "" {
+					regularBots++
+				}
+			}
+		})
+		return totalAI, regularBots
+	}
+	return countLivingBotsDetailWithinRadius(entities, x, z, radiusSq)
 }
 
 func countLivingBotsDetailWithinRadius(entities map[string]*domain.Entity, x, z, radiusSq float64) (totalAI, regularBots int) {
@@ -187,7 +220,7 @@ func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity, humans []*doma
 		if c.world.IsUnderWater(cx, cz) || c.world.GetTerrainHeight(cx, cz) > dynMaxGroundHeight {
 			continue
 		}
-		if isWithinRadiusOfAny(cx, cz, humans, dynMinHumanClearanceSq) {
+		if c.hasHumanWithinRadius(cx, cz, humans, dynMinHumanClearance, dynMinHumanClearanceSq) {
 			continue
 		}
 
@@ -200,7 +233,7 @@ func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity, humans []*doma
 		if c.world.IsUnderWater(rx, rz) || ry > dynMaxGroundHeight {
 			continue
 		}
-		if isWithinRadiusOfAny(rx, rz, humans, dynMinHumanClearanceSq) {
+		if c.hasHumanWithinRadius(rx, rz, humans, dynMinHumanClearance, dynMinHumanClearanceSq) {
 			continue
 		}
 
@@ -230,6 +263,9 @@ func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity, humans []*doma
 			},
 		}
 		c.pickRandomWaypoint(bot)
+		if c.entityGrid != nil {
+			c.entityGrid.Insert(rx, rz, bot)
+		}
 		return bot
 	}
 	return nil

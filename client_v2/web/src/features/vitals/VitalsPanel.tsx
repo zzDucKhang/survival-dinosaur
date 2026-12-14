@@ -14,6 +14,8 @@ export const VitalsPanel: React.FC = () => {
   const hunger = useGameStore((s) => s.hunger);
   const thirst = useGameStore((s) => s.thirst);
   const agePct = useGameStore((s) => s.agePct);
+  const level = useGameStore((s) => s.level);
+  const xpPct = useGameStore((s) => s.xpPct);
   const generation = useGameStore((s) => s.generation);
   const mutations = useGameStore((s) => s.mutations);
   const traits = useGameStore((s) => s.traits);
@@ -134,6 +136,26 @@ export const VitalsPanel: React.FC = () => {
               }}
             >
               F{generation}
+            </span>
+            <span
+              style={{
+                fontSize: "9.5px",
+                fontWeight: 800,
+                padding: "1px 4px",
+                borderRadius: "4px",
+                background:
+                  level >= 10
+                    ? "rgba(234, 179, 8, 0.28)"
+                    : "rgba(139, 92, 246, 0.25)",
+                border:
+                  level >= 10
+                    ? "1px solid rgba(250, 204, 21, 0.55)"
+                    : "1px solid rgba(167, 139, 250, 0.45)",
+                color: level >= 10 ? "#fde047" : "#ddd6fe",
+                whiteSpace: "nowrap",
+              }}
+            >
+              {level >= 10 ? "Cấp 10 MAX" : `Cấp ${level}/10`}
             </span>
             <span
               style={{
@@ -300,6 +322,19 @@ export const VitalsPanel: React.FC = () => {
             fill="linear-gradient(90deg, #0284c7, #38bdf8)"
             labelColor="#7dd3fc"
           />
+          <div style={{ gridColumn: "1 / -1" }}>
+            <VitalBar
+              label={level >= 10 ? "✨ EXP • Cấp 10 (MAX)" : `✨ EXP • Cấp ${level}/10`}
+              valueText={level >= 10 ? "MAX" : `${Math.floor(xpPct)}%`}
+              percent={level >= 10 ? 100 : xpPct}
+              fill={
+                level >= 10
+                  ? "linear-gradient(90deg, #eab308, #fde047)"
+                  : "linear-gradient(90deg, #7c3aed, #c084fc)"
+              }
+              labelColor={level >= 10 ? "#fde047" : "#d8b4fe"}
+            />
+          </div>
           {isInWater && (
             <div style={{ gridColumn: "1 / -1" }}>
               <VitalBar

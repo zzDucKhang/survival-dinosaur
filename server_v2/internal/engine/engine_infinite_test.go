@@ -2,6 +2,7 @@ package engine
 
 import (
 	"encoding/json"
+	"fmt"
 	"math"
 	"sync"
 	"testing"
@@ -129,7 +130,90 @@ func TestInfiniteLifecycleRespawnAndAOIStepTick(t *testing.T) {
 	if syncP2.Players["bot-far"] == nil {
 		t.Fatalf("expected p2 AOI near (%.1f,%.1f) to include bot-far", farX, farZ)
 	}
-	if syncP1.Players["p2"] == nil || syncP2.Players["p1"] == nil {
-		t.Fatal("expected both human players always visible in Players")
+	if syncP1.Players["p2"] != nil || syncP2.Players["p1"] != nil {
+		t.Fatal("expected distant non-pack humans excluded from AOI Players")
+	}
+	if len(syncP1.Roster) == 0 || len(syncP2.Roster) == 0 {
+		t.Fatal("expected shared Roster in initial tick SYNC")
+	}
+}
+
+func TestStepTick200Players(t *testing.T) {
+	cfg := config.ServerConfig{DefaultDay: 0.36}
+	reg := config.LoadRegistry("")
+	reg.World.InfiniteWorld = true
+	wld := world.NewWorld(reg.World)
+	st := store.NewMemoryStore(wld.CreateInitialPlants(), cfg.DefaultDay)
+	eng := NewGameEngine(cfg, reg, wld, st, nil)
+
+	const numPlayers = 200
+	hub := &mockBroadcaster{clients: make([]string, 0, numPlayers)}
+	for i := 0; i < numPlayers; i++ {
+		id := fmt.Sprintf("stress-p-%d", i)
+		eng.AddPlayer(id, fmt.Sprintf("Dino%d", i), "trex")
+		eng.store.Lock()
+		// Spread players across the infinite map so AOI culling is realistic
+		eng.store.Entities[id].X = float64((i % 20) * 180)
+		eng.store.Entities[id].Z = float64((i / 20) * 180)
+		eng.store.Unlock()
+		hub.clients = append(hub.clients, id)
+	}
+	eng.store.Lock()
+	for i := 0; i < 60; i++ {
+		eng.SpawnBotLocked(fmt.Sprintf("stress-bot-%d", i), "Bot", "stego", float64((i%12)*220), float64((i/12)*220), 0, 0.9)
+	}
+	eng.store.Unlock()
+
+	start := time.Now()
+	eng.stepTick(hub, 0.05)
+	elapsed := time.Since(start)
+
+	if len(hub.inbox) != numPlayers {
+		t.Fatalf("expected %d clients synced, got %d", numPlayers, len(hub.inbox))
+	}
+	var sample protocol.OutboundMessage
+	if err := json.Unmarshal(hub.inbox["stress-p-0"][0], &sample); err != nil {
+		t.Fatal(err)
+	}
+	if len(sample.Players) >= 40 {
+		t.Fatalf("expected AOI culling to keep local Players compact, got %d", len(sample.Players))
+	}
+	if len(sample.Roster) == 0 {
+		t.Fatal("expected Roster populated on tick 1")
+	}
+	t.Logf("200 players + 60 bots stepTick completed in %v (sample local Players=%d, rosterBytes=%d)", elapsed, len(sample.Players), len(sample.Roster))
+}
+
+func BenchmarkStepTick200Players(b *testing.B) {
+	cfg := config.ServerConfig{DefaultDay: 0.36}
+	reg := config.LoadRegistry("")
+	reg.World.InfiniteWorld = true
+	wld := world.NewWorld(reg.World)
+	st := store.NewMemoryStore(wld.CreateInitialPlants(), cfg.DefaultDay)
+	eng := NewGameEngine(cfg, reg, wld, st, nil)
+
+	const numPlayers = 200
+	hub := &mockBroadcaster{clients: make([]string, 0, numPlayers)}
+	for i := 0; i < numPlayers; i++ {
+		id := fmt.Sprintf("bench-p-%d", i)
+		eng.AddPlayer(id, fmt.Sprintf("Dino%d", i), "trex")
+		eng.store.Lock()
+		eng.store.Entities[id].X = float64((i % 20) * 180)
+		eng.store.Entities[id].Z = float64((i / 20) * 180)
+		eng.store.Unlock()
+		hub.clients = append(hub.clients, id)
+	}
+	eng.store.Lock()
+	for i := 0; i < 60; i++ {
+		eng.SpawnBotLocked(fmt.Sprintf("bench-bot-%d", i), "Bot", "stego", float64((i%12)*220), float64((i/12)*220), 0, 0.9)
+	}
+	eng.store.Unlock()
+
+	b.ResetTimer()
+	for i := 0; i < b.N; i++ {
+		hub.mu.Lock()
+		hub.inbox = nil
+		hub.mu.Unlock()
+		eng.stepTick(hub, 0.05)
 	}
 }

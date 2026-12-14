@@ -4,6 +4,7 @@ import (
 	"container/list"
 	"math"
 	"sync"
+	"sync/atomic"
 )
 
 const defaultChunkCacheCap = 512
@@ -23,6 +24,7 @@ type chunkLRUCache struct {
 	cap   int
 	items map[ChunkCoord]*list.Element
 	order *list.List
+	hits  atomic.Uint64
 }
 
 func newChunkLRUCache(capacity int) *chunkLRUCache {
@@ -46,9 +48,9 @@ func (c *chunkLRUCache) getOrBuild(key ChunkCoord, buildFn func() []RockObstacle
 	c.mu.RLock()
 	if elem, ok := c.items[key]; ok {
 		obs := elem.Value.(*chunkCacheEntry).obstacles
-		isFront := elem == c.order.Front()
+		needPromote := len(c.items) >= (c.cap*3)/4 && elem != c.order.Front() && (c.hits.Add(1)&31) == 0
 		c.mu.RUnlock()
-		if isFront {
+		if !needPromote {
 			return obs
 		}
 		c.mu.Lock()

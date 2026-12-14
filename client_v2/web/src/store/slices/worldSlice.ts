@@ -6,6 +6,7 @@ import type { GameStore } from "../useGameStore";
 
 export interface WorldSlice {
   playerIds: string[];
+  rosterVersion: number;
   foodIds: string[];
   bloodTrailsVersion: number;
   weather: WeatherType;
@@ -20,6 +21,7 @@ export const createWorldSlice: StateCreator<GameStore, [], [], WorldSlice> = (
   set,
 ) => ({
   playerIds: [],
+  rosterVersion: 0,
   foodIds: [],
   bloodTrailsVersion: 0,
   weather: "clear",

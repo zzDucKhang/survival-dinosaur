@@ -8,8 +8,10 @@ import (
 
 func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T) {
 	st := NewMemoryStore(nil, 0.4)
-	st.Entities["p1"] = &domain.Entity{ID: "p1", X: 0, Z: 0, IsAI: false}
-	st.Entities["p2"] = &domain.Entity{ID: "p2", X: 800, Z: 800, IsAI: false}
+	st.Entities["p1"] = &domain.Entity{ID: "p1", Name: "P1", Model: "trex", X: 0, Z: 0, IsAI: false}
+	st.Entities["p2"] = &domain.Entity{ID: "p2", Name: "P2", Model: "trex", X: 800, Z: 800, IsAI: false}
+	st.Entities["p3-pack"] = &domain.Entity{ID: "p3-pack", Name: "P3", Model: "trex", X: 900, Z: 900, IsAI: false, PackID: "pack-1"}
+	st.Entities["p1"].PackID = "pack-1"
 	st.Entities["bot-near"] = &domain.Entity{ID: "bot-near", X: 220, Z: 0, IsAI: true}
 	st.Entities["bot-far"] = &domain.Entity{ID: "bot-far", X: 230, Z: 0, IsAI: true}
 
@@ -29,12 +31,18 @@ func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T) {
 	msg1 := st.BuildClientSyncLocked("p1", false)
 	msg2 := st.BuildClientSyncLocked("p2", false)
 
-	// Players: p1 + p2 (far human) + bot-near; bot-far excluded for p1
+	// Players: p1 + p3-pack (packmate) + bot-near; distant non-pack human p2 & bot-far excluded from 20Hz Players AOI
 	if _, ok := msg1.Players["p1"]; !ok {
 		t.Fatal("missing self")
 	}
-	if _, ok := msg1.Players["p2"]; !ok {
-		t.Fatal("missing distant human")
+	if _, ok := msg1.Players["p3-pack"]; !ok {
+		t.Fatal("missing distant packmate")
+	}
+	if _, ok := msg1.Players["p2"]; ok {
+		t.Fatal("unexpected distant non-pack human in AOI Players")
+	}
+	if len(msg1.Roster) == 0 {
+		t.Fatal("expected shared Roster on initial sync")
 	}
 	if _, ok := msg1.Players["bot-near"]; !ok {
 		t.Fatal("missing bot within 225m")

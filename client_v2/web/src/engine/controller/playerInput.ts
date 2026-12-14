@@ -307,6 +307,17 @@ export class PlayerInputController {
         this.spaceTakeoffFired = false;
         if (isFlying) {
           this.flyUpHeld = true;
+        } else {
+          const groundY =
+            getLoadedWorldMathEngine()?.get_entity_ground_height(
+              localTransformMutable.x,
+              localTransformMutable.z,
+            ) ?? localTransformMutable.y;
+          if (localTransformMutable.y > groundY + 1.0) {
+            this.flyUpHeld = true;
+            this.spaceTakeoffFired = true;
+            this.pendingTakeoff = true;
+          }
         }
       } else {
         this.tryTriggerOrQueue("bite");
@@ -369,9 +380,15 @@ export class PlayerInputController {
       case "Space":
         if (this.spaceHeld) {
           const heldMs = performance.now() - this.spaceDownAt;
+          const wasFlying = localTransformMutable.isFlying;
           this.spaceHeld = false;
           this.flyUpHeld = false;
-          if (heldMs < 240 && !this.spaceTakeoffFired && !this.isInputBlocked(null)) {
+          if (
+            !wasFlying &&
+            heldMs < 240 &&
+            !this.spaceTakeoffFired &&
+            !this.isInputBlocked(null)
+          ) {
             this.tryTriggerOrQueue("bite");
           }
         }

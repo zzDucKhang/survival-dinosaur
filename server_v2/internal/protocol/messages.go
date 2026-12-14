@@ -40,6 +40,8 @@ type PlayerDTO struct {
 	IsDead          bool    `json:"isDead,omitempty"`
 	IsAI               bool                   `json:"isAi"`
 	AIState            string                 `json:"aiState,omitempty"`
+	Level              int                    `json:"level,omitempty"`
+	XpPct              float64                `json:"xpPct,omitempty"`
 	AgePct             float64                `json:"agePct,omitempty"`
 	Generation         int                    `json:"generation,omitempty"`
 	Mutations          []string               `json:"mutations,omitempty"`
@@ -73,6 +75,8 @@ type DinoSlotDTO struct {
 	Model      string             `json:"model"`
 	Name       string             `json:"name"`
 	SkinID     string             `json:"skinId,omitempty"`
+	Level      int                `json:"level,omitempty"`
+	XpPct      float64            `json:"xpPct,omitempty"`
 	AgePct     float64            `json:"agePct"`
 	Generation int                `json:"generation"`
 	Mutations  []string           `json:"mutations,omitempty"`
@@ -192,11 +196,25 @@ type TuningPayload struct {
 	BotSeparation  float64 `json:"botSeparation"`
 }
 
+type RosterEntryDTO struct {
+	ID        string  `json:"id"`
+	Name      string  `json:"name"`
+	Model     string  `json:"model"`
+	Diet      string  `json:"diet,omitempty"`
+	Growth    float64 `json:"growth"`
+	HP        int     `json:"hp"`
+	MaxHP     int     `json:"maxHp"`
+	Kills     int     `json:"kills,omitempty"`
+	IsResting bool    `json:"isResting,omitempty"`
+	PackID    string  `json:"packId,omitempty"`
+}
+
 type OutboundMessage struct {
-	Type        string                   `json:"type"`
-	ID          string                   `json:"id,omitempty"`
-	WorldSeed   uint64                   `json:"worldSeed,omitempty"`
-	Players     map[string]*PlayerDTO    `json:"players,omitempty"`
+	Type          string                              `json:"type"`
+	ID            string                              `json:"id,omitempty"`
+	WorldSeed     uint64                              `json:"worldSeed,omitempty"`
+	Players       map[string]*PlayerDTO               `json:"players,omitempty"`
+	Roster        json.RawMessage                     `json:"roster,omitempty"`
 	Foods         map[string]*WorldFoodDTO            `json:"foods,omitempty"`
 	Nests         map[string]*domain.PlayerNest       `json:"nests,omitempty"`
 	NestMaterials map[string]*domain.NestMaterialNode `json:"nestMaterials,omitempty"`

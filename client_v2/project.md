@@ -1,173 +1,5 @@
-# Project Dump | Root: `C:\Programing\Game\KhungLong` | Generated: 2026-12-05 13:15:35 | Files: 151 | Raw: 882,303B
-### `.gitignore` | 2956B | 2026-12-02 15:17:12
-```text
-# ==============================================================================
-# DINO ISLE v2 — ROOT .GITIGNORE (Go Server + Rust WASM + Three.js WebGPU)
-# ==============================================================================
-# ------------------------------------------------------------------------------
-# 1. Tài nguyên 3D & Backup (public/)
-# ------------------------------------------------------------------------------
-public/model-notuse/
-public/models_backup/
-public/textures/sky/
-client/public/models/
-client/public/models_backup/
-client/public/textures/
-*.glb
-*.gltf
-*.bin
-*.fbx
-*.obj
-*.mtl
-*.ktx2
-*.basis
-*.dds
-*.webp
-*.hdr
-*.exr
-*.mp3
-*.ogg
-*.wav
-# Giữ lại bộ giải mã KTX2/Basis (~250KB) và model/texture 3D đang dùng để chạy ngay sau khi clone
-!public/basis/
-!public/basis/**
-!public/models/
-!public/models/dino/
-!public/models/dino/*.glb
-!public/models/env/
-!public/models/env/*.glb
-!public/textures/
-!public/textures/ground/
-!public/textures/ground/*.jpg
-!public/textures/rock/
-!public/textures/rock/*.jpg
-# ------------------------------------------------------------------------------
-# 2. Web Client — Node.js / Vite / TypeScript (client_v2/web/)
-# ------------------------------------------------------------------------------
-node_modules/
-**/node_modules/
-dist/
-**/dist/
-dist-ssr/
-.vite/
-*.tsbuildinfo
-*.local
-npm-debug.log*
-yarn-debug.log*
-yarn-error.log*
-pnpm-debug.log*
-# ------------------------------------------------------------------------------
-# 3. Rust WASM Build Artifacts (client_v2/wasm-core/)
-# ------------------------------------------------------------------------------
-target/
-**/target/
-client_v2/wasm-core/pkg/
-**/*.rs.bk
-*.rlib
-*.rmeta
-# QUAN TRỌNG: Không ignore client_v2/web/src/wasm-pkg/
-# Vì GitHub Actions biên dịch .wasm và commit vào thư mục này để máy local git pull
-!client_v2/web/src/wasm-pkg/
-!client_v2/web/src/wasm-pkg/**
-# ------------------------------------------------------------------------------
-# 4. Go Authoritative Server (server_v2/)
-# ------------------------------------------------------------------------------
-*.exe
-*.exe~
-*.dll
-*.so
-*.dylib
-*.pdb
-*.test
-*.out
-server_v2/dino-server*
-server_v2/server*
-go.work
-go.work.sum
-# ------------------------------------------------------------------------------
-# 5. Biến môi trường, Log & File tạm
-# ------------------------------------------------------------------------------
-.env
-.env.*
-!.env.example
-*.log
-*.tmp
-*.temp
-*.bak
-*.swp
-*.swo
-# ------------------------------------------------------------------------------
-# 6. Hệ điều hành & Trình soạn thảo (Windows / VS Code / IDE)
-# ------------------------------------------------------------------------------
-Thumbs.db
-ehthumbs.db
-desktop.ini
-$RECYCLE.BIN/
-.DS_Store
-.vscode/*
-!.vscode/settings.json
-!.vscode/tasks.json
-!.vscode/launch.json
-!.vscode/extensions.json
-.idea/
-*.suo
-*.ntvs*
-*.njsproj
-*.sln
-```
-### `.github/workflows/build-wasm.yml` | 1672B | 2026-11-30 16:55:28
-```yaml
-name: Build Rust WASM Core
-on:
-  push:
-    branches: [main]
-    paths:
-      - "client_v2/wasm-core/**"
-      - "client_v2/shared/**"
-      - ".github/workflows/build-wasm.yml"
-  workflow_dispatch:
-permissions:
-  contents: write
-jobs:
-  build-wasm:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-      - name: Setup Rust + wasm32 target
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: wasm32-unknown-unknown
-      - name: Cache Cargo dependencies
-        uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: client_v2/wasm-core
-      - name: Install wasm-pack
-        uses: jetli/wasm-pack-action@v0.4.0
-      - name: Build Rust WASM (with SIMD128)
-        working-directory: client_v2/wasm-core
-        env:
-          RUSTFLAGS: "-C target-feature=+simd128"
-        run: |
-          wasm-pack build --target web --release --out-dir ../web/src/wasm-pkg
-          rm -f ../web/src/wasm-pkg/.gitignore
-      - name: Upload WASM Artifact (du phong)
-        uses: actions/upload-artifact@v4
-        with:
-          name: dino-wasm-pkg
-          path: client_v2/web/src/wasm-pkg
-      - name: Auto-commit wasm-pkg to main
-        continue-on-error: true
-        run: |
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -f client_v2/web/src/wasm-pkg
-          if ! git diff --cached --quiet; then
-            git commit -m "build(wasm): update dino_wasm_core [skip ci]"
-            git push
-          fi
-```
-### `client_v2/.gitignore` | 435B | 2026-11-29 23:00:20
+# Project Dump | Root: `C:\Programing\Game\KhungLong\client_v2` | Generated: 2026-12-14 16:47:33 | Files: 119 | Raw: 939,381B
+### `.gitignore` | 435B | 2026-11-29 23:00:20
 ```text
 # Thư mục biên dịch Rust / Cargo (nguyên nhân chính gây nặng ~500MB)
 native/target/
@@ -189,19 +21,19 @@ native/target/
 .DS_Store
 Thumbs.db
 ```
-### `client_v2/shared/env_manifest.json` | 408B | 2026-12-04 23:43:56
+### `shared/env_manifest.json` | 471B | 2026-12-11 22:54:00
 ```json
-{"spruceTree":"models/env/spruce_tree.glb","pineSapling":"models/env/pine_sapling_small_1k.glb","fern":"models/env/fern_02_1k.glb","weed":"models/env/weed_plant_02_1k.glb","rockMossSet":"models/env/rock_moss_set_01_1k.glb","rockPittedMossy":"models/env/rock_pitted_mossy_1k.glb","groundDiffuse":"textures/ground/forrest_ground_01_diff_1k.jpg","groundDiffuseKtx2":""}
+{"spruceTree":"models/env/spruce_tree.glb","pineSapling":"models/env/pine_sapling_small_1k.glb","fern":"models/env/fern_02_1k.glb","weed":"models/env/weed_plant_02_1k.glb","rockMossSet":"models/env/rock_moss_set_01_1k.glb","rockPittedMossy":"models/env/rock_pitted_mossy_1k.glb","broadleafTree":"models/env/low_poly_tree_scene_free.glb","groundDiffuse":"textures/ground/forrest_ground_01_diff_1k.jpg","groundDiffuseKtx2":""}
 ```
-### `client_v2/shared/species.json` | 8367B | 2026-12-04 18:52:55
+### `shared/species.json` | 16411B | 2026-12-12 15:55:49
 ```json
-[{"id":"trex","name":"T-Rex Apex","species":"Tyrannosaurus Rex (Adult)","diet":"carnivore","fileName":"trex.glb","badge":"ĂN THỊT","icon":"🦖","description":"Bạo chúa đỉnh chuỗi thức ăn (150 HP), cú cắn gây chảy máu nặng.","baseMaxHp":150,"biteDamage":26,"bleedSec":4.0,"tailMult":0.85,"special":{"name":"Ngoạm Nghiền Xương","desc":"Gây sát thương lớn + Gãy xương 6s (giảm tốc & khóa chạy nhanh)","cooldown":12.0,"damage":38.0,"rangeBonus":0.0,"is360":false,"bleedSec":5.0,"boneBreakSec":6.0,"knockback":0.0,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":9.2,"aggroRange":32.0,"baseDamage":21.0},"client":{"targetSize":4.4,"rotationOffset":0.0,"nametagHeight":3.4,"camDistance":10.5,"camHeight":3.8,"lookAtY":1.5,"turnSpeed":3.2,"walkSpeed":7.5,"sprintSpeed":14.5,"backSpeed":5.5}},{"id":"t-rex","name":"T-Rex Alpha","species":"Tyrannosaurus Rex (Alpha)","diet":"carnivore","fileName":"t-rex.glb","badge":"ĂN THỊT","icon":"🦖","description":"Săn mồi cân bằng giữa tốc độ và sức cắn (135 HP).","baseMaxHp":135,"biteDamage":24,"bleedSec":4.0,"tailMult":0.85,"special":{"name":"Ngoạm Nghiền Xương","desc":"Cắn xuyên giáp gây Gãy xương 6s & Chảy máu","cooldown":12.0,"damage":38.0,"rangeBonus":0.0,"is360":false,"bleedSec":5.0,"boneBreakSec":6.0,"knockback":0.0,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.2,"sprintSpeed":9.6,"aggroRange":28.0,"baseDamage":18.0},"client":{"targetSize":4.0,"rotationOffset":0.0,"nametagHeight":3.1,"camDistance":9.5,"camHeight":3.5,"lookAtY":1.4,"turnSpeed":3.5,"walkSpeed":8.0,"sprintSpeed":15.0,"backSpeed":6.0}},{"id":"tyranno","name":"Tyranno Juvie","species":"Tyrannosaurus (Juvenile)","diet":"carnivore","fileName":"tyranno.glb","badge":"TỐC ĐỘ CAO","icon":"🦎","description":"Sát thủ tốc độ cao (110 HP), rẽ ngoặt nhanh, săn mồi cực nhạy.","baseMaxHp":110,"biteDamage":17,"bleedSec":5.0,"tailMult":0.85,"special":{"name":"Vồ Săn Mồi","desc":"Lướt tiến 10m chớp nhoáng + cào gây chảy máu 7.5s","cooldown":8.0,"damage":29.0,"rangeBonus":0.0,"is360":false,"bleedSec":7.5,"boneBreakSec":0.0,"knockback":0.0,"dashDist":10.0,"anim":"bite"},"bot":{"walkSpeed":6.2,"sprintSpeed":10.8,"aggroRange":26.0,"baseDamage":14.0},"client":{"targetSize":3.1,"rotationOffset":-1.5707963,"nametagHeight":2.6,"camDistance":8.2,"camHeight":3.0,"lookAtY":1.1,"turnSpeed":4.0,"walkSpeed":9.0,"sprintSpeed":17.0,"backSpeed":6.8}},{"id":"dino_hunter_deadly_shores_vicious","name":"Vicious Predator","species":"Deadly Shores Hunter","diet":"carnivore","fileName":"dino_hunter_deadly_shores_vicious.glb","badge":"ĂN THỊT","icon":"🦖","description":"Dã thú săn mồi hung tợn (130 HP), tốc độ vồ mồi chớp nhoáng.","baseMaxHp":130,"biteDamage":21,"bleedSec":6.5,"tailMult":0.85,"special":{"name":"Vồ Săn Mồi","desc":"Lao tiến 10m vồ mồi + gây chảy máu nặng 7.5s","cooldown":8.0,"damage":29.0,"rangeBonus":0.0,"is360":false,"bleedSec":7.5,"boneBreakSec":0.0,"knockback":0.0,"dashDist":10.0,"anim":"bite"},"bot":{"walkSpeed":5.6,"sprintSpeed":10.0,"aggroRange":26.0,"baseDamage":16.0},"client":{"targetSize":3.9,"rotationOffset":0.0,"nametagHeight":3.0,"camDistance":9.5,"camHeight":3.5,"lookAtY":1.4,"turnSpeed":3.6,"walkSpeed":8.2,"sprintSpeed":15.8,"backSpeed":6.0}},{"id":"tricera","name":"Triceratops","species":"Triceratops Horridus","diet":"herbivore","fileName":"tricera.glb","badge":"ĂN CỎ • TANK","icon":"🦕","description":"Khủng long 3 sừng giáp dày (175 HP), húc văng kẻ săn mồi.","baseMaxHp":175,"biteDamage":25,"bleedSec":0.0,"tailMult":0.85,"special":{"name":"Húc Tam Sừng","desc":"Húc văng kẻ địch ra xa + Gãy xương 4.5s","cooldown":10.0,"damage":36.0,"rangeBonus":1.5,"is360":false,"bleedSec":0.0,"boneBreakSec":4.5,"knockback":7.5,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":17.0},"client":{"targetSize":4.2,"rotationOffset":-1.5707963,"nametagHeight":3.0,"camDistance":10.2,"camHeight":3.6,"lookAtY":1.4,"turnSpeed":2.9,"walkSpeed":6.8,"sprintSpeed":13.0,"backSpeed":4.8}},{"id":"stego","name":"Stegosaurus","species":"Stegosaurus Stenops","diet":"herbivore","fileName":"stego.glb","badge":"ĂN CỎ • GAI ĐUÔI","icon":"🦕","description":"Giáp lưng gai sắc bén (165 HP), quất đuôi (E) sát thương diện rộng.","baseMaxHp":165,"biteDamage":23,"bleedSec":0.0,"tailMult":1.25,"special":{"name":"Quất Gai 360°","desc":"Quét gai đuôi xung quanh gây siêu chảy máu 10s","cooldown":9.0,"damage":34.0,"rangeBonus":2.6,"is360":true,"bleedSec":10.0,"boneBreakSec":0.0,"knockback":0.0,"dashDist":0.0,"anim":"tail"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":17.0},"client":{"targetSize":4.3,"rotationOffset":-1.5707963,"nametagHeight":3.1,"camDistance":10.2,"camHeight":3.6,"lookAtY":1.4,"turnSpeed":2.8,"walkSpeed":6.5,"sprintSpeed":12.2,"backSpeed":4.5}},{"id":"mammoth","name":"Woolly Mammoth","species":"Mammuthus Primigenius","diet":"herbivore","fileName":"mammoth.glb","badge":"ĂN CỎ • KHỔNG LỒ","icon":"🦣","description":"Voi ma mút tiền sử siêu trâu (210 HP), đầm chắc và mạnh mẽ.","baseMaxHp":210,"biteDamage":28,"bleedSec":0.0,"tailMult":0.85,"special":{"name":"Giẫm Chấn Động","desc":"Chấn động 360° hất văng mọi kẻ thù + Gãy xương 4.5s","cooldown":10.0,"damage":36.0,"rangeBonus":1.5,"is360":true,"bleedSec":0.0,"boneBreakSec":4.5,"knockback":7.5,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":21.0},"client":{"targetSize":4.8,"rotationOffset":-1.5707963,"nametagHeight":3.6,"camDistance":11.5,"camHeight":4.2,"lookAtY":1.7,"turnSpeed":2.5,"walkSpeed":6.4,"sprintSpeed":12.0,"backSpeed":4.4}}]
+[{"id":"trex","name":"T-Rex Apex","species":"Tyrannosaurus Rex (Adult)","diet":"carnivore","fileName":"t-rex.glb","tintColor":"#c8b5a0","badge":"ĂN THỊT","icon":"🦖","description":"Bạo chúa đỉnh chuỗi thức ăn (203 HP), cú cắn gây chảy máu nặng.","baseMaxHp":203,"biteDamage":34,"bleedSec":4.0,"tailMult":0.85,"special":{"name":"Ngoạm Nghiền Xương","desc":"Gây sát thương lớn + Gãy xương 6s (giảm tốc & khóa chạy nhanh)","cooldown":12.0,"damage":49.0,"rangeBonus":0.0,"is360":false,"bleedSec":5.0,"boneBreakSec":6.0,"knockback":0.0,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":9.2,"aggroRange":32.0,"baseDamage":21.0},"client":{"targetSize":5.4,"rotationOffset":0.0,"nametagHeight":3.4,"camDistance":10.5,"camHeight":3.8,"lookAtY":1.5,"turnSpeed":3.2,"walkSpeed":7.5,"sprintSpeed":14.5,"backSpeed":5.5},"animClips":{"idle":"look forward","walk":"walk loop","walkBack":"walk back","turnLeft":"turn 90 left","turnRight":"turn 90 right","crouchWalk":"walk head low","crouchRun":"run head low","run":"sprint loop","bite":"chase bite","tail":"bite 90 left","roar":"ROAR","sniff":"idle investigate","rest":"look forward","eat":"idle investigate","drink":"idle investigate","hit":"hit head 2","death":"death"}},{"id":"t-rex","name":"T-Rex Alpha","species":"Tyrannosaurus Rex (Alpha)","diet":"carnivore","fileName":"t-rex.glb","badge":"ĂN THỊT","icon":"🦖","description":"Săn mồi cân bằng giữa tốc độ và sức cắn (182 HP).","baseMaxHp":182,"biteDamage":31,"bleedSec":4.0,"tailMult":0.85,"special":{"name":"Ngoạm Nghiền Xương","desc":"Cắn xuyên giáp gây Gãy xương 6s & Chảy máu","cooldown":12.0,"damage":49.0,"rangeBonus":0.0,"is360":false,"bleedSec":5.0,"boneBreakSec":6.0,"knockback":0.0,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.2,"sprintSpeed":9.6,"aggroRange":28.0,"baseDamage":18.0},"client":{"targetSize":4.75,"rotationOffset":0.0,"nametagHeight":3.1,"camDistance":9.5,"camHeight":3.5,"lookAtY":1.4,"turnSpeed":3.5,"walkSpeed":8.0,"sprintSpeed":15.0,"backSpeed":6.0},"animClips":{"idle":"look forward","walk":"walk loop","walkBack":"walk back","turnLeft":"turn 90 left","turnRight":"turn 90 right","crouchWalk":"walk head low","crouchRun":"run head low","run":"sprint loop","bite":"chase bite","tail":"bite 90 left","roar":"ROAR","sniff":"idle investigate","rest":"look forward","eat":"idle investigate","drink":"idle investigate","hit":"hit head 2","death":"death"}},{"id":"tyranno","name":"Tyranno Juvie","species":"Tyrannosaurus (Juvenile)","diet":"carnivore","fileName":"tyranno.glb","badge":"TỐC ĐỘ CAO","icon":"🦎","description":"Sát thủ tốc độ cao (149 HP), rẽ ngoặt nhanh, săn mồi cực nhạy.","baseMaxHp":149,"biteDamage":22,"bleedSec":5.0,"tailMult":0.85,"special":{"name":"Vồ Săn Mồi","desc":"Lướt tiến 10m chớp nhoáng + cào gây chảy máu 7.5s","cooldown":8.0,"damage":38.0,"rangeBonus":0.0,"is360":false,"bleedSec":7.5,"boneBreakSec":0.0,"knockback":0.0,"dashDist":10.0,"anim":"bite"},"bot":{"walkSpeed":6.2,"sprintSpeed":10.8,"aggroRange":26.0,"baseDamage":14.0},"client":{"targetSize":4.1,"rotationOffset":-1.5707963,"nametagHeight":2.6,"camDistance":8.2,"camHeight":3.0,"lookAtY":1.1,"turnSpeed":4.0,"walkSpeed":9.0,"sprintSpeed":17.0,"backSpeed":6.8},"animClips":{"idle":"Idle","walk":"Walk","run":"Run","bite":"Attack","tail":"TailWhip","roar":"Roar","death":"Fall"}},{"id":"dino_hunter_deadly_shores_vicious","name":"Vicious Predator","species":"Deadly Shores Hunter","diet":"carnivore","fileName":"dino_hunter_deadly_shores_vicious.glb","badge":"ĂN THỊT","icon":"🦖","description":"Dã thú săn mồi hung tợn (176 HP), tốc độ vồ mồi chớp nhoáng.","baseMaxHp":176,"biteDamage":27,"bleedSec":6.5,"tailMult":0.85,"special":{"name":"Vồ Săn Mồi","desc":"Lao tiến 10m vồ mồi + gây chảy máu nặng 7.5s","cooldown":8.0,"damage":38.0,"rangeBonus":0.0,"is360":false,"bleedSec":7.5,"boneBreakSec":0.0,"knockback":0.0,"dashDist":10.0,"anim":"bite"},"bot":{"walkSpeed":5.6,"sprintSpeed":10.0,"aggroRange":26.0,"baseDamage":16.0},"client":{"targetSize":2.75,"rotationOffset":0.0,"nametagHeight":3.0,"camDistance":9.5,"camHeight":3.5,"lookAtY":1.4,"turnSpeed":3.6,"walkSpeed":8.2,"sprintSpeed":15.8,"backSpeed":6.0},"animClips":{"idle":"idle","walk":"walk","walkLeft":"walk_left","walkRight":"walk_right","run":"run","runLeft":"run_lean_left","runRight":"run_lean_right","bite":"attack","biteSpeed":1.5,"roar":"alert_start","eat":"idle","drink":"idle","rest":"idle","hit":"wounded_hit_react","wounded":"wounded","death":"idle_death_front"}},{"id":"tricera","name":"Triceratops","species":"Triceratops Horridus","diet":"herbivore","fileName":"tricera.glb","badge":"ĂN CỎ • TANK","icon":"🦕","description":"Khủng long 3 sừng giáp dày (236 HP), húc văng kẻ săn mồi.","baseMaxHp":236,"biteDamage":33,"bleedSec":0.0,"tailMult":0.85,"special":{"name":"Húc Tam Sừng","desc":"Húc văng kẻ địch ra xa + Gãy xương 4.5s","cooldown":10.0,"damage":47.0,"rangeBonus":1.5,"is360":false,"bleedSec":0.0,"boneBreakSec":4.5,"knockback":7.5,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":17.0},"client":{"targetSize":4.2,"rotationOffset":-1.5707963,"nametagHeight":3.0,"camDistance":10.2,"camHeight":3.6,"lookAtY":1.4,"turnSpeed":2.9,"walkSpeed":6.8,"sprintSpeed":13.0,"backSpeed":4.8},"animClips":{"idle":"Idle","walk":"Walk","run":"Run","bite":"Attack","tail":"Attack3","roar":"NoseDirt","eat":"NoseDirt","drink":"NoseDirt","death":"Fall"}},{"id":"stego","name":"Stegosaurus","species":"Stegosaurus Stenops","diet":"herbivore","fileName":"stego.glb","badge":"ĂN CỎ • GAI ĐUÔI","icon":"🦕","description":"Giáp lưng gai sắc bén (223 HP), quất đuôi (E) sát thương diện rộng.","baseMaxHp":223,"biteDamage":30,"bleedSec":0.0,"tailMult":1.25,"special":{"name":"Quất Gai 360°","desc":"Quét gai đuôi xung quanh gây siêu chảy máu 10s","cooldown":9.0,"damage":44.0,"rangeBonus":2.6,"is360":true,"bleedSec":10.0,"boneBreakSec":0.0,"knockback":0.0,"dashDist":0.0,"anim":"tail"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":17.0},"client":{"targetSize":4.3,"rotationOffset":-1.5707963,"nametagHeight":3.1,"camDistance":10.2,"camHeight":3.6,"lookAtY":1.4,"turnSpeed":2.8,"walkSpeed":6.5,"sprintSpeed":12.2,"backSpeed":4.5},"animClips":{"idle":"Idle","walk":"Slowwalk","run":"Run","bite":"Attack","tail":"TailWhip","roar":"Shake","death":"Fall"}},{"id":"mammoth","name":"Woolly Mammoth","species":"Mammuthus Primigenius","diet":"herbivore","fileName":"mammoth.glb","badge":"ĂN CỎ • KHỔNG LỒ","icon":"🦣","description":"Voi ma mút tiền sử siêu trâu (284 HP), đầm chắc và mạnh mẽ.","baseMaxHp":284,"biteDamage":36,"bleedSec":0.0,"tailMult":0.85,"special":{"name":"Giẫm Chấn Động","desc":"Chấn động 360° hất văng mọi kẻ thù + Gãy xương 4.5s","cooldown":10.0,"damage":47.0,"rangeBonus":1.5,"is360":true,"bleedSec":0.0,"boneBreakSec":4.5,"knockback":7.5,"dashDist":0.0,"anim":"bite"},"bot":{"walkSpeed":5.0,"sprintSpeed":8.0,"aggroRange":26.0,"baseDamage":21.0},"client":{"targetSize":5.1,"rotationOffset":-1.5707963,"nametagHeight":3.6,"camDistance":11.5,"camHeight":4.2,"lookAtY":1.7,"turnSpeed":2.5,"walkSpeed":6.4,"sprintSpeed":12.0,"backSpeed":4.4},"animClips":{"idle":"IDLE","walk":"Walk","run":"Run","bite":"SideSwipe","tail":"Gesture","roar":"Bellow","restReverseClip":"GetUp","death":"Die"}},{"id":"mega_wyvern","name":"Hỏa Long Wyvern","species":"Ignis Wyvernus (Mythic)","diet":"carnivore","fileName":"mega_wyvern.glb","badge":"THẦN THOẠI • HỎA LONG","icon":"🐉","description":"Quái vật Thần thoại phun Hơi Thở Lửa (1280 HP), vỗ cánh bay lướt tốc độ cao.","isMythic":true,"canFly":true,"unlockCostDna":350,"mythicElement":"fire","baseMaxHp":1280,"biteDamage":135,"bleedSec":4.0,"tailMult":0.85,"maxStamina":140,"special":{"name":"Hơi Thở Lửa","desc":"Phun lửa diện rộng bán kính 12.5m, thiêu đốt gây chảy máu 6.5s","cooldown":10.0,"damage":165.0,"rangeBonus":2.2,"is360":true,"bleedSec":6.5,"boneBreakSec":0.0,"knockback":0.0,"dashDist":0.0,"anim":"special"},"bot":{"walkSpeed":6.5,"sprintSpeed":12.0,"aggroRange":36.0,"baseDamage":34.0},"client":{"targetSize":6.4,"rotationOffset":0.0,"nametagHeight":4.2,"camDistance":13.5,"camHeight":4.8,"lookAtY":2.0,"turnSpeed":3.2,"walkSpeed":12.5,"sprintSpeed":24.0,"backSpeed":8.5},"animClips":{"idle":"Idle","walk":"Idle","run":"Idle","bite":"Talon Smash","tail":"Wind Blast|Wing Slap","special":"Flame Blast","roar":"Roar","hit":"Combo Hit","hurt":"Combo Hit","death":"Death"}},{"id":"scarface","name":"Bạo Chúa Mặt Sẹo","species":"Tyrannosaurus Scarface (Mythic)","diet":"carnivore","fileName":"mama_scarface.glb","badge":"THẦN THOẠI • BẠO CHÚA","icon":"🦖","description":"Bạo Chúa Mặt Sẹo huyền thoại (1220 HP), Cú Húc Hủy Diệt hất văng & gãy xương.","isMythic":true,"unlockCostDna":300,"mythicElement":"shadow","baseMaxHp":1220,"biteDamage":140,"bleedSec":5.0,"tailMult":0.75,"maxStamina":130,"special":{"name":"Cú Húc Hủy Diệt","desc":"Lao tiến 11m húc văng 18m + Gãy xương 5.5s","cooldown":11.0,"damage":160.0,"rangeBonus":1.5,"is360":false,"bleedSec":0.0,"boneBreakSec":5.5,"knockback":18.0,"dashDist":11.0,"anim":"bite"},"bot":{"walkSpeed":6.2,"sprintSpeed":11.5,"aggroRange":35.0,"baseDamage":35.0},"client":{"targetSize":5.6,"rotationOffset":0.0,"nametagHeight":3.8,"camDistance":12.5,"camHeight":4.4,"lookAtY":1.8,"turnSpeed":3.0,"walkSpeed":11.5,"sprintSpeed":22.5,"backSpeed":7.8},"animClips":{"idle":"look forward","walk":"walk loop","walkBack":"walk back","turnLeft":"turn 90 left","turnRight":"turn 90 right","crouchWalk":"walk head low","crouchRun":"run head low","run":"sprint loop","bite":"chase bite","tail":"bite 90 left","roar":"ROAR","sniff":"idle investigate","rest":"look forward","eat":"idle investigate","drink":"idle investigate","hit":"hit head 2","death":"death"}},{"id":"tarisland_dragon","name":"Thiên Long Tarisland","species":"Draco Tarisland (Mythic)","diet":"carnivore","fileName":"tarisland_-_dragon_high_poly.glb","badge":"THẦN THOẠI • THIÊN LONG","icon":"🐲","description":"Thiên Long huyền thoại có thể bay lượn 3D (1320 HP), tung Thiên Hỏa Long Kích từ trên không.","isMythic":true,"canFly":true,"unlockCostDna":400,"mythicElement":"fire","baseMaxHp":1320,"biteDamage":138,"bleedSec":4.5,"tailMult":0.85,"maxStamina":145,"special":{"name":"Thiên Hỏa Long Kích","desc":"Phóng hỏa diện rộng 12.5m từ trên không, gây chảy máu 6.5s & hất văng","cooldown":10.0,"damage":170.0,"rangeBonus":2.2,"is360":true,"bleedSec":6.5,"boneBreakSec":0.0,"knockback":8.0,"dashDist":0.0,"anim":"special"},"bot":{"walkSpeed":6.5,"sprintSpeed":12.5,"aggroRange":38.0,"baseDamage":35.0},"client":{"targetSize":6.6,"rotationOffset":0.0,"nametagHeight":4.4,"camDistance":14.0,"camHeight":5.0,"lookAtY":2.1,"turnSpeed":3.2,"walkSpeed":12.5,"sprintSpeed":24.5,"backSpeed":8.5},"animClips":{"idle":"Qishilong_stand","walk":"Qishilong_walk","turnLeft":"Qishilong_turnleft","turnRight":"Qishilong_turnright","run":"Qishilong_fly2","bite":"Qishilong_attack01","tail":"Qishilong_attack02","special":"Qishilong_skill02","roar":"Qishilong_up","eat":"Qishilong_stand","drink":"Qishilong_stand","hit":"Qishilong_down","death":"Qishilong_die"}}]
 ```
-### `client_v2/shared/world_config.json` | 379B | 2026-12-04 01:01:09
+### `shared/world_config.json` | 379B | 2026-12-04 01:01:09
 ```json
 {"worldSeed":20261130,"chunkSize":64.0,"infiniteWorld":true,"oasisX":60.0,"oasisZ":-60.0,"oasisRadius":26.0,"highlandLakeX":-160.0,"highlandLakeZ":140.0,"highlandLakeRadius":32.0,"islandLimit":450.0,"waterLevel":-0.35,"terrainSize":1200.0,"terrainSegments":128,"rockCount":140,"initialPlantCount":24}
 ```
-### `client_v2/wasm-core/Cargo.toml` | 391B | 2026-11-29 23:02:33
+### `wasm-core/Cargo.toml` | 391B | 2026-11-29 23:02:33
 ```toml
 [package]
 name = "dino-wasm-core"
@@ -222,7 +54,7 @@ strip = "debuginfo"
 [package.metadata.wasm-pack.profile.release]
 wasm-opt = false
 ```
-### `client_v2/wasm-core/src/biome.rs` | 6992B | 2026-12-04 22:26:39
+### `wasm-core/src/biome.rs` | 7218B | 2026-12-11 22:54:00
 ```rust
 use crate::noise::{clamp01,clamp_f64,fbm2d,noise2d,ridged2d,smoothstep};#[repr(u8)] #[derive(Clone,Copy,Debug,PartialEq,Eq)] pub enum BiomeId{Plains=0,PineForest=1,Swamp=2,Desert=3,Highlands=4,} #[derive(Clone,Copy,Debug)] pub struct BiomeSample{pub id:BiomeId,/// Trọng số pha trộn 4 kênh cho Terrain Splatting: [Grass/Plains, Forest/Mud, Sand/Desert, Rock/Highlands]
 pub weights:[f32;4],pub color:[f32;3],} struct BiomeEval{sample:BiomeSample,continentalness:f64,raw_weights:[f64;5],} const BIOME_PALETTE:[[f32;3];5]=[[0.48,0.67,0.38], // Plains
@@ -231,26 +63,26 @@ pub weights:[f32;4],pub color:[f32;3],} struct BiomeEval{sample:BiomeSample,cont
 [0.82,0.71,0.46], // Desert
 [0.52,0.55,0.58], // Highlands
 ];fn evaluate_biome(x:f64,z:f64,seed:u64)->BiomeEval{let dist_origin=(x * x + z * z).sqrt();let raw_c=fbm2d(x * 0.0012,z * 0.0012,seed ^ 0x243f6a8885a308d3,3,2.0,0.5);let t=fbm2d(x * 0.00095 + 19.7,z * 0.00095 - 13.3,seed ^ 0x13198a2e03707344,3,2.0,0.5,);let m=fbm2d(x * 0.00105 - 29.1,z * 0.00105 + 23.9,seed ^ 0xa4093822299f31d0,3,2.0,0.5,);let mut c=raw_c;if dist_origin < 200.0{let origin_blend=1.0 - smoothstep(45.0,200.0,dist_origin);let safe_c=clamp_f64(raw_c,-0.06,0.14);c=raw_c * (1.0 - origin_blend) + safe_c * origin_blend;} let s_high=smoothstep(0.12,0.32,c) * 1.85;let lowland=1.0 - smoothstep(0.14,0.34,c);let s_swamp=(1.0 - smoothstep(-0.02,0.16,c)) * smoothstep(-0.04,0.16,m) * lowland * 1.35;let s_desert=smoothstep(-0.02,0.18,t) * (1.0 - smoothstep(-0.14,0.08,m)) * lowland * 1.35;let s_forest=(1.0 - smoothstep(0.02,0.24,t)) * smoothstep(-0.12,0.12,m) * lowland * 1.25;let t_abs=if t < 0.0{-t} else{t};let m_abs=if m < 0.0{-m} else{m};let s_plains=(0.32 + 0.36 * (1.0 - clamp01(t_abs * 1.5)) * (1.0 - clamp01(m_abs * 1.5))) * lowland;let raw=[s_plains * s_plains,s_forest * s_forest,s_swamp * s_swamp,s_desert * s_desert,s_high * s_high,];let sum=raw[0] + raw[1] + raw[2] + raw[3] + raw[4];let mut bw=[0.0f64;5];if sum<=1e-12{bw[0]=1.0;} else{let inv=1.0 / sum;for i in 0..5{bw[i]=raw[i] * inv;}} let mut best_idx=0usize;let mut best_w=bw[0];for i in 1..5{if bw[i] > best_w{best_w=bw[i];best_idx=i;}} let id=match best_idx{1=>BiomeId::PineForest,2=>BiomeId::Swamp,3=>BiomeId::Desert,4=>BiomeId::Highlands,_=>BiomeId::Plains,};let mut w0=(bw[0] + 0.30 * bw[1]) as f32;let mut w1=(0.70 * bw[1] + bw[2]) as f32;let mut w2=bw[3] as f32;let mut w3=bw[4] as f32;let w_sum=w0 + w1 + w2 + w3;if w_sum > 0.0{let inv_w=1.0 / w_sum;w0*=inv_w;w1*=inv_w;w2*=inv_w;w3*=inv_w;} else{w0=1.0;} let mut col=[0.0f32;3];for i in 0..5{let wi=bw[i] as f32;col[0]+=BIOME_PALETTE[i][0] * wi;col[1]+=BIOME_PALETTE[i][1] * wi;col[2]+=BIOME_PALETTE[i][2] * wi;} BiomeEval{sample:BiomeSample{id,weights:[w0,w1,w2,w3],color:col,},continentalness:c,raw_weights:bw,}} pub fn sample_biome(x:f64,z:f64,seed:u64)->BiomeSample{evaluate_biome(x,z,seed).sample} /// Sinh độ cao địa hình vô hạn + BiomeSample trong 1 lần đánh giá duy nhất, đồng bộ tuyệt đối Rust <-> Go Server.
-pub fn get_terrain_height_and_biome(x:f64,z:f64,seed:u64,water_level:f64,)->(f64,BiomeSample){let ev=evaluate_biome(x,z,seed);let c=ev.continentalness;let bw=ev.raw_weights;let dist_origin=(x * x + z * z).sqrt();let sea_blend=1.0 - smoothstep(-0.38,-0.14,c);let land_rise=smoothstep(-0.14,0.25,c) * 7.5;let high_rise=smoothstep(0.18,0.55,c) * 20.0;let mut cont_h=0.9 - sea_blend * 6.5 + land_rise + high_rise;let mut r_noise=fbm2d(x * 0.0016 + 7.1,z * 0.0016 - 4.9,seed ^ 0x517cc1b727220a95,2,2.0,0.5,);if r_noise < 0.0{r_noise=-r_noise;} let river_fade_origin=smoothstep(45.0,90.0,dist_origin);let river_factor=(1.0 - smoothstep(0.015,0.068,r_noise)) * (1.0 - smoothstep(0.14,0.28,c)) * river_fade_origin;if river_factor > 0.0{let river_bed=water_level - 1.65;if cont_h > river_bed{cont_h=cont_h * (1.0 - river_factor) + river_bed * river_factor;}} let detail=fbm2d(x * 0.014,z * 0.014,seed ^ 0x9b05688c2b3e6c1f,3,2.0,0.5);let micro=noise2d(x * 0.045,z * 0.045,seed ^ 0x1f83d9abfb41bd6b);let ridge=ridged2d(x * 0.0085,z * 0.0085,seed ^ 0x5be0cd19137e2179,3,2.0,0.5);let relief=bw[0] * (detail * 1.6 + micro * 0.25) + bw[1] * (detail * 4.8 + ridge * 3.2 + micro * 0.45) + bw[2] * (detail * 1.35 + micro * 0.35) + bw[3] * (detail * 3.8 + ridge * 4.5 + micro * 0.30) + bw[4] * (detail * 6.0 + ridge * 24.0 + micro * 0.80);let swamp_weight=bw[2];let base_h=cont_h * (1.0 - swamp_weight * 0.60) + (water_level + 0.15) * swamp_weight * 0.60;let dampen=0.50 + 0.50 * smoothstep(-2.0,0.5,base_h);let mut h=base_h + relief * dampen * (1.0 - river_factor * 0.75);if dist_origin < 45.0{let t_spawn=clamp01(dist_origin / 45.0);let s_spawn=t_spawn * t_spawn * (3.0 - 2.0 * t_spawn);h=0.8 * (1.0 - s_spawn) + h * s_spawn;} (h,ev.sample)} /// Sinh độ cao địa hình vô hạn đồng bộ tuyệt đối Rust <-> Go Server.
+pub fn get_terrain_height_and_biome(x:f64,z:f64,seed:u64,water_level:f64,)->(f64,BiomeSample){let ev=evaluate_biome(x,z,seed);let c=ev.continentalness;let bw=ev.raw_weights;let dist_origin=(x * x + z * z).sqrt();let sea_blend=1.0 - smoothstep(-0.42,-0.10,c);let land_rise=smoothstep(-0.14,0.25,c) * 7.5;let high_rise=smoothstep(0.18,0.55,c) * 20.0;let mut cont_h=0.9 - sea_blend * 16.5 + land_rise + high_rise;let mut r_noise=fbm2d(x * 0.0016 + 7.1,z * 0.0016 - 4.9,seed ^ 0x517cc1b727220a95,2,2.0,0.5,);if r_noise < 0.0{r_noise=-r_noise;} let river_fade_origin=smoothstep(45.0,90.0,dist_origin);let river_factor=(1.0 - smoothstep(0.018,0.082,r_noise)) * (1.0 - smoothstep(0.14,0.28,c)) * river_fade_origin;if river_factor > 0.0{let river_bed=water_level - 4.5;if cont_h > river_bed{cont_h=cont_h * (1.0 - river_factor) + river_bed * river_factor;}} let detail=fbm2d(x * 0.014,z * 0.014,seed ^ 0x9b05688c2b3e6c1f,3,2.0,0.5);let micro=noise2d(x * 0.045,z * 0.045,seed ^ 0x1f83d9abfb41bd6b);let ridge=ridged2d(x * 0.0085,z * 0.0085,seed ^ 0x5be0cd19137e2179,3,2.0,0.5);let relief=bw[0] * (detail * 1.6 + micro * 0.25) + bw[1] * (detail * 4.8 + ridge * 3.2 + micro * 0.45) + bw[2] * (detail * 1.35 + micro * 0.35) + bw[3] * (detail * 3.8 + ridge * 4.5 + micro * 0.30) + bw[4] * (detail * 6.0 + ridge * 24.0 + micro * 0.80);let swamp_weight=bw[2];let base_h=cont_h * (1.0 - swamp_weight * 0.60) + (water_level + 0.15) * swamp_weight * 0.60;let dampen=0.50 + 0.50 * smoothstep(-2.0,0.5,base_h);let mut h=base_h + relief * dampen * (1.0 - river_factor * 0.75);if dist_origin < 45.0{let t_spawn=clamp01(dist_origin / 45.0);let s_spawn=t_spawn * t_spawn * (3.0 - 2.0 * t_spawn);h=0.8 * (1.0 - s_spawn) + h * s_spawn;} (h,ev.sample)} /// Sinh độ cao địa hình vô hạn đồng bộ tuyệt đối Rust <-> Go Server.
 pub fn get_terrain_height(x:f64,z:f64,seed:u64,water_level:f64)->f64{get_terrain_height_and_biome(x,z,seed,water_level).0} pub fn is_under_water(x:f64,z:f64,seed:u64,water_level:f64)->bool{get_terrain_height(x,z,seed,water_level) < water_level - 0.05} pub fn is_near_water(x:f64,z:f64,seed:u64,water_level:f64)->bool{get_terrain_height(x,z,seed,water_level) < water_level||get_terrain_height(x + 5.0,z,seed,water_level) < water_level||get_terrain_height(x - 5.0,z,seed,water_level) < water_level||get_terrain_height(x,z + 5.0,seed,water_level) < water_level||get_terrain_height(x,z - 5.0,seed,water_level) < water_level}
 ```
-### `client_v2/wasm-core/src/chunk_cache.rs` | 8466B | 2026-12-04 22:26:39
+### `wasm-core/src/chunk_cache.rs` | 8876B | 2026-12-11 22:54:00
 ```rust
 use std::cell::RefCell;use std::collections::HashMap;use std::rc::Rc;use crate::biome::get_terrain_height;use crate::chunk_props::{generate_chunk_props,RockObstacle};use crate::terrain::WorldConfig;const DEFAULT_RUST_CHUNK_CACHE_CAP:usize=128;const INFINITE_WORLD_CLAMP:f64=1_000_000.0;struct CacheSlot{last_used:u64,obstacles:Rc<Vec<RockObstacle> >,} struct ChunkCacheInner{cap:usize,tick:u64,slots:HashMap<(i32,i32),CacheSlot>,} pub struct ChunkCache{inner:RefCell<ChunkCacheInner>,} impl ChunkCache{pub fn new(capacity:usize)->Self{let cap=capacity.max(1);Self{inner:RefCell::new(ChunkCacheInner{cap,tick:0,slots:HashMap::with_capacity(cap),}),}} pub fn default_lru()->Self{Self::new(DEFAULT_RUST_CHUNK_CACHE_CAP)} pub fn clear(&self){let mut inner=self.inner.borrow_mut();inner.slots.clear();inner.tick=0;} pub fn get_or_build(&self,cx:i32,cz:i32,cfg:&WorldConfig)->Rc<Vec<RockObstacle> >{{let mut inner=self.inner.borrow_mut();inner.tick=inner.tick.wrapping_add(1);let now=inner.tick;if let Some(slot)=inner.slots.get_mut(&(cx,cz)){slot.last_used=now;return Rc::clone(&slot.obstacles);}} let built=Rc::new(generate_chunk_props(cx,cz,cfg,false).obstacles);let mut inner=self.inner.borrow_mut();inner.tick=inner.tick.wrapping_add(1);let now=inner.tick;if let Some(slot)=inner.slots.get_mut(&(cx,cz)){slot.last_used=now;return Rc::clone(&slot.obstacles);} if inner.slots.len()>=inner.cap{if let Some(evict_key)=inner.slots.iter().min_by_key(|(_,s)| s.last_used).map(|(k,_)| *k) {inner.slots.remove(&evict_key);}} inner.slots.insert((cx,cz),CacheSlot{last_used:now,obstacles:Rc::clone(&built),},);built} #[inline] pub fn sample_entity_ground(x:f64,z:f64,cfg:&WorldConfig)->f64{let h=get_terrain_height(x,z,cfg.world_seed,cfg.water_level);if h < cfg.water_level{h.max(cfg.water_level - 0.85)} else{h}} /// Giải va chạm 3D vô hạn qua LRU Chunk Cache (duyệt 3x3 chunk lân cận).
-pub fn resolve_collision_3d(&self,x_in:f64,z_in:f64,entity_radius:f64,step_height:f64,cfg:&WorldConfig,)->(f64,f64,f64){let cs=if cfg.chunk_size > 0.0{cfg.chunk_size} else{64.0};let cx=(x_in / cs).floor() as i32;let cz=(z_in / cs).floor() as i32;let mut x=x_in;let mut z=z_in;let base_ground=Self::sample_entity_ground(x,z,cfg);let mut support_y=f64::NEG_INFINITY;let grid:[Rc<Vec<RockObstacle> >;9]=[self.get_or_build(cx - 1,cz - 1,cfg),self.get_or_build(cx,cz - 1,cfg),self.get_or_build(cx + 1,cz - 1,cfg),self.get_or_build(cx - 1,cz,cfg),self.get_or_build(cx,cz,cfg),self.get_or_build(cx + 1,cz,cfg),self.get_or_build(cx - 1,cz + 1,cfg),self.get_or_build(cx,cz + 1,cfg),self.get_or_build(cx + 1,cz + 1,cfg),];for _pass in 0..3{for obstacles in &grid{for rock in obstacles.iter(){let odx=x - rock.x;let odz=z - rock.z;let dist_sq=odx * odx + odz * odz;if !rock.is_tree&&step_height > 0.0{let protrusion=(rock.top_y - base_ground.max(rock.ground_y)).max(0.0);if protrusion<=step_height{if _pass==0{let walk_r=rock.radius + entity_radius * 0.35;let walk_r_sq=walk_r * walk_r;if dist_sq < walk_r_sq{let t=(1.0 - dist_sq / walk_r_sq).clamp(0.0,1.0);let rock_h=(rock.top_y - rock.base_y).max(0.0);let surface_y=rock.base_y + rock_h * t.sqrt();if surface_y > support_y{support_y=surface_y;}}} continue;}} let min_dist=rock.radius + entity_radius;if dist_sq < min_dist * min_dist{if dist_sq < 0.000001{x+=min_dist;} else{let dist=dist_sq.sqrt();let push=min_dist - dist;x+=(odx / dist) * push;z+=(odz / dist) * push;}}}}} let limit=if cfg.infinite_world{INFINITE_WORLD_CLAMP} else if cfg.island_limit > 0.0{cfg.island_limit} else{450.0};let rx=x.clamp(-limit,limit);let rz=z.clamp(-limit,limit);let final_y=Self::sample_entity_ground(rx,rz,cfg).max(support_y);(rx,rz,final_y)} pub fn sample_support_height(&self,x:f64,z:f64,step_height:f64,cfg:&WorldConfig,)->f64{let base_ground=Self::sample_entity_ground(x,z,cfg);if step_height<=0.0{return base_ground;} let cs=if cfg.chunk_size > 0.0{cfg.chunk_size} else{64.0};let cx=(x / cs).floor() as i32;let cz=(z / cs).floor() as i32;let mut best_y=base_ground;for dz in -1..=1{for dx in -1..=1{let obstacles=self.get_or_build(cx + dx,cz + dz,cfg);for rock in obstacles.iter(){if rock.is_tree{continue;} if (rock.top_y - base_ground).max(0.0) > step_height{continue;} let odx=x - rock.x;let odz=z - rock.z;let r_sq=rock.radius * rock.radius;let d_sq=odx * odx + odz * odz;if d_sq < r_sq{let t=(1.0 - d_sq / r_sq).clamp(0.0,1.0);let sy=rock.base_y + (rock.top_y - rock.base_y).max(0.0) * t.sqrt();if sy > best_y{best_y=sy;}}}}} best_y} #[allow(clippy::too_many_arguments)] pub fn compute_surface_tilt(&self,x:f64,z:f64,rot:f64,half_len:f64,half_width:f64,step_height:f64,cfg:&WorldConfig,)->(f32,f32){let len=half_len.max(0.5);let wid=half_width.max(0.35);let (sin_r,cos_r)=rot.sin_cos();let h_front=self.sample_support_height(x + sin_r * len,z + cos_r * len,step_height,cfg);let h_back=self.sample_support_height(x - sin_r * len,z - cos_r * len,step_height,cfg);let h_left=self.sample_support_height(x + cos_r * wid,z - sin_r * wid,step_height,cfg);let h_right=self.sample_support_height(x - cos_r * wid,z + sin_r * wid,step_height,cfg);let pitch=(- (h_front - h_back).atan2(2.0 * len) as f32).clamp(-0.42,0.42);let roll=((h_left - h_right).atan2(2.0 * wid) as f32).clamp(-0.28,0.28);(pitch,roll)}}
+pub fn resolve_collision_3d(&self,x_in:f64,z_in:f64,entity_radius:f64,step_height:f64,cfg:&WorldConfig,)->(f64,f64,f64){let cs=if cfg.chunk_size > 0.0{cfg.chunk_size} else{64.0};let cx=(x_in / cs).floor() as i32;let cz=(z_in / cs).floor() as i32;let mut x=x_in;let mut z=z_in;let base_ground=Self::sample_entity_ground(x,z,cfg);let mut support_y=f64::NEG_INFINITY;let grid:[Rc<Vec<RockObstacle> >;9]=[self.get_or_build(cx - 1,cz - 1,cfg),self.get_or_build(cx,cz - 1,cfg),self.get_or_build(cx + 1,cz - 1,cfg),self.get_or_build(cx - 1,cz,cfg),self.get_or_build(cx,cz,cfg),self.get_or_build(cx + 1,cz,cfg),self.get_or_build(cx - 1,cz + 1,cfg),self.get_or_build(cx,cz + 1,cfg),self.get_or_build(cx + 1,cz + 1,cfg),];for _pass in 0..3{for obstacles in &grid{for rock in obstacles.iter(){if rock.is_tree&&rock.radius<=0.55&&rock.radius < entity_radius * 0.55{continue;} let odx=x - rock.x;let odz=z - rock.z;let dist_sq=odx * odx + odz * odz;if !rock.is_tree&&step_height > 0.0{let protrusion=(rock.top_y - base_ground.max(rock.ground_y)).max(0.0);if protrusion<=step_height{if _pass==0{let walk_r=rock.radius + entity_radius * 0.35;let walk_r_sq=walk_r * walk_r;if dist_sq < walk_r_sq{let t=(1.0 - dist_sq / walk_r_sq).clamp(0.0,1.0);let rock_h=(rock.top_y - rock.base_y).max(0.0);let surface_y=rock.base_y + rock_h * t.sqrt();if surface_y > support_y{support_y=surface_y;}}} continue;}} let min_dist=rock.radius + entity_radius;if dist_sq < min_dist * min_dist{if dist_sq < 0.000001{x+=min_dist;} else{let dist=dist_sq.sqrt();let push=min_dist - dist;x+=(odx / dist) * push;z+=(odz / dist) * push;}}}}} let limit=if cfg.infinite_world{INFINITE_WORLD_CLAMP} else if cfg.island_limit > 0.0{cfg.island_limit} else{450.0};let rx=x.clamp(-limit,limit);let rz=z.clamp(-limit,limit);let final_y=Self::sample_entity_ground(rx,rz,cfg).max(support_y);(rx,rz,final_y)} pub fn sample_support_height(&self,x:f64,z:f64,step_height:f64,cfg:&WorldConfig,)->f64{let base_ground=Self::sample_entity_ground(x,z,cfg);if step_height<=0.0{return base_ground;} let cs=if cfg.chunk_size > 0.0{cfg.chunk_size} else{64.0};let cx=(x / cs).floor() as i32;let cz=(z / cs).floor() as i32;let mut best_y=base_ground;for dz in -1..=1{for dx in -1..=1{let obstacles=self.get_or_build(cx + dx,cz + dz,cfg);for rock in obstacles.iter(){if rock.is_tree{continue;} if (rock.top_y - base_ground).max(0.0) > step_height{continue;} let odx=x - rock.x;let odz=z - rock.z;let r_sq=rock.radius * rock.radius;let d_sq=odx * odx + odz * odz;if d_sq < r_sq{let t=(1.0 - d_sq / r_sq).clamp(0.0,1.0);let sy=rock.base_y + (rock.top_y - rock.base_y).max(0.0) * t.sqrt();if sy > best_y{best_y=sy;}}}}} best_y} #[allow(clippy::too_many_arguments)] pub fn compute_surface_tilt(&self,x:f64,z:f64,rot:f64,half_len:f64,half_width:f64,step_height:f64,cfg:&WorldConfig,)->(f32,f32){let len=half_len.max(0.5);let wid=half_width.max(0.35);let (sin_r,cos_r)=rot.sin_cos();let h_front=self.sample_support_height(x + sin_r * len,z + cos_r * len,step_height,cfg);let h_back=self.sample_support_height(x - sin_r * len,z - cos_r * len,step_height,cfg);let h_left=self.sample_support_height(x + cos_r * wid,z - sin_r * wid,step_height,cfg);let h_right=self.sample_support_height(x - cos_r * wid,z + sin_r * wid,step_height,cfg);let pitch=(- (h_front - h_back).atan2(2.0 * len) as f32).clamp(-0.42,0.42);let roll=((h_left - h_right).atan2(2.0 * wid) as f32).clamp(-0.28,0.28);(pitch,roll)}}
 ```
-### `client_v2/wasm-core/src/chunk_props.rs` | 20602B | 2026-12-04 22:59:50
+### `wasm-core/src/chunk_props.rs` | 20602B | 2026-12-04 22:59:50
 ```rust
 use crate::biome::{get_terrain_height,is_near_water,is_under_water,sample_biome,BiomeId,};use crate::foliage::{compose_mat4,compose_slope_aligned_mat4,LAYER_COUNT};use crate::noise::{hash2d,hash_to_float01,splitmix64};use crate::terrain::WorldConfig;const CHUNK_SUB_GRID:usize=8;const SPRUCE_SCALES:[f64;5]=[0.95,1.45,2.25,3.20,4.25];const PINE_SCALES:[f64;4]=[3.2,5.8,9.4,13.0];// Tọa độ thân cây cục bộ (lx, lz, local_radius) khớp 100% với model GLB sau prepareLayerSubMeshes
 const SPRUCE_TRUNKS:[(f64,f64,f64);3]=[(0.0,0.0,0.38),(-0.48,3.145,0.30),(0.0,5.07,0.17),];const PINE_TRUNKS:[(f64,f64,f64);3]=[(-0.956,-0.014,0.08),(0.044,-0.024,0.08),(1.039,-0.024,0.08),];fn sample_terrain_mesh_4m(x:f64,z:f64,seed:u64,water_level:f64,chunk_size:f64,)->f64{let cs=if chunk_size > 0.0{chunk_size} else{64.0};let cell=cs / 16.0;let gx=(x / cell).floor();let gz=(z / cell).floor();let u=x / cell - gx;let v=z / cell - gz;let x0=gx * cell;let x1=x0 + cell;let z0=gz * cell;let z1=z0 + cell;let h_d=get_terrain_height(x1,z0,seed,water_level);let h_b=get_terrain_height(x0,z1,seed,water_level);if u + v<=1.0{let h_a=get_terrain_height(x0,z0,seed,water_level);h_a + u * (h_d - h_a) + v * (h_b - h_a)} else{let h_c=get_terrain_height(x1,z1,seed,water_level);h_c + (1.0 - u) * (h_b - h_c) + (1.0 - v) * (h_d - h_c)}} #[allow(clippy::too_many_arguments)] fn validate_and_push_tree_trunks(obstacles:&mut Vec<RockObstacle>,x:f64,z:f64,scale:f64,max_y:f64,max_spread:f64,is_swamp:bool,cfg:&WorldConfig,mat:&[f32;16],trunks:&[(f64,f64,f64);3],)->Option<f64>{let m0=mat[0] as f64;let m2=mat[2] as f64;let m8=mat[8] as f64;let m10=mat[10] as f64;let water_clearance=cfg.water_level + if is_swamp{0.05} else{0.22};let mut min_all=f64::INFINITY;let mut max_eff=f64::NEG_INFINITY;let mut trunk_coords=[(0.0f64,0.0f64,0.0f64);3];for (idx,&(lx,lz,lr)) in trunks.iter().enumerate(){let tx=x + lx * m0 + lz * m8;let tz=z + lx * m2 + lz * m10;let h_raw=get_terrain_height(tx,tz,cfg.world_seed,cfg.water_level);let h_mesh=sample_terrain_mesh_4m(tx,tz,cfg.world_seed,cfg.water_level,cfg.chunk_size,);let h_eff=h_raw.min(h_mesh);let h1=sample_terrain_mesh_4m(tx - 1.2,tz,cfg.world_seed,cfg.water_level,cfg.chunk_size);let h2=sample_terrain_mesh_4m(tx + 1.2,tz,cfg.world_seed,cfg.water_level,cfg.chunk_size);let h3=sample_terrain_mesh_4m(tx,tz - 1.2,cfg.world_seed,cfg.water_level,cfg.chunk_size);let h4=sample_terrain_mesh_4m(tx,tz + 1.2,cfg.world_seed,cfg.water_level,cfg.chunk_size);let trunk_min_h=h_eff.min(h1.min(h2).min(h3.min(h4)));if trunk_min_h < water_clearance||h_eff > max_y{return None;} if !is_swamp&&(is_under_water(tx - 2.5,tz,cfg.world_seed,cfg.water_level)||is_under_water(tx + 2.5,tz,cfg.world_seed,cfg.water_level)||is_under_water(tx,tz - 2.5,cfg.world_seed,cfg.water_level)||is_under_water(tx,tz + 2.5,cfg.world_seed,cfg.water_level)) {return None;} min_all=min_all.min(trunk_min_h);max_eff=max_eff.max(h_eff);trunk_coords[idx]=(tx,tz,(lr * scale).max(0.22));} if max_eff - min_all > max_spread{return None;} for (tx,tz,radius) in trunk_coords{obstacles.push(RockObstacle{x:tx,z:tz,radius,base_y:min_all,top_y:min_all + 25.0,ground_y:min_all,is_tree:true,});} Some(min_all)} const FERN_SCALES:[f32;4]=[1.6,2.5,3.6,5.0];const WEED_SCALES:[f32;4]=[1.4,2.2,3.2,4.4];#[derive(Clone,Copy,Debug)] pub struct RockObstacle{pub x:f64,pub z:f64,pub radius:f64,pub base_y:f64,pub top_y:f64,pub ground_y:f64,pub is_tree:bool,} pub struct ChunkPropsOutput{pub obstacles:Vec<RockObstacle>,pub layer_matrices:[Vec<f32>;LAYER_COUNT],} struct ChunkFootprint{h_center:f64,h_min:f64,h_max:f64,h_avg:f64,slope_x:f32,slope_z:f32,} fn sample_chunk_footprint(x:f64,z:f64,r:f64,seed:u64,water_level:f64,)->ChunkFootprint{let rad=r.max(0.6);let hc=get_terrain_height(x,z,seed,water_level);let hl=get_terrain_height(x - rad,z,seed,water_level);let hr=get_terrain_height(x + rad,z,seed,water_level);let hd=get_terrain_height(x,z - rad,seed,water_level);let hu=get_terrain_height(x,z + rad,seed,water_level);let h_min=hc.min(hl).min(hr).min(hd).min(hu);let h_max=hc.max(hl).max(hr).max(hd).max(hu);let h_avg=(hc + hl + hr + hd + hu) * 0.2;let inv_span=1.0 / (2.0 * rad);ChunkFootprint{h_center:hc,h_min,h_max,h_avg,slope_x:((hr - hl) * inv_span) as f32,slope_z:((hu - hd) * inv_span) as f32,}} #[inline] fn biome_prop_probs(b:BiomeId)->(f64,f64,f64){match b{BiomeId::PineForest=>(0.07,0.16,0.12),BiomeId::Swamp=>(0.03,0.04,0.06),BiomeId::Desert=>(0.17,0.00,0.008),BiomeId::Highlands=>(0.21,0.05,0.03),BiomeId::Plains=>(0.05,0.03,0.02),}} #[inline] fn biome_detail_probs(b:BiomeId)->(f64,f64){match b{BiomeId::Plains=>(0.10,0.42),BiomeId::PineForest=>(0.26,0.18),BiomeId::Swamp=>(0.48,0.18),BiomeId::Desert=>(0.00,0.06),BiomeId::Highlands=>(0.06,0.08),}} /// Sinh vật cản & ma trận 6 layer xác định 100% cho chunk `(cx, cz)`, đồng bộ tuyệt đối với Go Server.
 pub fn generate_chunk_props(cx:i32,cz:i32,cfg:&WorldConfig,build_matrices:bool,)->ChunkPropsOutput{let chunk_size=if cfg.chunk_size > 0.0{cfg.chunk_size} else{64.0};let cell_size=chunk_size / (CHUNK_SUB_GRID as f64);let origin_x=(cx as f64) * chunk_size;let origin_z=(cz as f64) * chunk_size;let chunk_seed=hash2d(cx as i64,cz as i64,cfg.world_seed);let mut obstacles=Vec::with_capacity(16);let mut layer_matrices:[Vec<f32>;LAYER_COUNT]=Default::default();for gz in 0..CHUNK_SUB_GRID{for gx in 0..CHUNK_SUB_GRID{let cell_seed=hash2d(gx as i64,gz as i64,chunk_seed);let jx=hash_to_float01(splitmix64(cell_seed ^ 0x1111111111111111));let jz=hash_to_float01(splitmix64(cell_seed ^ 0x2222222222222222));let x=origin_x + ((gx as f64) + 0.12 + jx * 0.76) * cell_size;let z=origin_z + ((gz as f64) + 0.12 + jz * 0.76) * cell_size;if x * x + z * z>=16.0 * 16.0{let biome=sample_biome(x,z,cfg.world_seed);let (rock_prob,spruce_prob,pine_prob)=biome_prop_probs(biome.id);let role_roll=hash_to_float01(splitmix64(cell_seed ^ 0x3333333333333333));let r1=splitmix64(cell_seed ^ 0x4444444444444444);let r2=splitmix64(cell_seed ^ 0x5555555555555555);let r3=splitmix64(cell_seed ^ 0x6666666666666666);let r4=splitmix64(cell_seed ^ 0x7777777777777777);if role_roll < rock_prob{let (max_y,size_boost)=match biome.id{BiomeId::Desert=>(24.0,1.25),BiomeId::Highlands=>(36.0,1.18),_=>(24.0,1.0),};let h_center=get_terrain_height(x,z,cfg.world_seed,cfg.water_level);if h_center>=cfg.water_level - 0.10&&h_center<=max_y{let rx=(1.15 + hash_to_float01(r1) * 2.15) * size_boost;let ry=(0.75 + hash_to_float01(r2) * 2.25) * size_boost;let rz=(1.15 + hash_to_float01(r3) * 2.20) * size_boost;let max_xz=rx.max(rz);let fp=sample_chunk_footprint(x,z,max_xz * 0.65,cfg.world_seed,cfg.water_level,);if fp.h_max - fp.h_min<=ry * 0.55 + 0.25{let mut base_y=fp.h_min.max(fp.h_center - ry * 0.32);base_y-=ry * 0.12;let top_y=base_y + ry;if top_y - fp.h_center>=0.35{obstacles.push(RockObstacle{x,z,radius:max_xz * 0.86,base_y,top_y,ground_y:fp.h_center,is_tree:false,});if build_matrices{let layer_idx=if (r4 % 3)==0{1} else{0};let yaw=(hash_to_float01(r4) * std::f64::consts::TAU) as f32;let mat=compose_slope_aligned_mat4((x - origin_x) as f32,base_y as f32,(z - origin_z) as f32,yaw,(fp.slope_x * 0.45).clamp(-0.25,0.25),(fp.slope_z * 0.45).clamp(-0.25,0.25),rx as f32,ry as f32,rz as f32,);layer_matrices[layer_idx].extend_from_slice(&mat);}}}}} else if role_roll < rock_prob + spruce_prob{let blocked=if biome.id==BiomeId::Swamp{is_under_water(x,z,cfg.world_seed,cfg.water_level)} else{is_near_water(x,z,cfg.world_seed,cfg.water_level)};if !blocked{let s=SPRUCE_SCALES[(r1 % 5) as usize];let fp=sample_chunk_footprint(x,z,s * 0.6,cfg.world_seed,cfg.water_level,);let max_y=if biome.id==BiomeId::Highlands{18.0} else{23.0};if fp.h_center>=cfg.water_level + 0.15&&fp.h_center<=max_y&&fp.h_max - fp.h_min<=2.8 + s * 0.15 {let sf=s as f32;let yaw=(hash_to_float01(r2) * std::f64::consts::TAU) as f32;let tilt_x=(((r3 % 5) as f32) - 2.0) * 0.01;let tilt_z=(((r4 % 3) as f32) - 1.0) * 0.01;let mat_rot=compose_mat4((x - origin_x) as f32,0.0,(z - origin_z) as f32,yaw,tilt_x,tilt_z,sf,sf,sf,);if let Some(min_all)=validate_and_push_tree_trunks(&mut obstacles,x,z,s,max_y,0.85,biome.id==BiomeId::Swamp,cfg,&mat_rot,&SPRUCE_TRUNKS,){if build_matrices{let by=(min_all as f32) - (0.24f32).max(0.16 * sf);let mut mat=mat_rot;mat[13]=by;layer_matrices[2].extend_from_slice(&mat);}}}}} else if role_roll < rock_prob + spruce_prob + pine_prob{let blocked=if biome.id==BiomeId::Swamp{is_under_water(x,z,cfg.world_seed,cfg.water_level)} else{is_near_water(x,z,cfg.world_seed,cfg.water_level)};if !blocked{let s=PINE_SCALES[(r1 % 4) as usize];let fp=sample_chunk_footprint(x,z,s * 0.18,cfg.world_seed,cfg.water_level,);let max_y=if biome.id==BiomeId::Highlands{17.5} else{22.0};if fp.h_center>=cfg.water_level + 0.15&&fp.h_center<=max_y&&fp.h_max - fp.h_min<=2.6 + s * 0.05 {let sf=s as f32;let yaw=(hash_to_float01(r2) * std::f64::consts::TAU) as f32;let tilt_x=(((r3 % 5) as f32) - 2.0) * 0.01;let tilt_z=(((r4 % 3) as f32) - 1.0) * 0.01;let mat_rot=compose_mat4((x - origin_x) as f32,0.0,(z - origin_z) as f32,yaw,tilt_x,tilt_z,sf,sf,sf,);if let Some(min_all)=validate_and_push_tree_trunks(&mut obstacles,x,z,s,max_y,0.65,biome.id==BiomeId::Swamp,cfg,&mat_rot,&PINE_TRUNKS,){if build_matrices{let by=(min_all as f32) - (0.22f32).max(0.05 * sf);let mut mat=mat_rot;mat[13]=by;layer_matrices[3].extend_from_slice(&mat);}}}}}} if build_matrices{let d_seed=splitmix64(cell_seed ^ 0x8888888888888888);let djx=hash_to_float01(splitmix64(d_seed ^ 0x123456789abcdef0));let djz=hash_to_float01(splitmix64(d_seed ^ 0x0fedcba987654321));let dx=origin_x + ((gx as f64) + 0.10 + djx * 0.80) * cell_size;let dz=origin_z + ((gz as f64) + 0.10 + djz * 0.80) * cell_size;if dx * dx + dz * dz < 8.0 * 8.0{continue;} let d_biome=sample_biome(dx,dz,cfg.world_seed);let (fern_prob,weed_prob)=biome_detail_probs(d_biome.id);let d_roll=hash_to_float01(splitmix64(d_seed ^ 0x9999999999999999));let d1=splitmix64(d_seed ^ 0xaaaaaaaaaaaaaaaa);let d2=splitmix64(d_seed ^ 0xbbbbbbbbbbbbbbbb);let yaw=(hash_to_float01(d2) * std::f64::consts::TAU) as f32;if d_roll < fern_prob{let s=FERN_SCALES[(d1 % 4) as usize];let fp=sample_chunk_footprint(dx,dz,(s as f64) * 0.85,cfg.world_seed,cfg.water_level,);let min_y=if d_biome.id==BiomeId::Swamp{cfg.water_level - 0.10} else{cfg.water_level + 0.12};let h_mesh=sample_terrain_mesh_4m(dx,dz,cfg.world_seed,cfg.water_level,chunk_size,);if fp.h_center>=min_y&&fp.h_min>=cfg.water_level + 0.05&&fp.h_center<=18.0&&fp.h_max - fp.h_min<=0.95 + (s as f64) * 0.18 {let by=(fp.h_min.min(h_mesh) as f32) - 0.08 * s;let mat=compose_slope_aligned_mat4((dx - origin_x) as f32,by,(dz - origin_z) as f32,yaw,fp.slope_x.clamp(-0.42,0.42),fp.slope_z.clamp(-0.42,0.42),s,s,s,);layer_matrices[4].extend_from_slice(&mat);}} else if d_roll < fern_prob + weed_prob{let s=WEED_SCALES[(d1 % 4) as usize];let fp=sample_chunk_footprint(dx,dz,(s as f64) * 0.85,cfg.world_seed,cfg.water_level,);let h_mesh=sample_terrain_mesh_4m(dx,dz,cfg.world_seed,cfg.water_level,chunk_size,);if fp.h_center>=cfg.water_level + 0.10&&fp.h_min>=cfg.water_level + 0.05&&fp.h_center<=16.0&&fp.h_max - fp.h_min<=0.95 + (s as f64) * 0.18 {let by=(fp.h_min.min(h_mesh) as f32) - 0.08 * s;let mat=compose_slope_aligned_mat4((dx - origin_x) as f32,by,(dz - origin_z) as f32,yaw,fp.slope_x.clamp(-0.42,0.42),fp.slope_z.clamp(-0.42,0.42),s,s,s,);layer_matrices[5].extend_from_slice(&mat);}}}}} ChunkPropsOutput{obstacles,layer_matrices,}}
 ```
-### `client_v2/wasm-core/src/chunk_terrain.rs` | 7676B | 2026-12-04 22:26:39
+### `wasm-core/src/chunk_terrain.rs` | 7676B | 2026-12-04 22:26:39
 ```rust
 use crate::biome::{get_terrain_height,get_terrain_height_and_biome,BiomeSample};use crate::terrain::{lerp_rgb,TerrainMeshBuffers,WorldConfig};struct SkirtBuffers<'a>{positions:&'a mut Vec<f32>,normals:&'a mut Vec<f32>,uvs:&'a mut Vec<f32>,colors:&'a mut Vec<f32>,biome_weights:&'a mut Vec<f32>,indices:&'a mut Vec<u32>,} fn push_skirt_strip(buf:&mut SkirtBuffers<'_>,src_indices:impl Iterator<Item=usize>,skirt_depth:f32,flip_winding:bool,){let start=(buf.positions.len() / 3) as u32;let mut base_verts:Vec<u32>=Vec::new();for src_idx in src_indices{base_verts.push(src_idx as u32);let p=src_idx * 3;let u=src_idx * 2;let w=src_idx * 4;let pos=[buf.positions[p],buf.positions[p + 1] - skirt_depth,buf.positions[p + 2]];let nrm=[buf.normals[p],buf.normals[p + 1],buf.normals[p + 2]];let uv=[buf.uvs[u],buf.uvs[u + 1]];let col=[buf.colors[p],buf.colors[p + 1],buf.colors[p + 2]];let bw=[buf.biome_weights[w],buf.biome_weights[w + 1],buf.biome_weights[w + 2],buf.biome_weights[w + 3],];buf.positions.extend_from_slice(&pos);buf.normals.extend_from_slice(&nrm);buf.uvs.extend_from_slice(&uv);buf.colors.extend_from_slice(&col);buf.biome_weights.extend_from_slice(&bw);} for i in 0..base_verts.len().saturating_sub(1){let v0=base_verts[i];let v1=base_verts[i + 1];let s0=start + (i as u32);let s1=start + (i as u32) + 1;if flip_winding{buf.indices.extend_from_slice(&[v0,s0,v1,v1,s0,s1]);} else{buf.indices.extend_from_slice(&[v0,v1,s0,v1,s1,s0]);}}} /// Dựng 1 chunk địa hình vô hạn `(cx, cz)` kích thước `chunk_size × chunk_size` kèm `biome_weights` & `skirt_depth`.
 pub fn build_infinite_terrain_chunk(wcfg:&WorldConfig,cx:i32,cz:i32,segs_in:usize,skirt_depth:f32,)->TerrainMeshBuffers{let segs=segs_in.max(1);let chunk_size=if wcfg.chunk_size > 0.0{wcfg.chunk_size} else{64.0};let origin_x=(cx as f64) * chunk_size;let origin_z=(cz as f64) * chunk_size;let step=chunk_size / (segs as f64);let verts_row=segs + 1;let grid_w=segs + 3;let main_verts=verts_row * verts_row;let has_skirt=skirt_depth > 0.0;let skirt_verts=if has_skirt{verts_row * 4} else{0};let total_verts=main_verts + skirt_verts;let mut heights=vec![0.0f64;grid_w * grid_w];let mut biomes:Vec<BiomeSample>=Vec::with_capacity(main_verts);for gz in 0..grid_w{let iz=(gz as isize) - 1;let z=origin_z + (iz as f64) * step;let is_core_z=iz>=0&&iz<=(segs as isize);for gx in 0..grid_w{let ix=(gx as isize) - 1;let x=origin_x + (ix as f64) * step;if is_core_z&&ix>=0&&ix<=(segs as isize){let (h,b)=get_terrain_height_and_biome(x,z,wcfg.world_seed,wcfg.water_level);heights[gz * grid_w + gx]=h;biomes.push(b);} else{heights[gz * grid_w + gx]=get_terrain_height(x,z,wcfg.world_seed,wcfg.water_level);}}} let mut positions=Vec::with_capacity(total_verts * 3);let mut normals=Vec::with_capacity(total_verts * 3);let mut uvs=Vec::with_capacity(total_verts * 2);let mut colors=Vec::with_capacity(total_verts * 3);let mut biome_weights=Vec::with_capacity(total_verts * 4);let mut min_height=f32::INFINITY;let ny=(2.0 * step) as f32;for iz in 0..=segs{let z=origin_z + (iz as f64) * step;let v=(iz as f32) / (segs as f32);let gz=iz + 1;for ix in 0..=segs{let x=origin_x + (ix as f64) * step;let u=(ix as f32) / (segs as f32);let gx=ix + 1;let core_idx=iz * verts_row + ix;let y=heights[gz * grid_w + gx];let y32=y as f32;if y32 < min_height{min_height=y32;} positions.extend_from_slice(&[(x - origin_x) as f32,y32,(z - origin_z) as f32]);uvs.extend_from_slice(&[u,v]);let hl=heights[gz * grid_w + gx - 1];let hr=heights[gz * grid_w + gx + 1];let hd=heights[(gz - 1) * grid_w + gx];let hu=heights[(gz + 1) * grid_w + gx];let nx=(hl - hr) as f32;let nz=(hd - hu) as f32;let inv=1.0 / (nx * nx + ny * ny + nz * nz).sqrt().max(1e-6);let nnx=nx * inv;let nny=ny * inv;let nnz=nz * inv;normals.extend_from_slice(&[nnx,nny,nnz]);let b=biomes[core_idx];biome_weights.extend_from_slice(&b.weights);let mut col=b.color;let shore_dist=y32 - (wcfg.water_level as f32);if shore_dist < -0.20{col=lerp_rgb(col,[0.30,0.37,0.28],0.65);} else if shore_dist < 0.75{let sand_t=(1.0 - ((shore_dist - 0.10).abs() / 0.75)).clamp(0.0,1.0);col=lerp_rgb(col,[0.78,0.70,0.50],sand_t * 0.65);} if y32 > 22.0{let snow_t=((y32 - 22.0) / 8.0).clamp(0.0,1.0);col=lerp_rgb(col,[0.82,0.86,0.90],snow_t);} let cliff_t=((0.90 - nny) / 0.24).clamp(0.0,1.0);if cliff_t > 0.01{col=lerp_rgb(col,[0.46,0.48,0.51],cliff_t * 0.82);} colors.extend_from_slice(&[col[0].clamp(0.06,1.0),col[1].clamp(0.06,1.0),col[2].clamp(0.06,1.0),]);}} let skirt_tris=if has_skirt{segs * 4 * 2} else{0};let mut indices=Vec::with_capacity((segs * segs * 2 + skirt_tris) * 3);for lz in 0..segs{for lx in 0..segs{let a=(lz * verts_row + lx) as u32;let b=((lz + 1) * verts_row + lx) as u32;let c=((lz + 1) * verts_row + lx + 1) as u32;let d=(lz * verts_row + lx + 1) as u32;indices.extend_from_slice(&[a,b,d,b,c,d]);}} if has_skirt{let mut skirt=SkirtBuffers{positions:&mut positions,normals:&mut normals,uvs:&mut uvs,colors:&mut colors,biome_weights:&mut biome_weights,indices:&mut indices,};push_skirt_strip(&mut skirt,0..=segs,skirt_depth,false);push_skirt_strip(&mut skirt,(0..=segs).map(|ix| segs * verts_row + ix),skirt_depth,true);push_skirt_strip(&mut skirt,(0..=segs).map(|iz| iz * verts_row),skirt_depth,true);push_skirt_strip(&mut skirt,(0..=segs).map(|iz| iz * verts_row + segs),skirt_depth,false);} if !min_height.is_finite(){min_height=0.0;} TerrainMeshBuffers{positions,normals,uvs,colors,biome_weights,indices,min_height,}}
 ```
-### `client_v2/wasm-core/src/foliage.rs` | 26493B | 2026-12-04 01:20:22
+### `wasm-core/src/foliage.rs` | 26493B | 2026-12-04 01:20:22
 ```rust
 use crate::terrain::{is_near_water,TerrainHeightfield,WorldConfig};pub const LAYER_COUNT:usize=6;pub const COLLISION_GRID_DIM:usize=30;pub const PROP_CHUNK_GRID:usize=10;#[derive(Clone,Copy)] pub enum CullTier{Rock,Tree,Detail,} /// Cấu trúc SoA (Structure of Arrays) xếp dữ liệu liền kề trong RAM để tối ưu CPU Cache L1 & WASM SIMD128.
 #[derive(Default)] pub struct ObstacleStore{pub x:Vec<f32>,pub z:Vec<f32>,pub radius:Vec<f32>,pub base_y:Vec<f32>,pub top_y:Vec<f32>,pub is_tree:Vec<u8>,} impl ObstacleStore{pub fn with_capacity(cap:usize)->Self{Self{x:Vec::with_capacity(cap),z:Vec::with_capacity(cap),radius:Vec::with_capacity(cap),base_y:Vec::with_capacity(cap),top_y:Vec::with_capacity(cap),is_tree:Vec::with_capacity(cap),}} #[inline] pub fn len(&self)->usize{self.x.len()} #[inline] pub fn push(&mut self,x:f64,z:f64,radius:f64,base_y:f64,top_y:f64,is_tree:bool){self.x.push(x as f32);self.z.push(z as f32);self.radius.push(radius as f32);self.base_y.push(base_y as f32);self.top_y.push(top_y as f32);self.is_tree.push(if is_tree{1} else{0});}} #[derive(Clone)] pub struct PropInstance{pub x:f32,pub y:f32,pub z:f32,pub cull_radius:f32,pub tier:CullTier,pub extra_radius:f32,pub density_rank:f32,pub matrix:[f32;16],} pub struct WorldProps{pub obs:ObstacleStore,pub layers:[Vec<PropInstance>;LAYER_COUNT],grid_cells:Vec<Vec<u16> >,grid_limit:f32,grid_inv_cell:f32,max_rock_radius:f32,chunk_matrices:Vec<[Vec<f32>;LAYER_COUNT]>,chunk_bounds:Vec<[[f32;6];LAYER_COUNT]>,} struct FootprintSample{h_center:f64,h_min:f64,h_max:f64,h_avg:f64,slope_x:f32,slope_z:f32,} fn sample_footprint(x:f64,z:f64,r:f64,hf:&TerrainHeightfield)->FootprintSample{let rad=r.max(0.6);let hc=hf.sample_mesh_height(x,z);let hl=hf.sample_mesh_height(x - rad,z);let hr=hf.sample_mesh_height(x + rad,z);let hd=hf.sample_mesh_height(x,z - rad);let hu=hf.sample_mesh_height(x,z + rad);let h_min=hc.min(hl).min(hr).min(hd).min(hu);let h_max=hc.max(hl).max(hr).max(hd).max(hu);let h_avg=(hc + hl + hr + hd + hu) * 0.2;let inv_span=1.0 / (2.0 * rad);FootprintSample{h_center:hc,h_min,h_max,h_avg,slope_x:((hr - hl) * inv_span) as f32,slope_z:((hu - hd) * inv_span) as f32,}} impl WorldProps{pub fn build(cfg:&WorldConfig,hf:&TerrainHeightfield)->Self{let count=cfg.rock_count.max(1);let mut obs=ObstacleStore::with_capacity(count * 2);let mut layers:[Vec<PropInstance>;LAYER_COUNT]=Default::default();// 1. Sinh 140 tảng đá chuẩn hóa 1:1 (bán kính XZ = 1.0, chiều cao Y = 1.0, đáy Y = 0)
@@ -263,16 +95,16 @@ pub fn sample_support_height(&self,x_in:f64,z_in:f64,step_height:f64,hf:&Terrain
 let h_front=self.sample_support_height(x + sin_r * len,z + cos_r * len,step_height,hf,cfg);let h_back=self.sample_support_height(x - sin_r * len,z - cos_r * len,step_height,hf,cfg);let h_left=self.sample_support_height(x + cos_r * wid,z - sin_r * wid,step_height,hf,cfg);let h_right=self.sample_support_height(x - cos_r * wid,z + sin_r * wid,step_height,hf,cfg);// Trong Three.js: rotation.x âm ngẩng đầu lên dốc; rotation.z dương nâng bên trái (+X)
 let pitch=(- (h_front - h_back).atan2(2.0 * len) as f32).clamp(-0.42,0.42);let roll=((h_left - h_right).atan2(2.0 * wid) as f32).clamp(-0.28,0.28);(pitch,roll)}} fn push_shore_ring(out:&mut Vec<PropInstance>,cfg:&WorldConfig,hf:&TerrainHeightfield,lx:f64,lz:f64,radius:f64,count:usize,){for i in 0..count{let a=(i as f64 / count as f64) * std::f64::consts::TAU + (i % 3) as f64 * 0.05;let r=radius + 2.8 + (i % 4) as f64 * 1.3;let x=lx + a.cos() * r;let z=lz + a.sin() * r;let s=1.45 + (i % 3) as f32 * 0.45;let fp=sample_footprint(x,z,(s as f64) * 0.75,hf);if fp.h_center > -0.7&&fp.h_center < 2.6{let base_y=(fp.h_center.min(fp.h_avg) as f32) - 0.04 * s;let mat=compose_slope_aligned_mat4(x as f32,base_y,z as f32,a as f32,fp.slope_x.clamp(-0.35,0.35),fp.slope_z.clamp(-0.35,0.35),s,s,s,);out.push(PropInstance{x:x as f32,y:base_y + 0.5 * s,z:z as f32,cull_radius:3.0 * s,tier:CullTier::Detail,extra_radius:8.0,density_rank:((i * 37) % 100) as f32 / 100.0,matrix:mat,});}}} #[allow(clippy::too_many_arguments)] pub(crate) fn compose_slope_aligned_mat4(tx:f32,ty:f32,tz:f32,yaw:f32,slope_x:f32,slope_z:f32,sx:f32,sy:f32,sz:f32,)->[f32;16]{let mut ux=-slope_x;let mut uy=1.0f32;let mut uz=-slope_z;let u_len=(ux * ux + uy * uy + uz * uz).sqrt().max(1e-5);ux/=u_len;uy/=u_len;uz/=u_len;let (fx_h,fz_h)=yaw.sin_cos();let mut rx=uy * fz_h;let mut ry=uz * fx_h - ux * fz_h;let mut rz=-uy * fx_h;let r_len=(rx * rx + ry * ry + rz * rz).sqrt().max(1e-5);rx/=r_len;ry/=r_len;rz/=r_len;let fx=ry * uz - rz * uy;let fy=rz * ux - rx * uz;let fz=rx * uy - ry * ux;[rx * sx,ry * sx,rz * sx,0.0,ux * sy,uy * sy,uz * sy,0.0,fx * sz,fy * sz,fz * sz,0.0,tx,ty,tz,1.0,]} #[allow(clippy::too_many_arguments)] pub(crate) fn compose_mat4(tx:f32,ty:f32,tz:f32,yaw:f32,pitch:f32,roll:f32,sx:f32,sy:f32,sz:f32,)->[f32;16]{let (s_y,c_y)=yaw.sin_cos();let (s_x,c_x)=pitch.sin_cos();let (s_z,c_z)=roll.sin_cos();let r00=c_y * c_z + s_y * s_x * s_z;let r01=-c_y * s_z + s_y * s_x * c_z;let r02=s_y * c_x;let r10=c_x * s_z;let r11=c_x * c_z;let r12=-s_x;let r20=-s_y * c_z + c_y * s_x * s_z;let r21=s_y * s_z + c_y * s_x * c_z;let r22=c_y * c_x;[r00 * sx,r10 * sx,r20 * sx,0.0,r01 * sy,r11 * sy,r21 * sy,0.0,r02 * sz,r12 * sz,r22 * sz,0.0,tx,ty,tz,1.0,]}
 ```
-### `client_v2/wasm-core/src/lib.rs` | 24069B | 2026-12-04 21:12:01
+### `wasm-core/src/lib.rs` | 24070B | 2026-12-11 23:10:24
 ```rust
 mod biome;mod chunk_cache;mod chunk_props;mod chunk_terrain;mod foliage;mod mesh_opt;mod noise;mod terrain;use chunk_cache::ChunkCache;use foliage::{WorldProps,LAYER_COUNT,PROP_CHUNK_GRID};use js_sys::Float32Array;use mesh_opt::{simplify_mesh_buffers,SimplifiedMeshBuffers};use terrain::{build_minimap_region_rgba,build_minimap_rgba,build_terrain_chunk,build_terrain_mesh,get_terrain_height,is_inside_lake,is_near_water,TerrainHeightfield,TerrainMeshBuffers,WorldConfig,};use wasm_bindgen::prelude::*;const EMBED_WORLD:&str=include_str!("../../shared/world_config.json");#[wasm_bindgen] pub struct WorldEngine{cfg:WorldConfig,heightfield:Option<TerrainHeightfield>,props:Option<WorldProps>,chunk_cache:ChunkCache,terrain_mesh:Option<TerrainMeshBuffers>,staged_chunk_props:Option<[Vec<f32>;LAYER_COUNT]>,opt_mesh:Option<SimplifiedMeshBuffers>,} #[wasm_bindgen] impl WorldEngine{fn from_config(cfg:WorldConfig)->Self{let (heightfield,props)=if cfg.infinite_world{(None,None)} else{let hf=TerrainHeightfield::build(&cfg);let pr=WorldProps::build(&cfg,&hf);(Some(hf),Some(pr))};Self{cfg,heightfield,props,chunk_cache:ChunkCache::default_lru(),terrain_mesh:None,staged_chunk_props:None,opt_mesh:None,}} #[wasm_bindgen(constructor)] pub fn new()->Result<WorldEngine,JsValue>{let cfg:WorldConfig=serde_json::from_str(EMBED_WORLD).map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;Ok(Self::from_config(cfg))} pub fn new_with_seed(seed:u64)->Result<WorldEngine,JsValue>{let mut cfg:WorldConfig=serde_json::from_str(EMBED_WORLD).map_err(|e| JsValue::from_str(&format!("Invalid world_config.json: {e}")))?;cfg.world_seed=seed;Ok(Self::from_config(cfg))} pub fn set_world_seed(&mut self,seed:u64){if self.cfg.world_seed==seed{return;} self.cfg.world_seed=seed;self.chunk_cache.clear();self.terrain_mesh=None;self.staged_chunk_props=None;if self.cfg.infinite_world{self.heightfield=None;self.props=None;} else{let hf=TerrainHeightfield::build(&self.cfg);let pr=WorldProps::build(&self.cfg,&hf);self.heightfield=Some(hf);self.props=Some(pr);}} pub fn get_world_seed(&self)->u64{self.cfg.world_seed} pub fn build_terrain(&mut self){if let Some(hf)=&self.heightfield{self.terrain_mesh=Some(build_terrain_mesh(&self.cfg,hf));}} pub fn build_terrain_chunk(&mut self,cx:usize,cz:usize,grid_size:usize){if let Some(hf)=&self.heightfield{self.terrain_mesh=Some(build_terrain_chunk(&self.cfg,hf,cx,cz,grid_size));}} /// Sinh lưới địa hình 1 chunk vô hạn `(cx, cz)` kèm trọng số 4 kênh biome & skirt. Trả về `min_height`.
 pub fn build_infinite_terrain_chunk(&mut self,cx:i32,cz:i32,segs:usize,skirt_depth:f32,)->f32{let mesh=chunk_terrain::build_infinite_terrain_chunk(&self.cfg,cx,cz,segs,skirt_depth);let min_h=mesh.min_height;self.terrain_mesh=Some(mesh);min_h} pub fn take_terrain_positions(&mut self)->Vec<f32>{self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.positions)).unwrap_or_default()} pub fn take_terrain_normals(&mut self)->Vec<f32>{self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.normals)).unwrap_or_default()} pub fn take_terrain_uvs(&mut self)->Vec<f32>{self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.uvs)).unwrap_or_default()} pub fn take_terrain_colors(&mut self)->Vec<f32>{self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.colors)).unwrap_or_default()} pub fn take_terrain_biome_weights(&mut self)->Vec<f32>{self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.biome_weights)).unwrap_or_default()} pub fn take_terrain_min_height(&self)->f32{self.terrain_mesh.as_ref().map_or(0.0,|m| m.min_height)} pub fn has_chunk_local_coords(&self)->bool{true} pub fn has_multi_trunk_collision(&self)->bool{true} pub fn take_terrain_indices(&mut self)->Vec<u32>{let out=self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.indices)).unwrap_or_default();self.terrain_mesh=None;out} pub fn build_chunk_props(&mut self,cx:i32,cz:i32){let out=chunk_props::generate_chunk_props(cx,cz,&self.cfg,true);self.staged_chunk_props=Some(out.layer_matrices);} pub fn take_chunk_layer_matrices(&mut self,layer_id:usize)->Vec<f32>{let Some(layers)=self.staged_chunk_props.as_mut() else{return Vec::new();};if layer_id>=LAYER_COUNT{return Vec::new();} std::mem::take(&mut layers[layer_id])} pub fn get_terrain_height(&self,x:f64,z:f64)->f64{get_terrain_height(x,z,&self.cfg)} pub fn get_mesh_terrain_height(&self,x:f64,z:f64)->f64{if self.cfg.infinite_world{return get_terrain_height(x,z,&self.cfg);} self.heightfield.as_ref().map_or_else(||get_terrain_height(x,z,&self.cfg),|hf| hf.sample_mesh_height(x,z))} pub fn get_entity_ground_height(&self,x:f64,z:f64)->f64{if self.cfg.infinite_world{return ChunkCache::sample_entity_ground(x,z,&self.cfg);} self.heightfield.as_ref().map_or_else(||ChunkCache::sample_entity_ground(x,z,&self.cfg),|hf| hf.sample_entity_ground(x,z,&self.cfg),)} pub fn sample_biome_id(&self,x:f64,z:f64)->u8{biome::sample_biome(x,z,self.cfg.world_seed).id as u8} pub fn is_under_water(&self,x:f64,z:f64)->bool{biome::is_under_water(x,z,self.cfg.world_seed,self.cfg.water_level)} pub fn heightfield_segs(&self)->u32{self.heightfield.as_ref().map_or(0,|hf| hf.segs as u32)} /// Xuất bản đồ độ cao 129x129 (66 KB) để GPU Compute Shader chạy Horizon Occlusion ẩn vật thể sau núi.
 pub fn copy_heightfield(&self)->Vec<f32>{self.heightfield.as_ref().map_or_else(Vec::new,|hf| hf.heights.clone())} pub fn is_inside_lake(&self,x:f64,z:f64)->bool{is_inside_lake(x,z,&self.cfg)} pub fn is_near_water(&self,x:f64,z:f64)->bool{is_near_water(x,z,&self.cfg)} pub fn resolve_player_pos(&self,x:f64,z:f64,radius:f64,out_xyz:&mut [f64]){self.resolve_entity_pos_3d(x,z,radius,0.0,out_xyz);} pub fn resolve_entity_pos_3d(&self,x:f64,z:f64,radius:f64,step_height:f64,out_xyz:&mut [f64],){let (rx,ry,rz)=if self.cfg.infinite_world{let (rx,rz,ry)=self.chunk_cache.resolve_collision_3d(x,z,radius,step_height,&self.cfg);(rx,ry,rz)} else if let (Some(hf),Some(props))=(&self.heightfield,&self.props){let base_ground=hf.sample_entity_ground(x,z,&self.cfg);let (rx,rz,rock_y)=props.resolve_collision_3d(x,z,radius,step_height,base_ground,self.cfg.island_limit,);let final_ground=hf.sample_entity_ground(rx,rz,&self.cfg);(rx,final_ground.max(rock_y),rz)} else{(x,get_terrain_height(x,z,&self.cfg),z)};if out_xyz.len()>=3{out_xyz[0]=rx;out_xyz[1]=ry;out_xyz[2]=rz;}} #[allow(clippy::too_many_arguments)] pub fn resolve_entity_pose_3d(&self,x:f64,z:f64,rot:f64,radius:f64,step_height:f64,half_len:f64,half_width:f64,out_pose:&mut [f64],){let (rx,ry,rz,pitch,roll)=if self.cfg.infinite_world{let (rx,rz,ry)=self.chunk_cache.resolve_collision_3d(x,z,radius,step_height,&self.cfg);let (pitch,roll)=self.chunk_cache.compute_surface_tilt(rx,rz,rot,half_len,half_width,step_height,&self.cfg,);(rx,ry,rz,pitch,roll)} else if let (Some(hf),Some(props))=(&self.heightfield,&self.props){let base_ground=hf.sample_entity_ground(x,z,&self.cfg);let (rx,rz,rock_y)=props.resolve_collision_3d(x,z,radius,step_height,base_ground,self.cfg.island_limit,);let final_ground=hf.sample_entity_ground(rx,rz,&self.cfg);let ry=final_ground.max(rock_y);let (pitch,roll)=props.compute_surface_tilt(rx,rz,rot,half_len,half_width,step_height,hf,&self.cfg,);(rx,ry,rz,pitch,roll)} else{(x,get_terrain_height(x,z,&self.cfg),z,0.0,0.0)};if out_pose.len()>=5{out_pose[0]=rx;out_pose[1]=ry;out_pose[2]=rz;out_pose[3]=pitch as f64;out_pose[4]=roll as f64;}} #[allow(clippy::too_many_arguments)] pub fn sample_surface_tilt(&self,x:f64,z:f64,rot:f64,half_len:f64,half_width:f64,step_height:f64,out_tilt:&mut [f32],){let (pitch,roll)=if self.cfg.infinite_world{self.chunk_cache.compute_surface_tilt(x,z,rot,half_len,half_width,step_height,&self.cfg,)} else if let (Some(hf),Some(props))=(&self.heightfield,&self.props){props.compute_surface_tilt(x,z,rot,half_len,half_width,step_height,hf,&self.cfg,)} else{(0.0,0.0)};if out_tilt.len()>=2{out_tilt[0]=pitch;out_tilt[1]=roll;}} /// Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
-#[allow(clippy::too_many_arguments)] pub fn wrap_grass_field(&self,cx:f64,cz:f64,origin_x:f64,origin_z:f64,field_span:f64,active_count:usize,force_all:bool,base_x:&[f32],base_z:&[f32],pos_scale:&mut [f32],meta:&mut [f32],)->bool{let count=active_count.min(base_x.len()).min(base_z.len()).min(pos_scale.len() / 4).min(meta.len() / 3);let inv_span=1.0 / field_span.max(1.0);let water_cut=self.cfg.water_level + 0.18;let island_lim=self.cfg.island_limit - 6.0;let infinite=self.cfg.infinite_world;let mut changed=false;for i in 0..count{let bx=base_x[i] as f64;let bz=base_z[i] as f64;let wx=bx + ((cx - bx) * inv_span).round() * field_span;let wz=bz + ((cz - bz) * inv_span).round() * field_span;let rx=(wx - origin_x) as f32;let rz=(wz - origin_z) as f32;let po=i * 4;if !force_all&&pos_scale[po]==rx&&pos_scale[po + 2]==rz{continue;} changed=true;pos_scale[po]=rx;pos_scale[po + 2]=rz;let under_water=if infinite{biome::is_under_water(wx,wz,self.cfg.world_seed,self.cfg.water_level)} else{wx.abs() > island_lim||wz.abs() > island_lim||is_inside_lake(wx,wz,&self.cfg)};if under_water{pos_scale[po + 1]=-20.0;meta[i * 3 + 2]=0.0;continue;} if infinite{let b=biome::sample_biome(wx,wz,self.cfg.world_seed);if b.id==biome::BiomeId::Desert||b.weights[2] > 0.45{pos_scale[po + 1]=-20.0;meta[i * 3 + 2]=0.0;continue;}} let wy=if infinite{get_terrain_height(wx,wz,&self.cfg)} else if let Some(hf)=&self.heightfield{hf.sample_mesh_height(wx,wz)} else{get_terrain_height(wx,wz,&self.cfg)};pos_scale[po + 1]=(wy as f32) - 0.04;meta[i * 3 + 2]=if (water_cut..=16.5).contains(&wy){1.0} else{0.0};} changed} pub fn calc_growth_visual_scale(&self,growth:f32)->f32{0.17 + 1.15 * growth.clamp(0.3,1.35)} pub fn layer_capacity(&self,layer_id:usize)->u32{self.props.as_ref().and_then(|p| p.layers.get(layer_id)).map_or(0,|v| v.len() as u32)} /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+#[allow(clippy::too_many_arguments)] pub fn wrap_grass_field(&self,cx:f64,cz:f64,origin_x:f64,origin_z:f64,field_span:f64,active_count:usize,force_all:bool,base_x:&[f32],base_z:&[f32],pos_scale:&mut [f32],meta:&mut [f32],)->bool{let count=active_count.min(base_x.len()).min(base_z.len()).min(pos_scale.len() / 4).min(meta.len() / 3);let inv_span=1.0 / field_span.max(1.0);let water_cut=self.cfg.water_level + 0.18;let island_lim=self.cfg.island_limit - 6.0;let infinite=self.cfg.infinite_world;let mut changed=false;for i in 0..count{let bx=base_x[i] as f64;let bz=base_z[i] as f64;let wx=bx + ((cx - bx) * inv_span).round() * field_span;let wz=bz + ((cz - bz) * inv_span).round() * field_span;let rx=(wx - origin_x) as f32;let rz=(wz - origin_z) as f32;let po=i * 4;if !force_all&&pos_scale[po]==rx&&pos_scale[po + 2]==rz{continue;} changed=true;pos_scale[po]=rx;pos_scale[po + 2]=rz;let under_water=if infinite{biome::is_under_water(wx,wz,self.cfg.world_seed,self.cfg.water_level)} else{wx.abs() > island_lim||wz.abs() > island_lim||is_inside_lake(wx,wz,&self.cfg)};if under_water{pos_scale[po + 1]=-20.0;meta[i * 3 + 2]=0.0;continue;} if infinite{let b=biome::sample_biome(wx,wz,self.cfg.world_seed);if b.id==biome::BiomeId::Desert||b.weights[2] > 0.45{pos_scale[po + 1]=-20.0;meta[i * 3 + 2]=0.0;continue;}} let wy=if infinite{get_terrain_height(wx,wz,&self.cfg)} else if let Some(hf)=&self.heightfield{hf.sample_mesh_height(wx,wz)} else{get_terrain_height(wx,wz,&self.cfg)};pos_scale[po + 1]=(wy as f32) - 0.04;meta[i * 3 + 2]=if (water_cut..=16.5).contains(&wy){1.0} else{0.0};} changed} pub fn calc_growth_visual_scale(&self,growth:f32)->f32{0.12 + 1.45 * growth.clamp(0.25,1.60)} pub fn layer_capacity(&self,layer_id:usize)->u32{self.props.as_ref().and_then(|p| p.layers.get(layer_id)).map_or(0,|v| v.len() as u32)} /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
 pub fn write_all_layer_matrices(&self,layer_id:usize,dst:&Float32Array)->u32{let Some(items)=self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else{return 0;};let count=items.len();if count==0||(dst.length() as usize) < count * 16{return 0;} let mut flat=Vec::with_capacity(count * 16);for item in items{flat.extend_from_slice(&item.matrix);} unsafe{let view=Float32Array::view(&flat);dst.set(&view,0);} count as u32} /// Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
 pub fn write_all_layer_bounds(&self,layer_id:usize,dst:&Float32Array)->u32{let Some(items)=self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else{return 0;};let count=items.len();if count==0||(dst.length() as usize) < count * 4{return 0;} let mut flat=Vec::with_capacity(count * 4);for item in items{flat.extend_from_slice(&[item.x,item.y,item.z,item.cull_radius]);} unsafe{let view=Float32Array::view(&flat);dst.set(&view,0);} count as u32} pub fn build_minimap_rgba(&self,px_size:usize)->Vec<u8>{build_minimap_rgba(&self.cfg,px_size)} pub fn build_minimap_region_rgba(&self,center_x:f64,center_z:f64,span:f64,px_size:usize,)->Vec<u8>{build_minimap_region_rgba(&self.cfg,center_x,center_z,span,px_size)} pub fn simplify_env_mesh(&mut self,positions:&[f32],normals:&[f32],uvs:&[f32],indices:&[u32],target_tris:u32,alpha_mask:bool,)->u32{let out=simplify_mesh_buffers(positions,normals,uvs,indices,target_tris,alpha_mask);let tris=(out.indices.len() / 3) as u32;self.opt_mesh=Some(out);tris} pub fn take_opt_positions(&mut self)->Vec<f32>{self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.positions)).unwrap_or_default()} pub fn take_opt_normals(&mut self)->Vec<f32>{self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.normals)).unwrap_or_default()} pub fn take_opt_uvs(&mut self)->Vec<f32>{self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.uvs)).unwrap_or_default()} pub fn take_opt_indices(&mut self)->Vec<u32>{let out=self.opt_mesh.as_mut().map(|m| std::mem::take(&mut m.indices)).unwrap_or_default();self.opt_mesh=None;out} pub fn prop_chunk_grid(&self)->u32{PROP_CHUNK_GRID as u32} pub fn chunk_layer_count(&self,cx:usize,cz:usize,layer_id:usize)->u32{self.props.as_ref().and_then(|p| p.chunk_layer_slice(cx,cz,layer_id)).map_or(0,|s| (s.len() / 16) as u32)} pub fn write_chunk_layer_matrices(&self,cx:usize,cz:usize,layer_id:usize,dst:&Float32Array,)->u32{let Some(buf)=self.props.as_ref().and_then(|p| p.chunk_layer_slice(cx,cz,layer_id)) else{return 0;};let count=buf.len() / 16;if count > 0&&(dst.length() as usize)>=buf.len(){unsafe{let view=Float32Array::view(buf);dst.set(&view,0);}} count as u32} pub fn get_chunk_layer_bounds(&self,cx:usize,cz:usize,layer_id:usize,out_bounds:&mut [f32],)->bool{if out_bounds.len() < 6{return false;} let Some(bounds)=self.props.as_ref().and_then(|p| p.chunk_layer_bounds(cx,cz,layer_id)) else{return false;};out_bounds[..6].copy_from_slice(&bounds);true}} #[cfg(test)] mod tests{use super::*;#[test] fn test_terrain_height_5_sync_points(){let eng=WorldEngine::new().expect("WorldEngine::new");let points=[(0.0,0.0),(123.4,-567.8),(-4096.2,8192.5),(50000.0,-50000.0),(64.0,64.0),];assert!((eng.get_terrain_height(0.0,0.0) - 0.8).abs() < 1e-12);for (x,z) in points{let h=eng.get_terrain_height(x,z);let b=biome::sample_biome(x,z,eng.get_world_seed());let sum=b.weights[0] + b.weights[1] + b.weights[2] + b.weights[3];assert!(h.is_finite(),"height must be finite at ({x}, {z})");assert!((sum - 1.0).abs() < 1e-4,"weights sum={sum} at ({x}, {z})");println!("RUST POINT ({:.1}, {:.1}) => height={:.15} biome={:?}",x,z,h,b.id);}} #[test] fn test_seed_override_infinite_chunks_and_lru(){let mut eng=WorldEngine::new_with_seed(123456789).expect("new_with_seed");assert_eq!(eng.get_world_seed(),123456789);let h1=eng.get_terrain_height(500.0,-300.0);eng.set_world_seed(20261130);assert_eq!(eng.get_world_seed(),20261130);let h2=eng.get_terrain_height(500.0,-300.0);assert!((h1 - h2).abs() > 1e-4);let min_h=eng.build_infinite_terrain_chunk(2,-3,16,2.0);assert!(min_h.is_finite());assert!(eng.has_chunk_local_coords());let pos=eng.take_terrain_positions();let weights=eng.take_terrain_biome_weights();let idx=eng.take_terrain_indices();let vert_count=pos.len() / 3;assert_eq!(weights.len(),vert_count * 4);assert!(!idx.is_empty());assert!(pos[0].abs()<=1e-4&&pos[2].abs()<=1e-4);let region=eng.build_minimap_region_rgba(1280.0,-2560.0,1024.0,64);assert_eq!(region.len(),64 * 64 * 4);eng.build_chunk_props(2,-3);let mut total_mats=0usize;for layer_id in 0..LAYER_COUNT{let mats=eng.take_chunk_layer_matrices(layer_id);assert_eq!(mats.len() % 16,0);total_mats+=mats.len() / 16;} assert!(total_mats > 0);let mut pose=[0.0f64;5];for i in 0..160{let wx=(i as f64) * 64.0 + 12.0;let wz=- (i as f64) * 64.0 - 8.0;eng.resolve_entity_pose_3d(wx,wz,0.5,1.1,0.8,2.2,0.9,&mut pose);assert!(pose[1].is_finite());} eng.resolve_entity_pose_3d(50000.0,-50000.0,0.0,1.0,0.8,2.0,0.8,&mut pose);assert!((pose[0] - 50000.0).abs() < 25.0);assert!((pose[2] + 50000.0).abs() < 25.0);let mut tree_checked=0usize;let mut tree_verified=0usize;let entity_r=0.85f64;for cx in -3..=3{for cz in -3..=3{let out=chunk_props::generate_chunk_props(cx,cz,&eng.cfg,false);for obs in out.obstacles.iter().filter(|o| o.is_tree){tree_checked+=1;let min_dist=obs.radius + entity_r;for k in 0..8{let ang=(k as f64) * std::f64::consts::FRAC_PI_4;let (dz,dx)=ang.sin_cos();let outside_x=obs.x + dx * (min_dist + 0.4);let outside_z=obs.z + dz * (min_dist + 0.4);eng.resolve_entity_pos_3d(outside_x,outside_z,entity_r,1.15,&mut pose);if (pose[0] - outside_x).hypot(pose[2] - outside_z) > 0.05{continue;} let into_x=obs.x + dx * (min_dist * 0.4);let into_z=obs.z + dz * (min_dist * 0.4);eng.resolve_entity_pos_3d(into_x,into_z,entity_r,1.15,&mut pose);let dist=(pose[0] - obs.x).hypot(pose[2] - obs.z);assert!(dist>=min_dist - 0.02,"entity penetrated tree trunk at ({}, {}): dist={} < min={}",obs.x,obs.z,dist,min_dist);tree_verified+=1;break;}}}} assert!(tree_checked > 0&&tree_verified > 0);} #[test] fn test_resolve_entity_pos_3d_far_coords(){let eng=WorldEngine::new().expect("WorldEngine::new");let mut out=[0.0f64;3];eng.resolve_entity_pos_3d(250.0,-400.0,1.0,0.8,&mut out);assert!((out[0] - 250.0).abs() < 25.0,"out_xyz[0]={}",out[0]);assert!((out[2] + 400.0).abs() < 25.0,"out_xyz[2]={}",out[2]);let ground=eng.get_entity_ground_height(out[0],out[2]);assert!(out[1].is_finite()&&(out[1] - ground).abs() < 15.0&&out[1]>=ground - 1e-4,"out_xyz[1]={}, ground={}",out[1],ground);}}
 ```
-### `client_v2/wasm-core/src/mesh_opt.rs` | 17245B | 2026-12-04 23:09:05
+### `wasm-core/src/mesh_opt.rs` | 17245B | 2026-12-04 23:09:05
 ```rust
 use std::collections::{HashMap,HashSet};#[derive(Default)] pub struct SimplifiedMeshBuffers{pub positions:Vec<f32>,pub normals:Vec<f32>,pub uvs:Vec<f32>,pub indices:Vec<u32>,} /// Rút gọn lưới .glb môi trường (đá/thân cây/cành lá) ngay trong Rust WASM để giữ nguyên dáng model thật mà giảm mạnh tam giác cho iGPU.
 pub fn simplify_mesh_buffers(positions:&[f32],normals:&[f32],uvs:&[f32],indices:&[u32],target_tris:u32,alpha_mask:bool,)->SimplifiedMeshBuffers{let vert_count=positions.len() / 3;let tri_count=indices.len() / 3;if vert_count==0||tri_count==0{return SimplifiedMeshBuffers::default();} let has_normals=normals.len()>=vert_count * 3;let has_uvs=uvs.len()>=vert_count * 2;if target_tris==0||(tri_count as u32)<=target_tris{return copy_raw_buffers(positions,normals,uvs,indices,vert_count,has_normals,has_uvs);} if alpha_mask{if let Some(thinned)=try_thin_foliage_components(positions,normals,uvs,indices,target_tris,has_normals,has_uvs) {return thinned;}} simplify_surface_clustering(positions,normals,uvs,indices,target_tris,has_normals,has_uvs,)} fn copy_raw_buffers(positions:&[f32],normals:&[f32],uvs:&[f32],indices:&[u32],vert_count:usize,has_normals:bool,has_uvs:bool,)->SimplifiedMeshBuffers{let norm_vec=if has_normals{normals[..vert_count * 3].to_vec()} else{let mut n=Vec::with_capacity(vert_count * 3);for _ in 0..vert_count{n.extend_from_slice(&[0.0,1.0,0.0]);} n};let uv_vec=if has_uvs{uvs[..vert_count * 2].to_vec()} else{vec![0.0;vert_count * 2]};SimplifiedMeshBuffers{positions:positions[..vert_count * 3].to_vec(),normals:norm_vec,uvs:uv_vec,indices:indices[..(indices.len() / 3) * 3].to_vec(),}} fn find_root(parent:&mut [i32],mut x:usize)->usize{while parent[x]>=0{let p=parent[x] as usize;if parent[p]>=0{parent[x]=parent[p];} x=p;} x} fn union_roots(parent:&mut [i32],a:usize,b:usize){let mut ra=find_root(parent,a);let mut rb=find_root(parent,b);if ra==rb{return;} if parent[ra] > parent[rb]{std::mem::swap(&mut ra,&mut rb);} parent[ra]+=parent[rb];parent[rb]=ra as i32;} fn expand_morton_10(v:u32)->u32{let mut x=v & 0x3ff;x=(x | (x << 16)) & 0x0300_00ff;x=(x | (x << 8)) & 0x0300_f00f;x=(x | (x << 4)) & 0x030c_30c3;x=(x | (x << 2)) & 0x0924_9249;x} /// Dành cho tán lá / kim thông rời (như pine_sapling 25,452 cụm kim): lọc thưa đều theo không gian Morton 3D và phồng nhẹ mỗi cụm giữ lại để giữ nguyên tán rậm mà giữ 100% UV chuẩn.
@@ -280,7 +112,7 @@ fn try_thin_foliage_components(positions:&[f32],normals:&[f32],uvs:&[f32],indice
 if comp_count < 24{return None;} let mut comp_sum_x=vec![0.0f64;comp_count];let mut comp_sum_y=vec![0.0f64;comp_count];let mut comp_sum_z=vec![0.0f64;comp_count];let mut comp_vcnt=vec![0u32;comp_count];let mut min_p=[f32::MAX;3];let mut max_p=[f32::MIN;3];for v in 0..vert_count{let px=positions[v * 3];let py=positions[v * 3 + 1];let pz=positions[v * 3 + 2];min_p[0]=min_p[0].min(px);min_p[1]=min_p[1].min(py);min_p[2]=min_p[2].min(pz);max_p[0]=max_p[0].max(px);max_p[1]=max_p[1].max(py);max_p[2]=max_p[2].max(pz);let rv=find_root(&mut parent,v);let cid=root_to_comp[rv];if cid!=u32::MAX{let ci=cid as usize;comp_sum_x[ci]+=px as f64;comp_sum_y[ci]+=py as f64;comp_sum_z[ci]+=pz as f64;comp_vcnt[ci]+=1;}} let span_x=(max_p[0] - min_p[0]).max(1e-4);let span_y=(max_p[1] - min_p[1]).max(1e-4);let span_z=(max_p[2] - min_p[2]).max(1e-4);let axis_x=(min_p[0] + max_p[0]) * 0.5;let axis_z=(min_p[2] + max_p[2]) * 0.5;let mut comp_centroids=vec![[0.0f32;3];comp_count];let mut is_large_comp=vec![false;comp_count];let mut keep_comp=vec![false;comp_count];let mut large_tris=0u32;let mut small_tris=0u32;let mut small_comps:Vec<(u32,f32,usize)>=Vec::new();for ci in 0..comp_count{let n=comp_vcnt[ci].max(1) as f64;let cx=(comp_sum_x[ci] / n) as f32;let cy=(comp_sum_y[ci] / n) as f32;let cz=(comp_sum_z[ci] / n) as f32;comp_centroids[ci]=[cx,cy,cz];if comp_tris[ci]>=12{is_large_comp[ci]=true;keep_comp[ci]=true;large_tris+=comp_tris[ci];} else{small_tris+=comp_tris[ci];let qx=(((cx - min_p[0]) / span_x).clamp(0.0,1.0) * 1023.0) as u32;let qy=(((cy - min_p[1]) / span_y).clamp(0.0,1.0) * 1023.0) as u32;let qz=(((cz - min_p[2]) / span_z).clamp(0.0,1.0) * 1023.0) as u32;let code=expand_morton_10(qx) | (expand_morton_10(qy) << 1) | (expand_morton_10(qz) << 2);let dx=cx - axis_x;let dz=cz - axis_z;small_comps.push((code,dx * dx + dz * dz,ci));}} let small_count=small_comps.len();if small_count==0{return None;} let small_target=target_tris.saturating_sub(large_tris);let avg_small_tris=(small_tris as f32 / small_count as f32).max(1.0);let desired_small=((small_target as f32 / avg_small_tris).round() as usize).clamp(1.min(small_count),small_count);let keep_ratio=desired_small as f32 / small_count as f32;let puff=(1.0 / keep_ratio.powf(0.24)).clamp(1.0,1.24);if small_count < 64{small_comps.sort_unstable_by(|a,b| a.1.total_cmp(&b.1));for &(_,_,ci) in small_comps.iter().take(desired_small){keep_comp[ci]=true;}} else{small_comps.sort_unstable_by_key(|item| item.0);for (sorted_idx,&(_,_,ci)) in small_comps.iter().enumerate(){let b0=(sorted_idx * desired_small) / small_count;let b1=((sorted_idx + 1) * desired_small) / small_count;if b1 > b0{keep_comp[ci]=true;}}} let est_tris=(target_tris as usize).min(tri_count);let mut old_to_new=vec![u32::MAX;vert_count];let mut out_pos=Vec::with_capacity(est_tris * 4);let mut out_norm=Vec::with_capacity(est_tris * 4);let mut out_uv=Vec::with_capacity(est_tris * 3);let mut out_idx=Vec::with_capacity(est_tris * 3);for t in 0..tri_count{let ci=tri_comp[t] as usize;if !keep_comp[ci]{continue;} let centroid=comp_centroids[ci];let comp_puff=if is_large_comp[ci]{1.0} else{puff};let a=indices[t * 3] as usize;let b=indices[t * 3 + 1] as usize;let c=indices[t * 3 + 2] as usize;if a>=vert_count||b>=vert_count||c>=vert_count{continue;} for orig in [a,b,c]{let mut mapped=old_to_new[orig];if mapped==u32::MAX{mapped=(out_pos.len() / 3) as u32;old_to_new[orig]=mapped;let px=centroid[0] + (positions[orig * 3] - centroid[0]) * comp_puff;let py=centroid[1] + (positions[orig * 3 + 1] - centroid[1]) * comp_puff;let pz=centroid[2] + (positions[orig * 3 + 2] - centroid[2]) * comp_puff;out_pos.extend_from_slice(&[px,py,pz]);if has_normals{out_norm.extend_from_slice(&[normals[orig * 3],normals[orig * 3 + 1],normals[orig * 3 + 2],]);} else{out_norm.extend_from_slice(&[0.0,1.0,0.0]);} if has_uvs{out_uv.extend_from_slice(&[uvs[orig * 2],uvs[orig * 2 + 1]]);} else{out_uv.extend_from_slice(&[0.0,0.0]);}} out_idx.push(mapped);}} if out_idx.is_empty(){return None;} Some(SimplifiedMeshBuffers{positions:out_pos,normals:out_norm,uvs:out_uv,indices:out_idx,})} fn simplify_surface_clustering(positions:&[f32],normals:&[f32],uvs:&[f32],indices:&[u32],target_tris:u32,has_normals:bool,has_uvs:bool,)->SimplifiedMeshBuffers{let vert_count=positions.len() / 3;let mut min_p=[f32::MAX;3];let mut max_p=[f32::MIN;3];for v in 0..vert_count{let px=positions[v * 3];let py=positions[v * 3 + 1];let pz=positions[v * 3 + 2];min_p[0]=min_p[0].min(px);min_p[1]=min_p[1].min(py);min_p[2]=min_p[2].min(pz);max_p[0]=max_p[0].max(px);max_p[1]=max_p[1].max(py);max_p[2]=max_p[2].max(pz);} let mut grid=((target_tris as f32 / 3.5).sqrt().round() as u32).clamp(10,48);let mut res=run_clustering_pass(positions,normals,uvs,indices,min_p,max_p,grid,has_normals,has_uvs,);let out_tris=(res.indices.len() / 3) as u32;if out_tris > target_tris.saturating_mul(135) / 100&&grid > 6{let scale=(target_tris as f32 / out_tris.max(1) as f32).sqrt();let next_grid=((grid as f32 * scale).round() as u32).clamp(5,grid - 1);if next_grid < grid{grid=next_grid;let retry=run_clustering_pass(positions,normals,uvs,indices,min_p,max_p,grid,has_normals,has_uvs,);if !retry.indices.is_empty(){res=retry;}}} if res.indices.is_empty(){return copy_raw_buffers(positions,normals,uvs,indices,vert_count,has_normals,has_uvs);} res} #[allow(clippy::too_many_arguments)] fn run_clustering_pass(positions:&[f32],normals:&[f32],uvs:&[f32],indices:&[u32],min_p:[f32;3],max_p:[f32;3],grid:u32,has_normals:bool,has_uvs:bool,)->SimplifiedMeshBuffers{let vert_count=positions.len() / 3;let tri_count=indices.len() / 3;let sx=(grid as f32) / (max_p[0] - min_p[0]).max(1e-5);let sy=(grid as f32) / (max_p[1] - min_p[1]).max(1e-5);let sz=(grid as f32) / (max_p[2] - min_p[2]).max(1e-5);let max_g=(grid - 1) as i32;let mut cluster_map:HashMap<u64,u32>=HashMap::with_capacity(vert_count / 4 + 16);let mut vmap=vec![0u32;vert_count];let mut sum_pos:Vec<[f64;3]>=Vec::new();let mut sum_norm:Vec<[f32;3]>=Vec::new();let mut anchor_uv:Vec<[f32;2]>=Vec::new();let mut sum_uv:Vec<[f64;2]>=Vec::new();let mut uv_counts:Vec<u32>=Vec::new();let mut counts:Vec<u32>=Vec::new();for i in 0..vert_count{let px=positions[i * 3];let py=positions[i * 3 + 1];let pz=positions[i * 3 + 2];let gx=(((px - min_p[0]) * sx) as i32).clamp(0,max_g) as u64;let gy=(((py - min_p[1]) * sy) as i32).clamp(0,max_g) as u64;let gz=(((pz - min_p[2]) * sz) as i32).clamp(0,max_g) as u64;// Gom đỉnh thuần theo ô không gian 3D để bề mặt đá kín tuyệt đối, không bị xé lỗ tại đường cắt UV
 let key=(gx << 32) | (gy << 16) | gz;let cid=match cluster_map.get(&key){Some(&id)=>id,None=>{let id=counts.len() as u32;cluster_map.insert(key,id);sum_pos.push([0.0;3]);sum_norm.push([0.0;3]);let au=if has_uvs{uvs[i * 2]} else{0.0};let av=if has_uvs{uvs[i * 2 + 1]} else{0.0};anchor_uv.push([au,av]);sum_uv.push([0.0;2]);uv_counts.push(0);counts.push(0);id}};let idx=cid as usize;vmap[i]=cid;counts[idx]+=1;sum_pos[idx][0]+=px as f64;sum_pos[idx][1]+=py as f64;sum_pos[idx][2]+=pz as f64;if has_normals{sum_norm[idx][0]+=normals[i * 3];sum_norm[idx][1]+=normals[i * 3 + 1];sum_norm[idx][2]+=normals[i * 3 + 2];} else{sum_norm[idx][1]+=1.0;} if has_uvs{let u=uvs[i * 2];let v=uvs[i * 2 + 1];if (u - anchor_uv[idx][0]).abs() < 0.35&&(v - anchor_uv[idx][1]).abs() < 0.35{sum_uv[idx][0]+=u as f64;sum_uv[idx][1]+=v as f64;uv_counts[idx]+=1;}}} let c_len=counts.len();let mut out_pos=Vec::with_capacity(c_len * 3);let mut out_norm=Vec::with_capacity(c_len * 3);let mut out_uv=Vec::with_capacity(c_len * 2);for i in 0..c_len{let inv=1.0 / counts[i].max(1) as f64;out_pos.push((sum_pos[i][0] * inv) as f32);out_pos.push((sum_pos[i][1] * inv) as f32);out_pos.push((sum_pos[i][2] * inv) as f32);let nx=sum_norm[i][0];let ny=sum_norm[i][1];let nz=sum_norm[i][2];let n_len=(nx * nx + ny * ny + nz * nz).sqrt();if n_len > 1e-6{out_norm.push(nx / n_len);out_norm.push(ny / n_len);out_norm.push(nz / n_len);} else{out_norm.extend_from_slice(&[0.0,1.0,0.0]);} if uv_counts[i] > 0{let u_inv=1.0 / uv_counts[i] as f64;out_uv.push((sum_uv[i][0] * u_inv) as f32);out_uv.push((sum_uv[i][1] * u_inv) as f32);} else{out_uv.push(anchor_uv[i][0]);out_uv.push(anchor_uv[i][1]);}} let mut seen_tris:HashSet<u128>=HashSet::with_capacity(tri_count / 8 + 32);let mut out_idx=Vec::with_capacity((tri_count / 4 + 32) * 3);for t in 0..tri_count{let ia=indices[t * 3] as usize;let ib=indices[t * 3 + 1] as usize;let ic=indices[t * 3 + 2] as usize;if ia>=vert_count||ib>=vert_count||ic>=vert_count{continue;} let a=vmap[ia];let b=vmap[ib];let c=vmap[ic];if a==b||b==c||c==a{continue;} let mut sorted=[a,b,c];sorted.sort_unstable();let tri_key=((sorted[0] as u128) << 64) | ((sorted[1] as u128) << 32) | (sorted[2] as u128);if seen_tris.insert(tri_key){out_idx.extend_from_slice(&[a,b,c]);}} SimplifiedMeshBuffers{positions:out_pos,normals:out_norm,uvs:out_uv,indices:out_idx,}}
 ```
-### `client_v2/wasm-core/src/noise.rs` | 4452B | 2026-12-04 01:17:10
+### `wasm-core/src/noise.rs` | 4452B | 2026-12-04 01:17:10
 ```rust
 const INV_TWO_POW_53:f64=1.0 / 9007199254740992.0;const SQRT2:f64=1.4142135623730951;// Bảng 16 vector gradient đơn vị cố định (f64) khớp 100% với Go Server.
 const GRAD2_TABLE:[[f64;2];16]=[[1.0,0.0],[0.9238795325112867,0.3826834323650898],[0.7071067811865476,0.7071067811865476],[0.3826834323650898,0.9238795325112867],[0.0,1.0],[-0.3826834323650898,0.9238795325112867],[-0.7071067811865476,0.7071067811865476],[-0.9238795325112867,0.3826834323650898],[-1.0,0.0],[-0.9238795325112867,-0.3826834323650898],[-0.7071067811865476,-0.7071067811865476],[-0.3826834323650898,-0.9238795325112867],[0.0,-1.0],[0.3826834323650898,-0.9238795325112867],[0.7071067811865476,-0.7071067811865476],[0.9238795325112867,-0.3826834323650898],];#[inline] pub fn clamp_f64(v:f64,min_v:f64,max_v:f64)->f64{if v < min_v{min_v} else if v > max_v{max_v} else{v}} #[inline] pub fn clamp01(v:f64)->f64{clamp_f64(v,0.0,1.0)} #[inline] pub fn smoothstep(edge0:f64,edge1:f64,x:f64)->f64{if edge1<=edge0{return if x < edge0{0.0} else{1.0};} let t=clamp01((x - edge0) / (edge1 - edge0));t * t * (3.0 - 2.0 * t)} /// SplitMix64 trộn bit xác định chuẩn 64-bit giống hệt Go.
@@ -290,7 +122,7 @@ pub fn noise2d(x:f64,z:f64,seed:u64)->f64{let fx=x.floor();let fz=z.floor();let 
 pub fn fbm2d(x:f64,z:f64,seed:u64,octaves:usize,lacunarity:f64,gain:f64)->f64{let mut sum=0.0;let mut amp=1.0;let mut freq=1.0;let mut norm=0.0;for i in 0..octaves{let oct_seed=seed.wrapping_add((i as u64).wrapping_mul(0x9e3779b97f4a7c15));sum+=noise2d(x * freq,z * freq,oct_seed) * amp;norm+=amp;amp*=gain;freq*=lacunarity;} if norm<=0.0{return 0.0;} sum / norm} /// Ridged Multifractal Noise tạo sống núi sắc nét trong [0, 1].
 pub fn ridged2d(x:f64,z:f64,seed:u64,octaves:usize,lacunarity:f64,gain:f64)->f64{let mut sum=0.0;let mut amp=0.5;let mut freq=1.0;let mut weight=1.0;let mut norm=0.0;for i in 0..octaves{let oct_seed=seed.wrapping_add((i as u64).wrapping_mul(0xbf58476d1ce4e5b9));let mut n=noise2d(x * freq,z * freq,oct_seed);if n < 0.0{n=-n;} let mut signal=1.0 - n;if signal < 0.0{signal=0.0;} signal=signal * signal * weight;weight=clamp01(signal * 1.8);sum+=signal * amp;norm+=amp;amp*=gain;freq*=lacunarity;} if norm<=0.0{return 0.0;} clamp01(sum / norm)}
 ```
-### `client_v2/wasm-core/src/terrain.rs` | 14465B | 2026-12-04 14:15:03
+### `wasm-core/src/terrain.rs` | 14465B | 2026-12-04 14:15:03
 ```rust
 use serde::Deserialize;use crate::biome::{get_terrain_height as biome_get_terrain_height,is_near_water as biome_is_near_water,is_under_water as biome_is_under_water,sample_biome as biome_sample,};fn default_world_seed()->u64{20261130} fn default_chunk_size()->f64{64.0} fn default_infinite_world()->bool{true} #[derive(Debug,Clone,Deserialize)] #[serde(rename_all="camelCase")] #[allow(dead_code)] pub struct WorldConfig{#[serde(default="default_world_seed")] pub world_seed:u64,#[serde(default="default_chunk_size")] pub chunk_size:f64,#[serde(default="default_infinite_world")] pub infinite_world:bool,pub oasis_x:f64,pub oasis_z:f64,pub oasis_radius:f64,pub highland_lake_x:f64,pub highland_lake_z:f64,pub highland_lake_radius:f64,pub island_limit:f64,pub water_level:f64,pub terrain_size:f64,pub terrain_segments:usize,pub rock_count:usize,pub initial_plant_count:usize,} pub struct TerrainMeshBuffers{pub positions:Vec<f32>,pub normals:Vec<f32>,pub uvs:Vec<f32>,pub colors:Vec<f32>,pub biome_weights:Vec<f32>,pub indices:Vec<u32>,pub min_height:f32,} /// Bộ đệm độ cao địa hình trong RAM (129×129 ≈ 66 KB), tra cứu O(1) không lặp lại sin/cos/hypot.
 pub struct TerrainHeightfield{pub segs:usize,pub size:f64,pub half:f64,pub cell:f64,pub inv_cell:f64,pub heights:Vec<f32>,} impl TerrainHeightfield{pub fn build(cfg:&WorldConfig)->Self{let segs=cfg.terrain_segments.max(1);let size=cfg.terrain_size;let half=size * 0.5;let cell=size / (segs as f64);let inv_cell=1.0 / cell;let verts=segs + 1;let mut heights=Vec::with_capacity(verts * verts);for iz in 0..=segs{let z=(iz as f64) * cell - half;for ix in 0..=segs{let x=(ix as f64) * cell - half;heights.push(get_terrain_height(x,z,cfg) as f32);}} Self{segs,size,half,cell,inv_cell,heights,}} #[inline] pub fn vertex_height(&self,ix:usize,iz:usize)->f64{let row=self.segs + 1;let cx=ix.min(self.segs);let cz=iz.min(self.segs);self.heights[cz * row + cx] as f64} /// Nội suy tam giác khớp 100% đường chéo `u + v <= 1.0` của lưới địa hình ở độ phức tạp O(1).
@@ -299,63 +131,106 @@ pub fn build_terrain_chunk(wcfg:&WorldConfig,hf:&TerrainHeightfield,cx:usize,cz:
 pub fn build_minimap_rgba(wcfg:&WorldConfig,px_size:usize)->Vec<u8>{let size=px_size.clamp(64,1024);let mut out=vec![255u8;size * size * 4];let half=(size as f64) * 0.5;let limit=wcfg.island_limit;let inv_scale=limit / half;for py in 0..size{let wz=(((py as f64) + 0.5 - half) * inv_scale).clamp(-limit,limit);for px in 0..size{let wx=(((px as f64) + 0.5 - half) * inv_scale).clamp(-limit,limit);let h=get_terrain_height(wx,wz,wcfg);let (mut r,mut g,mut b):(i16,i16,i16)=if is_inside_lake(wx,wz,wcfg)&&h < -0.25{(14,140,215)} else if h < -0.5{(58,76,46)} else if h < 0.4{(128,114,82)} else if h < 7.5{(56,100,58)} else if h < 16.5{(44,82,50)} else if h < 28.0{(88,96,108)} else{(142,152,166)};let contour=h.rem_euclid(8.0);if contour < 0.30{r=(r - 18).max(0);g=(g - 18).max(0);b=(b - 18).max(0);} let idx=(py * size + px) * 4;out[idx]=r as u8;out[idx + 1]=g as u8;out[idx + 2]=b as u8;out[idx + 3]=255;}} out} /// Dựng ảnh RGBA bản đồ vùng vô hạn `span × span` quanh `(center_x, center_z)` theo 5 Biome, mực nước & đường đồng mức.
 pub fn build_minimap_region_rgba(wcfg:&WorldConfig,center_x:f64,center_z:f64,span:f64,px_size:usize,)->Vec<u8>{let size=px_size.clamp(64,1024);let safe_span=if span.is_finite()&&span > 1.0{span} else{1024.0};let mut out=vec![255u8;size * size * 4];let half=(size as f64) * 0.5;let inv_scale=safe_span / (size as f64);for py in 0..size{let wz=center_z + ((py as f64) + 0.5 - half) * inv_scale;for px in 0..size{let wx=center_x + ((px as f64) + 0.5 - half) * inv_scale;let h=get_terrain_height(wx,wz,wcfg);let (mut r,mut g,mut b):(i16,i16,i16)=if h < wcfg.water_level - 0.05{let depth_t=((wcfg.water_level - h) / 4.0).clamp(0.0,1.0);let rr=(16.0 - depth_t * 6.0) as i16;let gg=(146.0 - depth_t * 48.0) as i16;let bb=(218.0 - depth_t * 42.0) as i16;(rr,gg,bb)} else{let mut col=biome_sample(wx,wz,wcfg.world_seed).color;let shore_dist=(h - wcfg.water_level) as f32;if shore_dist < 0.65{let sand_t=(1.0 - (shore_dist / 0.65)).clamp(0.0,1.0);col=lerp_rgb(col,[0.78,0.70,0.50],sand_t * 0.65);} if h > 22.0{let snow_t=(((h - 22.0) / 8.0) as f32).clamp(0.0,1.0);col=lerp_rgb(col,[0.84,0.88,0.92],snow_t);} ((col[0] * 215.0).clamp(16.0,245.0) as i16,(col[1] * 215.0).clamp(16.0,245.0) as i16,(col[2] * 215.0).clamp(16.0,245.0) as i16,)};let contour=h.rem_euclid(8.0);if contour < 0.35&&h>=wcfg.water_level - 0.05{r=(r - 20).max(0);g=(g - 20).max(0);b=(b - 20).max(0);} let idx=(py * size + px) * 4;out[idx]=r as u8;out[idx + 1]=g as u8;out[idx + 2]=b as u8;out[idx + 3]=255;}} out}
 ```
-### `client_v2/web/index.html` | 327B | 2026-11-29 21:21:04
+### `web/index.html` | 327B | 2026-11-29 21:21:04
 ```html
 <!doctype html><html lang="vi"><head><meta charset="UTF-8" /><meta name="viewport" content="width=device-width, initial-scale=1.0" /><title>Dino Isle 3D (Web + Rust WASM)</title></head><body><div id="root"></div><script type="module" src="/src/main.tsx"></script></body></html>
 ```
-### `client_v2/web/package.json` | 601B | 2026-11-30 18:44:36
+### `web/package.json` | 601B | 2026-11-30 18:44:36
 ```json
 {"name":"dino-isle-web","private":true,"version":"0.3.0","type":"module","scripts":{"dev":"vite --host","build":"tsc -b && vite build","preview":"vite preview"},"dependencies":{"react":"^18.3.1","react-dom":"^18.3.1","three":"^0.187.0","zustand":"^5.0.1"},"devDependencies":{"@types/node":"^22.10.0","@types/react":"^18.3.12","@types/react-dom":"^18.3.1","@types/three":"^0.187.0","@vitejs/plugin-react":"^4.3.4","typescript":"~5.6.2","vite":"^6.0.1"}}
 ```
-### `client_v2/web/tsconfig.json` | 581B | 2026-11-27 00:11:32
+### `web/tsconfig.json` | 581B | 2026-11-27 00:11:32
 ```json
 {"compilerOptions":{"target":"ES2022","useDefineForClassFields":true,"lib":["ES2022","DOM","DOM.Iterable"],"module":"ESNext","skipLibCheck":true,"moduleResolution":"bundler","allowImportingTsExtensions":true,"resolveJsonModule":true,"isolatedModules":true,"moduleDetection":"force","noEmit":true,"jsx":"react-jsx","strict":true,"noUnusedLocals":true,"noUnusedParameters":true,"noFallthroughCasesInSwitch":true},"include":["src","../shared/*.json"]}
 ```
-### `client_v2/web/vite.config.ts` | 876B | 2026-12-04 00:20:35
+### `web/vite.config.ts` | 876B | 2026-12-04 00:20:35
 ```typescript
 import fs from "node:fs";import path from "node:path";import{defineConfig} from "vite";import react from "@vitejs/plugin-react";function resolvePublicDir():string{const candidates=[path.resolve(__dirname,"../../public"),path.resolve(__dirname,"../../client/public"),path.resolve(__dirname,"../public"),];for (const dir of candidates){if (fs.existsSync(dir)) return dir;}
 return path.resolve(__dirname,"../../public");}
 export default defineConfig({plugins:[react()],publicDir:resolvePublicDir(),build:{target:"esnext",copyPublicDir:false,},worker:{format:"es",},optimizeDeps:{esbuildOptions:{target:"esnext",},},server:{port:5173,strictPort:true,fs:{allow:["..","../.."],},},});
 ```
-### `client_v2/web/scripts/optimize-assets.mjs` | 4505B | 2026-12-04 23:42:34
+### `web/scripts/inspect-dinos.mjs` | 1777B | 2026-12-05 13:38:47
 ```javascript
-import fs from "node:fs";import path from "node:path";import{execFileSync} from "node:child_process";const ROOT=path.resolve(import.meta.dirname,"../../..");const PUBLIC_DIR=fs.existsSync(path.join(ROOT,"public")) ? path.join(ROOT,"public") :path.join(ROOT,"client","public");const MODELS_DIR=path.join(PUBLIC_DIR,"models");const MODELS_BACKUP=path.join(PUBLIC_DIR,"models_backup");const TEXTURES_DIR=path.join(PUBLIC_DIR,"textures");const TEXTURES_BACKUP=path.join(PUBLIC_DIR,"textures_backup");const USE_KTX2=process.argv.includes("--ktx2");const NPX_BIN=process.platform==="win32" ? "npx.cmd" :"npx";const TOKTX_BIN=process.platform==="win32" ? "toktx.exe" :"toktx";function collectByExt(dir,exts,out=[]){if (!fs.existsSync(dir)) return out;for (const entry of fs.readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,entry.name);if (entry.isDirectory()) collectByExt(full,exts,out);else if (exts.some((ext)=>entry.name.toLowerCase().endsWith(ext))){out.push(full);}}
+import fs from "node:fs";import path from "node:path";const ROOT=path.resolve(import.meta.dirname,"../../..");const DINO_DIR=fs.existsSync(path.join(ROOT,"public/models/dino")) ? path.join(ROOT,"public/models/dino") :path.join(ROOT,"client/public/models/dino");function readGlbJson(filePath){const buf=fs.readFileSync(filePath);if (buf.toString("ascii",0,4)!=="glTF") throw new Error("Not a GLB");const jsonLen=buf.readUInt32LE(12);return JSON.parse(buf.toString("utf8",20,20 + jsonLen));}
+for (const file of fs.readdirSync(DINO_DIR).filter((f)=>f.endsWith(".glb")).sort()){const full=path.join(DINO_DIR,file);const gltf=readGlbJson(full);const anims=(gltf.animations||[]).map((a,i)=>{let maxT=0;for (const s of a.samplers||[]){const acc=gltf.accessors?.[s.input];if (acc?.max?.[0] > maxT) maxT=acc.max[0];}
+return `    - [${i}] "${a.name || "(unnamed)"}" (${maxT.toFixed(2)}s, ${a.channels?.length || 0} ch)`;});const jointIds=new Set((gltf.skins||[]).flatMap((s)=>s.joints||[]));const keyBones=[...jointIds].map((id)=>gltf.nodes?.[id]?.name||`node_${id}`).filter((n)=>/head|neck|jaw|mouth|spine|tail|hip|root|pelvis|leg|foot/i.test(n));console.log(`\n=== ${file} (${(fs.statSync(full).size / 1024).toFixed(0)} KB) ===`);console.log(`  Skins: ${gltf.skins?.length || 0} | Total Joints: ${jointIds.size} | Meshes: ${gltf.meshes?.length || 0}`);console.log(`  Key Bones (${keyBones.length}): ${keyBones.slice(0, 18).join(", ")}${keyBones.length > 18 ? " ..." : ""}`);console.log(`  Animations (${anims.length}):\n${anims.length ? anims.join("\n") : "    (KHÔNG CÓ ANIMATION)"}`);}
+```
+### `web/scripts/optimize-assets.mjs` | 11102B | 2026-12-11 22:54:00
+```javascript
+import fs from "node:fs";import path from "node:path";import{execFileSync} from "node:child_process";const ROOT=path.resolve(import.meta.dirname,"../../..");const PUBLIC_DIR=fs.existsSync(path.join(ROOT,"public")) ? path.join(ROOT,"public") :path.join(ROOT,"client","public");const MODELS_DIR=path.join(PUBLIC_DIR,"models");const MODELS_BACKUP=path.join(PUBLIC_DIR,"models_backup");const TEXTURES_DIR=path.join(PUBLIC_DIR,"textures");const TEXTURES_BACKUP=path.join(PUBLIC_DIR,"textures_backup");const SHARED_DIR=path.join(ROOT,"client_v2","shared");const RAW_ARGS=process.argv.slice(2);const FLAGS=new Set(RAW_ARGS.filter((a)=>a.startsWith("--")));const POSITIONAL_ARGS=RAW_ARGS.filter((a)=>!a.startsWith("--"));const USE_KTX2=FLAGS.has("--ktx2");const FORCE_REOPTIMIZE=FLAGS.has("--force");const INCLUDE_ALL_ARCHIVES=FLAGS.has("--all");const NPX_BIN=process.platform==="win32" ? "npx.cmd" :"npx";const TOKTX_BIN=process.platform==="win32" ? "toktx.exe" :"toktx";const MAX_PREOPT_BYTES=1.8 * 1024 * 1024;const PRE_OPTIMIZED_BASE_MODELS=new Set(["stego.glb","tricera.glb","tyranno.glb","mammoth.glb","t-rex.glb","dino_hunter_deadly_shores_vicious.glb","fern_02_1k.glb","pine_sapling_small_1k.glb","rock_moss_set_01_1k.glb","rock_pitted_mossy_1k.glb","spruce_tree.glb","weed_plant_02_1k.glb",]);function collectByExt(dir,exts,out=[]){if (!fs.existsSync(dir)) return out;for (const entry of fs.readdirSync(dir,{withFileTypes:true})){const full=path.join(dir,entry.name);if (entry.isDirectory()) collectByExt(full,exts,out);else if (exts.some((ext)=>entry.name.toLowerCase().endsWith(ext))){out.push(full);}}
 return out;}
+function loadActiveManifestRelPaths(){const active=new Set();try{const speciesPath=path.join(SHARED_DIR,"species.json");if (fs.existsSync(speciesPath)){const list=JSON.parse(fs.readFileSync(speciesPath,"utf8"));for (const item of list){if (item?.fileName) active.add(path.normalize(path.join("dino",item.fileName)));}}
+const envPath=path.join(SHARED_DIR,"env_manifest.json");if (fs.existsSync(envPath)){const env=JSON.parse(fs.readFileSync(envPath,"utf8"));for (const val of Object.values(env)){if (typeof val==="string"&&val.toLowerCase().endsWith(".glb")){const rel=val.replace(/^models[\\/]/i,"");active.add(path.normalize(rel));}}}} catch{// Fallback an toàn nếu manifest không đọc được
+}
+return active;}
+function readGlbMetadata(filePath){const stat=fs.statSync(filePath);const fd=fs.openSync(filePath,"r");try{const header=Buffer.alloc(20);const bytesRead=fs.readSync(fd,header,0,20,0);if (bytesRead < 20||header.readUInt32LE(0)!==0x46546c67){return{sizeBytes:stat.size,extras:{},generator:"",extensionsUsed:[]};}
+const jsonLen=header.readUInt32LE(12);const chunkType=header.readUInt32LE(16);if (chunkType!==0x4e4f534a||jsonLen<=0){return{sizeBytes:stat.size,extras:{},generator:"",extensionsUsed:[]};}
+const jsonBuf=Buffer.alloc(jsonLen);fs.readSync(fd,jsonBuf,0,jsonLen,20);const gltf=JSON.parse(jsonBuf.toString("utf8"));return{sizeBytes:stat.size,extras:gltf?.asset?.extras??{},generator:String(gltf?.asset?.generator??""),extensionsUsed:Array.isArray(gltf?.extensionsUsed) ? gltf.extensionsUsed :[],};} catch{return{sizeBytes:stat.size,extras:{},generator:"",extensionsUsed:[]};} finally{fs.closeSync(fd);}}
+function stampDinoIsleOptimized(filePath){const buf=fs.readFileSync(filePath);if (buf.length < 20||buf.readUInt32LE(0)!==0x46546c67){throw new Error(`File không đúng định dạng GLB: ${filePath}`);}
+const jsonLen=buf.readUInt32LE(12);if (buf.readUInt32LE(16)!==0x4e4f534a){throw new Error(`GLB thiếu JSON chunk: ${filePath}`);}
+const gltf=JSON.parse(buf.subarray(20,20 + jsonLen).toString("utf8"));gltf.asset={...(gltf.asset||{version:"2.0"}),extras:{...(gltf.asset?.extras||{}),dinoIsleOptimized:true,},};const rawJson=Buffer.from(JSON.stringify(gltf),"utf8");const padLen=(4 - (rawJson.length % 4)) % 4;const paddedJsonLen=rawJson.length + padLen;const restChunks=buf.subarray(20 + jsonLen);const totalLen=12 + 8 + paddedJsonLen + restChunks.length;const out=Buffer.allocUnsafe(totalLen);out.writeUInt32LE(0x46546c67,0); // magic "glTF"
+out.writeUInt32LE(2,4); // version 2
+out.writeUInt32LE(totalLen,8);out.writeUInt32LE(paddedJsonLen,12);out.writeUInt32LE(0x4e4f534a,16); // chunkType "JSON"
+rawJson.copy(out,20);if (padLen > 0){out.fill(0x20,20 + rawJson.length,20 + paddedJsonLen);}
+restChunks.copy(out,20 + paddedJsonLen);const tmpStamp=`${filePath}.stamp.glb`;fs.writeFileSync(tmpStamp,out);fs.renameSync(tmpStamp,filePath);}
+function shouldSkipGlb(filePath,rel,activeManifest){if (FORCE_REOPTIMIZE) return{skip:false,reason:""};const baseName=path.basename(filePath).toLowerCase();const meta=readGlbMetadata(filePath);if (meta.extras?.dinoIsleOptimized===true){return{skip:true,reason:"đã nén trước đó"};}
+const isMeshoptTransformed=meta.generator.startsWith("glTF-Transform")&&meta.extensionsUsed.includes("EXT_meshopt_compression");if (PRE_OPTIMIZED_BASE_MODELS.has(baseName)&&(meta.sizeBytes < MAX_PREOPT_BYTES||isMeshoptTransformed)){return{skip:true,reason:"đã nén trước đó"};}
+if (POSITIONAL_ARGS.length===0&&!INCLUDE_ALL_ARCHIVES&&activeManifest.size > 0&&!activeManifest.has(path.normalize(rel))&&meta.sizeBytes > 20 * 1024 * 1024){return{skip:true,reason:"model lưu trữ ngoài manifest"};}
+return{skip:false,reason:""};}
+function resolveRequestedGlbFiles(args){const resolved=[];for (const arg of args){const candidates=[path.resolve(process.cwd(),arg),path.join(MODELS_DIR,arg),path.join(MODELS_DIR,"dino",arg),path.join(MODELS_DIR,"env",arg),];const match=candidates.find((c)=>fs.existsSync(c)&&fs.statSync(c).isFile()&&c.toLowerCase().endsWith(".glb"),);if (!match){console.warn(`[WARN] Không tìm thấy file GLB: ${arg}`);continue;}
+if (!resolved.includes(match)) resolved.push(match);}
+return resolved;}
 function hasToktx(){try{execFileSync(TOKTX_BIN,["--version"],{stdio:"ignore"});return true;} catch{return false;}}
-function runTransform(args){execFileSync(NPX_BIN,["-y","@gltf-transform/cli",...args],{stdio:"inherit",shell:process.platform==="win32",shell:process.platform==="win32",});}
+function runTransform(args){execFileSync(NPX_BIN,["-y","@gltf-transform/cli",...args],{stdio:"inherit",shell:process.platform==="win32",});}
 function ensureBackup(srcPath,baseDir,backupRoot){const rel=path.relative(baseDir,srcPath);const backupPath=path.join(backupRoot,rel);if (!fs.existsSync(backupPath)){fs.mkdirSync(path.dirname(backupPath),{recursive:true});fs.copyFileSync(srcPath,backupPath);}
 return{rel,backupPath};}
-function optimizeGlb(filePath,canKtx2){const{rel,backupPath}=ensureBackup(filePath,MODELS_DIR,MODELS_BACKUP);const tmpPath=`${filePath}.opt.glb`;const origKb=(fs.statSync(backupPath).size / 1024).toFixed(0);console.log(`\n[GLB] ${rel} (gốc: ${origKb} KB)`);runTransform(["optimize",backupPath,tmpPath,"--compress","meshopt","--texture-size","1024","--texture-compress","webp","--simplify","false",]);if (canKtx2){const ktxPath=`${filePath}.ktx2.glb`;runTransform(["etc1s",tmpPath,ktxPath,"--quality","180"]);fs.rmSync(tmpPath,{force:true});fs.renameSync(ktxPath,filePath);} else{fs.renameSync(tmpPath,filePath);}
-const nextKb=(fs.statSync(filePath).size / 1024).toFixed(0);console.log(`[Done GLB] ${rel}: ${origKb} KB -> ${nextKb} KB`);}
+function optimizeGlb(filePath,canKtx2,activeManifest){const rel=path.relative(MODELS_DIR,filePath);const{skip,reason}=shouldSkipGlb(filePath,rel,activeManifest);if (skip){console.log(`[SKIP] ${rel} (${reason})`);return false;}
+const{backupPath}=ensureBackup(filePath,MODELS_DIR,MODELS_BACKUP);const tmpPath=`${filePath}.opt.glb`;const origKb=(fs.statSync(backupPath).size / 1024).toFixed(0);console.log(`\n[GLB] ${rel} (gốc: ${origKb} KB)`);runTransform(["optimize",backupPath,tmpPath,"--compress","meshopt","--texture-size","1024","--texture-compress","webp","--simplify","false",]);if (canKtx2){const ktxPath=`${filePath}.ktx2.glb`;runTransform(["etc1s",tmpPath,ktxPath,"--quality","180"]);fs.rmSync(tmpPath,{force:true});fs.renameSync(ktxPath,filePath);} else{fs.renameSync(tmpPath,filePath);}
+stampDinoIsleOptimized(filePath);const nextKb=(fs.statSync(filePath).size / 1024).toFixed(0);console.log(`[Done GLB] ${rel}: ${origKb} KB -> ${nextKb} KB (dinoIsleOptimized=true)`);return true;}
 function optimizeTexture(filePath){const{rel,backupPath}=ensureBackup(filePath,TEXTURES_DIR,TEXTURES_BACKUP,);const outKtx2=filePath.replace(/\.(jpg|jpeg|png)$/i,".ktx2");const origKb=(fs.statSync(backupPath).size / 1024).toFixed(0);console.log(`\n[Texture -> KTX2] ${rel} (gốc: ${origKb} KB)`);execFileSync(TOKTX_BIN,["--t2","--encode","etc1s","--genmipmap","--assign_oetf","srgb","--qlevel","180",outKtx2,backupPath,],{stdio:"inherit"},);const nextKb=(fs.statSync(outKtx2).size / 1024).toFixed(0);console.log(`[Done KTX2] ${path.basename(outKtx2)}: ${origKb} KB -> ${nextKb} KB`);}
 const toktxReady=USE_KTX2&&hasToktx();if (USE_KTX2&&!toktxReady){console.warn("[Warn] Không tìm thấy `toktx` trong PATH. Cài KTX-Software để nén KTX2; tạm nén Meshopt cho .glb.",);}
-const glbFiles=collectByExt(MODELS_DIR,[".glb"]);console.log(`Tìm thấy ${glbFiles.length} file .glb | KTX2: ${toktxReady ? "BẬT (100%)" : "TẮT (Meshopt)"}`,);for (const f of glbFiles) optimizeGlb(f,toktxReady);const texFiles=collectByExt(TEXTURES_DIR,[".jpg",".jpeg",".png"]);if (toktxReady&&texFiles.length > 0){console.log(`\nTìm thấy ${texFiles.length} ảnh trong textures/ -> đang nén sang .ktx2...`);for (const t of texFiles) optimizeTexture(t);} else if (texFiles.length > 0){console.log(`\nTìm thấy ${texFiles.length} ảnh trong textures/ (chạy thêm cờ --ktx2 khi đã cài toktx để nén VRAM).`,);}
-console.log("\nHoàn tất! Bản gốc lưu tại:",MODELS_BACKUP);
+const activeManifest=loadActiveManifestRelPaths();const glbFiles=POSITIONAL_ARGS.length > 0 ? resolveRequestedGlbFiles(POSITIONAL_ARGS) :collectByExt(MODELS_DIR,[".glb"]);console.log(`Tìm thấy ${glbFiles.length} file .glb | KTX2: ${toktxReady ? "BẬT (100%)" : "TẮT (Meshopt)"}${FORCE_REOPTIMIZE ? " | --force" : ""}`,);let optimizedCount=0;let skippedCount=0;for (const f of glbFiles){if (optimizeGlb(f,toktxReady,activeManifest)) optimizedCount++;else skippedCount++;}
+if (POSITIONAL_ARGS.length===0){const texFiles=collectByExt(TEXTURES_DIR,[".jpg",".jpeg",".png"]);if (toktxReady&&texFiles.length > 0){console.log(`\nTìm thấy ${texFiles.length} ảnh trong textures/ -> đang nén sang .ktx2...`);for (const t of texFiles) optimizeTexture(t);} else if (texFiles.length > 0){console.log(`\nTìm thấy ${texFiles.length} ảnh trong textures/ (chạy thêm cờ --ktx2 khi đã cài toktx để nén VRAM).`,);}}
+console.log(`\nHoàn tất! Đã nén: ${optimizedCount} | Bỏ qua: ${skippedCount} | Bản gốc lưu tại: ${MODELS_BACKUP}`,);
 ```
-### `client_v2/web/src/App.tsx` | 3774B | 2026-11-29 21:20:29
+### `web/src/App.tsx` | 5062B | 2026-12-11 23:18:12
 ```tsx
-import React,{useEffect} from "react";import{GameCanvas3D} from "./engine/GameCanvas3D";import{ChatBox} from "./features/chat/ChatBox";import{LeaderboardModal} from "./features/leaderboard/LeaderboardModal";import{LoginScreen} from "./features/login/LoginScreen";import{WorldMapModal} from "./features/map/WorldMapModal";import{CombatFeed} from "./features/overlays/CombatFeed";import{ControlsHelp} from "./features/overlays/ControlsHelp";import{DamageOverlay} from "./features/overlays/DamageOverlay";import{DeathOverlay} from "./features/overlays/DeathOverlay";import{NightVisionOverlay} from "./features/overlays/NightVisionOverlay";import{SettingsModal} from "./features/settings/SettingsModal";import{TopStatusBar} from "./features/topbar/TopStatusBar";import{VitalsPanel} from "./features/vitals/VitalsPanel";import{RadarMinimap} from "./features/radar/RadarMinimap";import{ipcSocket} from "./services/ipcSocket";import{useGameStore} from "./store/useGameStore";export const App:React.FC=()=>{const isJoined=useGameStore((s)=>s.isJoined);useEffect(()=>{ipcSocket.connect();return ()=>ipcSocket.disconnect();},[]);useEffect(()=>{const onKeyDown=(e:KeyboardEvent)=>{const tag=(e.target as HTMLElement)?.tagName;const st=useGameStore.getState();if (!st.isJoined||tag==="INPUT"||tag==="TEXTAREA"||st.isChatOpen)
-return;if (e.code==="Escape"){if (st.isMapOpen) st.setMapOpen(false);else if (st.isSettingsOpen) st.setSettingsOpen(false);else if (st.deathInfo) st.dismissDeathOverlay();return;}
+import React,{useEffect,useState} from "react";import{GameCanvas3D} from "./engine/GameCanvas3D";import{ChatBox} from "./features/chat/ChatBox";import{LeaderboardModal} from "./features/leaderboard/LeaderboardModal";import{LoginScreen} from "./features/login/LoginScreen";import{WorldMapModal} from "./features/map/WorldMapModal";import{CombatFeed} from "./features/overlays/CombatFeed";import{ControlsHelp} from "./features/overlays/ControlsHelp";import{DamageOverlay} from "./features/overlays/DamageOverlay";import{DeathOverlay} from "./features/overlays/DeathOverlay";import{NightVisionOverlay} from "./features/overlays/NightVisionOverlay";import{SettingsModal} from "./features/settings/SettingsModal";import{TuningStudioPanel} from "./features/tuning/TuningStudioPanel";import{TopStatusBar} from "./features/topbar/TopStatusBar";import{QuestTracker} from "./features/quests/QuestTracker";import{NestPanel} from "./features/nesting/NestPanel";import{EvolutionOverlay} from "./features/vitals/EvolutionOverlay";import{ActionBar} from "./features/vitals/ActionBar";import{VitalsPanel} from "./features/vitals/VitalsPanel";import{RadarMinimap} from "./features/radar/RadarMinimap";import{ipcSocket} from "./services/ipcSocket";import{useGameStore} from "./store/useGameStore";export const App:React.FC=()=>{const isJoined=useGameStore((s)=>s.isJoined);const [tuningOpen,setTuningOpen]=useState(false);useEffect(()=>{const onToggleTuning=()=>setTuningOpen((v)=>!v);window.addEventListener("toggle-tuning-studio",onToggleTuning);return ()=>window.removeEventListener("toggle-tuning-studio",onToggleTuning);},[]);useEffect(()=>{ipcSocket.connect();return ()=>ipcSocket.disconnect();},[]);useEffect(()=>{const onKeyDown=(e:KeyboardEvent)=>{const tag=(e.target as HTMLElement)?.tagName;const st=useGameStore.getState();if (!st.isJoined||tag==="INPUT"||tag==="TEXTAREA"||st.isChatOpen)
+return;if (e.code==="F8"&&!e.repeat){e.preventDefault();setTuningOpen((v)=>!v);return;}
+if (e.code==="Escape"){if (st.isMapOpen) st.setMapOpen(false);else if (st.isSettingsOpen) st.setSettingsOpen(false);else if (st.showLeaderboard) st.setShowLeaderboard(false);else if (st.deathInfo) st.dismissDeathOverlay();else st.setSettingsOpen(true,"graphics");return;}
 if (e.code==="KeyM"&&!e.repeat&&!st.isSettingsOpen){e.preventDefault();st.toggleMapOpen();return;}
+if (e.code==="KeyP"&&!e.repeat&&!st.isSettingsOpen&&!st.isMapOpen){e.preventDefault();st.setShowLeaderboard(!st.showLeaderboard);return;}
 if (e.code==="Tab"){e.preventDefault();st.setShowLeaderboard(true);return;}
-if (e.code==="Enter"&&!e.repeat&&!st.isMapOpen&&!st.isSettingsOpen){e.preventDefault();st.setChatOpen(true);}};const onKeyUp=(e:KeyboardEvent)=>{if (e.code==="Tab"){useGameStore.getState().setShowLeaderboard(false);}};const onBlur=()=>{useGameStore.getState().setShowLeaderboard(false);};window.addEventListener("keydown",onKeyDown);window.addEventListener("keyup",onKeyUp);window.addEventListener("blur",onBlur);return ()=>{window.removeEventListener("keydown",onKeyDown);window.removeEventListener("keyup",onKeyUp);window.removeEventListener("blur",onBlur);};},[]);return (<div style={{width:"100vw",height:"100vh",position:"relative",overflow:"hidden",background:"#040912",}}><GameCanvas3D/>{!isJoined ? (<LoginScreen/>) :(<div style={{position:"fixed",inset:0,pointerEvents:"none",color:"#fff",zIndex:10,}}><NightVisionOverlay/><DamageOverlay/><TopStatusBar/><ChatBox/><CombatFeed/><ControlsHelp/><VitalsPanel/><RadarMinimap/><WorldMapModal/><LeaderboardModal/><DeathOverlay/><SettingsModal/></div>)}</div>);};export default App;
+if (e.code==="Enter"&&!e.repeat&&!st.isMapOpen&&!st.isSettingsOpen){e.preventDefault();st.setChatOpen(true);}};const onKeyUp=(e:KeyboardEvent)=>{if (e.code==="Tab"){useGameStore.getState().setShowLeaderboard(false);}};const onBlur=()=>{useGameStore.getState().setShowLeaderboard(false);};window.addEventListener("keydown",onKeyDown);window.addEventListener("keyup",onKeyUp);window.addEventListener("blur",onBlur);return ()=>{window.removeEventListener("keydown",onKeyDown);window.removeEventListener("keyup",onKeyUp);window.removeEventListener("blur",onBlur);};},[]);return (<div style={{width:"100vw",height:"100vh",position:"relative",overflow:"hidden",background:"#040912",}}><GameCanvas3D/>{!isJoined ? (<LoginScreen/>) :(<div style={{position:"fixed",inset:0,pointerEvents:"none",color:"#fff",zIndex:10,}}><NightVisionOverlay/><DamageOverlay/><TopStatusBar/><QuestTracker/><ChatBox/><CombatFeed/><ControlsHelp/><EvolutionOverlay/><NestPanel/><VitalsPanel/><ActionBar/><RadarMinimap/><WorldMapModal/><LeaderboardModal/><DeathOverlay/><SettingsModal/><TuningStudioPanel isOpen={tuningOpen} onClose={()=>setTuningOpen(false)}/></div>)}</div>);};export default App;
 ```
-### `client_v2/web/src/main.tsx` | 249B | 2026-11-27 00:24:43
+### `web/src/main.tsx` | 285B | 2026-12-11 22:54:00
 ```tsx
-import{StrictMode} from "react";import{createRoot} from "react-dom/client";import "./styles/global.css";import App from "./App";createRoot(document.getElementById("root")!).render(<StrictMode><App/></StrictMode>,);
+import{StrictMode} from "react";import{createRoot} from "react-dom/client";import "./styles/global.css";import "./styles/primalTheme.css";import App from "./App";createRoot(document.getElementById("root")!).render(<StrictMode><App/></StrictMode>,);
 ```
-### `client_v2/web/src/vite-env.d.ts` | 166B | 2026-12-04 00:20:38
+### `web/src/vite-env.d.ts` | 166B | 2026-12-04 00:20:38
 ```typescript
 /// <reference types="vite/client" />
 interface ImportMetaEnv{readonly VITE_WS_URL?:string;}
 interface ImportMeta{readonly env:ImportMetaEnv;}
 ```
-### `client_v2/web/src/config/species.ts` | 548B | 2026-11-27 00:13:04
+### `web/src/config/genetics.ts` | 2348B | 2026-12-07 15:58:36
+```typescript
+import type{PlayerData} from "../types";export interface ClientGeneticModifiers{speedMult:number;staminaDrainMult:number;nightVisionBonus:number;}
+export function getPlayerModifiers(player?:PlayerData):ClientGeneticModifiers{let speedMult=1.0;let staminaDrainMult=1.0;let nightVisionBonus=0;if (!player){return{speedMult,staminaDrainMult,nightVisionBonus};}
+const gen=player.generation??1;if (gen > 1){const steps=Math.min(5,gen) - 1;staminaDrainMult-=steps * 0.03;speedMult+=steps * 0.02;}
+if (player.traits){for (const t of player.traits){if (t.key==="wind_step") speedMult+=t.value;if (t.key==="deep_lung") staminaDrainMult-=t.value;}}
+if (player.dualMods){for (const id of player.dualMods){if (id==="night_stalker"){nightVisionBonus+=0.4;speedMult+=0.08;} else if (id==="agile_frame"){speedMult+=0.12;staminaDrainMult-=0.15;} else if (id==="ancient_armor"){speedMult-=0.1;} else if (id==="silent_thief"){staminaDrainMult-=0.25;}}}
+if (player.carryingKind){speedMult*=0.92;}
+return{speedMult:Math.max(0.6,speedMult),staminaDrainMult:Math.max(0.4,staminaDrainMult),nightVisionBonus,};}
+export function formatMutationsKey(mutations?:string[]):string{if (!mutations||mutations.length===0) return "";return [...mutations].sort().join(",");}
+export const MUTATION_LABELS:Record< string,{label:string;bg:string;color:string}>={albino:{label:"Bạch Tạng",bg:"rgba(248, 250, 252, 0.2)",color:"#f8fafc"},melanistic:{label:"Hắc Hóa",bg:"rgba(30, 41, 59, 0.85)",color:"#94a3b8"},glimmer:{label:"Ánh Kim",bg:"rgba(234, 179, 8, 0.22)",color:"#fde047"},glowtail:{label:"Đuôi Phát Quang",bg:"rgba(56, 189, 248, 0.22)",color:"#7dd3fc"},bloodmoon:{label:"Trăng Máu",bg:"rgba(220, 38, 38, 0.28)",color:"#fca5a5"},};export const DUAL_MOD_LABELS:Record<string,string>={frenzy:"Cuồng Nộ",night_stalker:"Thợ Săn Đêm",agile_frame:"Khung Xương Nhẹ",ancient_armor:"Giáp Cổ Đại",silent_thief:"Kẻ Trộm Lặng Lẽ",};
+```
+### `web/src/config/species.ts` | 548B | 2026-11-27 00:13:04
 ```typescript
 import rawSpecies from "../../../shared/species.json";import type{DinoSpec} from "../types";const speciesList=rawSpecies as DinoSpec[];export const DINOSAURS:Record<string,DinoSpec>=Object.fromEntries(speciesList.map((s)=>[s.id.toLowerCase(),s]),);export const DINO_LIST:DinoSpec[]=speciesList;export function getDinoSpec(modelId?:string):DinoSpec{if (modelId){const found=DINOSAURS[modelId.toLowerCase()];if (found) return found;}
 return DINOSAURS["trex"]||speciesList[0];}
 ```
-### `client_v2/web/src/config/world.ts` | 2145B | 2026-11-27 00:13:13
+### `web/src/config/world.ts` | 2145B | 2026-11-27 00:13:13
 ```typescript
 import rawWorld from "../../../shared/world_config.json";import type{WorldConfig} from "../types";export const WORLD_CONFIG:WorldConfig=rawWorld as WorldConfig;function clamp(v:number,minV:number,maxV:number):number{return v < minV ? minV :v > maxV ? maxV :v;}
 export function getTerrainHeight(x:number,z:number):number{const cfg=WORLD_CONFIG;const distOrigin=Math.hypot(x,z);let hills=Math.sin(x * 0.011) * Math.cos(z * 0.011) * 11.0 + Math.sin(x * 0.024 + z * 0.017) * 4.5 + Math.cos(x * 0.0055 - z * 0.0065) * 9.0;const dPeak1=Math.hypot(x - 210,z - 170);if (dPeak1 < 120){const t=1 - dPeak1 / 120;hills+=t * t * 34;}
@@ -367,32 +242,33 @@ if (distOrigin > 370){const angle=Math.atan2(z,x);const edgeT=(distOrigin - 370)
 return h;}
 export function isInsideLake(x:number,z:number):boolean{const cfg=WORLD_CONFIG;return (Math.hypot(x - cfg.oasisX,z - cfg.oasisZ)<=cfg.oasisRadius + 4||Math.hypot(x - cfg.highlandLakeX,z - cfg.highlandLakeZ)<=cfg.highlandLakeRadius + 5);}
 ```
-### `client_v2/web/src/engine/GameCanvas3D.tsx` | 12862B | 2026-12-04 23:43:56
+### `web/src/engine/GameCanvas3D.tsx` | 14116B | 2026-12-12 15:55:49
 ```tsx
-import React,{useEffect,useRef} from "react";import * as THREE from "three";import{localEngineMutable,worldTimeMutable} from "../store/mutableCache";import{useGameStore} from "../store/useGameStore";import{createAssetLoaders} from "./assetLoader";import{OrbitCameraController} from "./controller/orbitCamera";import{PlayerInputController} from "./controller/playerInput";import{PlayerMovementController} from "./controller/playerMovement";import{DinoEntityManager} from "./entities/dinoEntities";import{WorldItemsManager} from "./entities/worldItems";import{HighQualityPostPipeline} from "./postProcessing";import{prewarmScenePipelines} from "./prewarm";import{createGameRenderer,shadowTypeForQuality,targetPixelRatio,} from "./rendererFactory";import{CombatFxManager} from "./vfx/combatFx";import{ScentFxManager} from "./vfx/scentFx";import{WeatherFxManager} from "./vfx/weatherFx";import{floatingOrigin} from "./floatingOrigin";import{loadWorldMathEngine} from "./wasmBridge";import{WorldManager} from "./world/worldManager";export const GameCanvas3D:React.FC=()=>{const containerRef=useRef<HTMLDivElement>(null);const perfRef=useRef<HTMLDivElement>(null);useEffect(()=>{const container=containerRef.current;if (!container) return;let disposed=false;let rafId=0;let cleanupFn:(()=>void) | null=null;const boot=async ()=>{let appliedQuality=useGameStore.getState().graphicsQuality;const [math,created]=await Promise.all([loadWorldMathEngine(),createGameRenderer(appliedQuality),]);if (disposed){created.renderer.dispose();return;}
+import React,{useEffect,useRef} from "react";import * as THREE from "three";import{subscribeLiveTuning} from "../store/liveTuning";import{localEngineMutable,worldTimeMutable} from "../store/mutableCache";import{useGameStore} from "../store/useGameStore";import{createAssetLoaders} from "./assetLoader";import{OrbitCameraController} from "./controller/orbitCamera";import{PlayerInputController} from "./controller/playerInput";import{PlayerMovementController} from "./controller/playerMovement";import{DinoEntityManager} from "./entities/dinoEntities";import{WorldItemsManager} from "./entities/worldItems";import{HighQualityPostPipeline} from "./postProcessing";import{prewarmScenePipelines} from "./prewarm";import{createGameRenderer,shadowTypeForQuality,targetPixelRatio,} from "./rendererFactory";import{CombatFxManager} from "./vfx/combatFx";import{ScentFxManager} from "./vfx/scentFx";import{WeatherFxManager} from "./vfx/weatherFx";import{floatingOrigin} from "./floatingOrigin";import{loadWorldMathEngine} from "./wasmBridge";import{WorldManager} from "./world/worldManager";export const GameCanvas3D:React.FC=()=>{const containerRef=useRef<HTMLDivElement>(null);const perfRef=useRef<HTMLDivElement>(null);useEffect(()=>{const container=containerRef.current;if (!container) return;let disposed=false;let rafId=0;let cleanupFn:(()=>void) | null=null;const boot=async ()=>{let appliedQuality=useGameStore.getState().graphicsQuality;const [math,created]=await Promise.all([loadWorldMathEngine(),createGameRenderer(appliedQuality),]);if (disposed){created.renderer.dispose();return;}
 const{renderer,backendLabel,gpuName}=created;renderer.domElement.style.display="block";renderer.domElement.style.width="100%";renderer.domElement.style.height="100%";container.appendChild(renderer.domElement);const wasmLabel=math.isWasm ? "WASM" :"TS";const scene=new THREE.Scene();const camera=new THREE.PerspectiveCamera(45,window.innerWidth / Math.max(1,window.innerHeight),0.35,640,);const assets=createAssetLoaders(renderer);const loader=assets.gltfLoader;const world=new WorldManager(scene,math,loader,assets.ktx2Loader,camera,renderer,appliedQuality,);const dinoEntities=new DinoEntityManager(scene,math,loader);const worldItems=new WorldItemsManager(scene,math,loader);const weatherFx=new WeatherFxManager(scene);const scentFx=new ScentFxManager(scene,math);const combatFx=new CombatFxManager(scene);const postPipeline=new HighQualityPostPipeline(renderer,scene,camera);const input=new PlayerInputController(renderer.domElement);const movement=new PlayerMovementController(math);const orbitCam=new OrbitCameraController(math);// Biên dịch sẵn toàn bộ shader TSL/WGSL trước khung hình đầu tiên
 await prewarmScenePipelines(renderer,scene,camera);if (disposed){input.detach();postPipeline.dispose();world.dispose();dinoEntities.dispose();worldItems.dispose();weatherFx.dispose();scentFx.dispose();combatFx.dispose();assets.dispose();renderer.dispose();return;}
-const onResize=()=>{const w=window.innerWidth;const h=Math.max(1,window.innerHeight);camera.aspect=w / h;camera.updateProjectionMatrix();world.onCameraProjectionChanged();renderer.setSize(w,h);};window.addEventListener("resize",onResize);let prevTime=performance.now();let elapsed=0;let dprScale=1.0;let lowFpsStreak=0;let highFpsStreak=0;let prevJoined=false;let prevModel="";let frameCount=0;let fpsWindowStart=prevTime;let lastMapRenderMs=0;const worldFocusPos=new THREE.Vector3();const renderFocusPos=new THREE.Vector3();const loop=(now:number)=>{if (disposed) return;rafId=requestAnimationFrame(loop);if (document.hidden){prevTime=now;frameCount=0;fpsWindowStart=now;return;}
-const dt=Math.min(0.1,Math.max(0.001,(now - prevTime) / 1000));prevTime=now;elapsed+=dt;const st=useGameStore.getState();if (st.graphicsQuality!==appliedQuality){appliedQuality=st.graphicsQuality;dprScale=1.0;lowFpsStreak=0;highFpsStreak=0;renderer.shadowMap.type=shadowTypeForQuality(appliedQuality);renderer.setPixelRatio(targetPixelRatio(appliedQuality));}
+const onResize=()=>{const w=window.innerWidth;const h=Math.max(1,window.innerHeight);camera.aspect=w / h;camera.updateProjectionMatrix();world.onCameraProjectionChanged();renderer.setSize(w,h);};window.addEventListener("resize",onResize);const unsubTuning=subscribeLiveTuning(()=>{dinoEntities.syncLiveTuning(appliedQuality);});let prevTime=performance.now();let elapsed=0;let dprScale=1.0;let lowFpsStreak=0;let highFpsStreak=0;let prevJoined=false;let prevModel="";let frameCount=0;let cpuMsSum=0;let fpsWindowStart=prevTime;let lastMapRenderMs=0;const worldFocusPos=new THREE.Vector3();const renderFocusPos=new THREE.Vector3();const loop=(now:number)=>{if (disposed) return;rafId=requestAnimationFrame(loop);if (document.hidden){prevTime=now;frameCount=0;cpuMsSum=0;fpsWindowStart=now;return;}
+const frameStart=performance.now();const dt=Math.min(0.1,Math.max(0.001,(now - prevTime) / 1000));prevTime=now;elapsed+=dt;const st=useGameStore.getState();if (st.graphicsQuality!==appliedQuality){appliedQuality=st.graphicsQuality;dprScale=1.0;lowFpsStreak=0;highFpsStreak=0;renderer.shadowMap.enabled=appliedQuality!=="low";renderer.shadowMap.type=shadowTypeForQuality(appliedQuality);renderer.setPixelRatio(targetPixelRatio(appliedQuality));}
 if (st.isJoined&&!prevJoined){floatingOrigin.reset();movement.resetSpawn();orbitCam.resetForSpecies(st.selectedModel);world.onOriginShifted();worldItems.invalidateOrigin();scentFx.invalidateOrigin();} else if (!st.isJoined&&prevJoined){floatingOrigin.reset();world.onOriginShifted();worldItems.invalidateOrigin();scentFx.invalidateOrigin();} else if (st.isJoined&&st.selectedModel!==prevModel){orbitCam.resetForSpecies(st.selectedModel);}
-prevJoined=st.isJoined;prevModel=st.selectedModel;const localRig=dinoEntities.ensureLocalRig(st.isJoined,st.selectedModel,st.graphicsQuality,);if (st.isJoined&&localRig){world.startPropLoading();movement.update(dt,now,localRig,input);const shift=floatingOrigin.maybeShift(movement.pos.x,movement.pos.z);if (shift.shifted){camera.position.x-=shift.dx;camera.position.z-=shift.dz;localRig.root.position.set(movement.pos.x - floatingOrigin.originX,movement.pos.y,movement.pos.z - floatingOrigin.originZ,);world.onOriginShifted();worldItems.invalidateOrigin();scentFx.invalidateOrigin();combatFx.shiftOrigin(shift.dx,shift.dz);}
+prevJoined=st.isJoined;prevModel=st.selectedModel;const localRig=dinoEntities.ensureLocalRig(st.isJoined,st.selectedModel,st.graphicsQuality,);if (st.isJoined&&localRig){world.startPropLoading();const look=orbitCam.getRelativeLook(movement.rot,input.rightMouseHeld);movement.update(dt,now,localRig,input,look.yaw,look.pitch,combatFx);if (localEngineMutable.pendingVfxEvents.length > 0&&st.myId){const mouthPos=localRig.getMouthWorldPosition(renderFocusPos);for (const ev of localEngineMutable.pendingVfxEvents){if (ev.attackerId===st.myId&&(ev.attackType==="eat"||ev.attackType==="drink")){ev.x=mouthPos.x + floatingOrigin.originX;ev.y=mouthPos.y;ev.z=mouthPos.z + floatingOrigin.originZ;}}}
+const shift=floatingOrigin.maybeShift(movement.pos.x,movement.pos.z);if (shift.shifted){camera.position.x-=shift.dx;camera.position.z-=shift.dz;localRig.root.position.set(movement.pos.x - floatingOrigin.originX,movement.pos.y,movement.pos.z - floatingOrigin.originZ,);world.onOriginShifted();worldItems.invalidateOrigin();scentFx.invalidateOrigin();combatFx.shiftOrigin(shift.dx,shift.dz);}
 orbitCam.updateInGame(dt,camera,input,movement.pos,movement.rot,st.selectedModel,movement.growth,movement.restBlend,movement.desiredAnim,st.dinoScaleMultiplier,);} else{orbitCam.updateLobby(dt,camera,input);}
 // Khi bản đồ toàn màn hình [M] đang mở, hạ render 3D xuống ~15 FPS để tiết kiệm GPU
 if (st.isMapOpen){lowFpsStreak=0;highFpsStreak=0;if (now - lastMapRenderMs < 66) return;lastMapRenderMs=now;}
 if (st.isJoined){worldFocusPos.copy(movement.pos);} else{worldFocusPos.set(camera.position.x + floatingOrigin.originX,camera.position.y,camera.position.z + floatingOrigin.originZ,);}
 const prevOx=floatingOrigin.originX;const prevOz=floatingOrigin.originZ;world.update(dt,elapsed,worldFocusPos,camera,worldTimeMutable.value,st.weather,st.graphicsQuality,st.brightness,st.nightVision,st.selectedModel,renderer,);if (floatingOrigin.originX!==prevOx||floatingOrigin.originZ!==prevOz){const dx=floatingOrigin.originX - prevOx;const dz=floatingOrigin.originZ - prevOz;if (localRig){localRig.root.position.set(movement.pos.x - floatingOrigin.originX,movement.pos.y,movement.pos.z - floatingOrigin.originZ,);}
 worldItems.invalidateOrigin();scentFx.invalidateOrigin();combatFx.shiftOrigin(dx,dz);}
-renderFocusPos.set(worldFocusPos.x - floatingOrigin.originX,worldFocusPos.y,worldFocusPos.z - floatingOrigin.originZ,);dinoEntities.syncRemotes(dt,st.myId,st.packId,worldFocusPos,camera,st.graphicsQuality,st.dinoScaleMultiplier,);worldItems.update(dt,worldFocusPos,world.effectiveFogEnd,st.mapWaypoint);weatherFx.update(dt,elapsed,renderFocusPos,st.weather,st.graphicsQuality);scentFx.update(dt,worldFocusPos,localEngineMutable.scentRemaining);combatFx.update(dt);postPipeline.render(st.graphicsQuality);frameCount++;const fpsElapsed=now - fpsWindowStart;if (fpsElapsed>=500){const nextFps=Math.round((frameCount * 1000) / fpsElapsed);frameCount=0;fpsWindowStart=now;if (!st.isMapOpen){if (nextFps < 45){lowFpsStreak++;highFpsStreak=0;if (lowFpsStreak>=3&&dprScale > 0.85){dprScale=Math.max(0.85,Math.round((dprScale - 0.05) * 100) / 100);renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);lowFpsStreak=0;}} else if (nextFps>=56){highFpsStreak++;lowFpsStreak=0;if (highFpsStreak>=4&&dprScale < 1.0){dprScale=Math.min(1.0,Math.round((dprScale + 0.05) * 100) / 100);renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);highFpsStreak=0;}} else{lowFpsStreak=0;highFpsStreak=0;}}
+renderFocusPos.set(worldFocusPos.x - floatingOrigin.originX,worldFocusPos.y,worldFocusPos.z - floatingOrigin.originZ,);dinoEntities.syncRemotes(dt,st.myId,st.packId,worldFocusPos,camera,st.graphicsQuality,st.dinoScaleMultiplier,);worldItems.update(dt,worldFocusPos,world.effectiveFogEnd,st.mapWaypoint);weatherFx.update(dt,elapsed,renderFocusPos,st.weather,st.graphicsQuality);scentFx.update(dt,worldFocusPos,localEngineMutable.scentRemaining);combatFx.update(dt,camera);postPipeline.render(st.graphicsQuality);cpuMsSum+=performance.now() - frameStart;frameCount++;const fpsElapsed=now - fpsWindowStart;if (fpsElapsed>=500){const nextFps=Math.round((frameCount * 1000) / fpsElapsed);const avgCpuMs=(cpuMsSum / Math.max(1,frameCount)).toFixed(1);frameCount=0;cpuMsSum=0;fpsWindowStart=now;if (!st.isMapOpen){if (nextFps < 45){lowFpsStreak++;highFpsStreak=0;if (lowFpsStreak>=3&&dprScale > 0.85){dprScale=Math.max(0.85,Math.round((dprScale - 0.05) * 100) / 100);renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);lowFpsStreak=0;}} else if (nextFps>=56){highFpsStreak++;lowFpsStreak=0;if (highFpsStreak>=4&&dprScale < 1.0){dprScale=Math.min(1.0,Math.round((dprScale + 0.05) * 100) / 100);renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);highFpsStreak=0;}} else{lowFpsStreak=0;highFpsStreak=0;}}
 if (st.fps!==nextFps){useGameStore.setState({fps:nextFps});}
-if (perfRef.current){const info=renderer.info.render;const drawCalls=(info as unknown as{drawCalls?:number;calls:number}).drawCalls??info.calls;const kTris=(info.triangles / 1000).toFixed(1);const effDpr=(targetPixelRatio(appliedQuality) * dprScale).toFixed(2);const fxTag=postPipeline.isPostActive ? "+POST" :"";perfRef.current.textContent=`${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | Calls: ${drawCalls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;}}};rafId=requestAnimationFrame(loop);cleanupFn=()=>{cancelAnimationFrame(rafId);window.removeEventListener("resize",onResize);floatingOrigin.reset();input.detach();postPipeline.dispose();world.dispose();dinoEntities.dispose();worldItems.dispose();weatherFx.dispose();scentFx.dispose();combatFx.dispose();assets.dispose();renderer.dispose();if (renderer.domElement.parentNode===container){container.removeChild(renderer.domElement);}};};void boot();return ()=>{disposed=true;cleanupFn?.();};},[]);return (<><div ref={containerRef} style={{position:"fixed",inset:0,zIndex:0,pointerEvents:"auto",}}/><div ref={perfRef} style={{position:"fixed",left:"12px",bottom:"4px",zIndex:25,pointerEvents:"none",fontSize:"10.5px",fontFamily:"ui-monospace, Consolas, monospace",color:"#a7f3d0",background:"rgba(2, 6, 23, 0.72)",padding:"2px 8px",borderRadius:"6px",}}/></>);};
+if (perfRef.current){const info=renderer.info.render;const drawCalls=(info as unknown as{drawCalls?:number;calls:number}).drawCalls??info.calls;const kTris=(info.triangles / 1000).toFixed(1);const effDpr=(targetPixelRatio(appliedQuality) * dprScale).toFixed(2);const fxTag=postPipeline.isPostActive ? "+POST" :"";perfRef.current.textContent=`${backendLabel}+${wasmLabel}${fxTag} | ${nextFps} FPS | CPU: ${avgCpuMs}ms | Calls: ${drawCalls} | Tris: ${kTris}k | ${appliedQuality.toUpperCase()} (${effDpr}x) | ${gpuName}`;}}};rafId=requestAnimationFrame(loop);cleanupFn=()=>{cancelAnimationFrame(rafId);unsubTuning();window.removeEventListener("resize",onResize);floatingOrigin.reset();input.detach();postPipeline.dispose();world.dispose();dinoEntities.dispose();worldItems.dispose();weatherFx.dispose();scentFx.dispose();combatFx.dispose();assets.dispose();renderer.dispose();if (renderer.domElement.parentNode===container){container.removeChild(renderer.domElement);}};};void boot();return ()=>{disposed=true;cleanupFn?.();};},[]);return (<><div ref={containerRef} style={{position:"fixed",inset:0,zIndex:0,pointerEvents:"auto",}}/><div ref={perfRef} style={{position:"fixed",left:"12px",bottom:"4px",zIndex:25,pointerEvents:"none",fontSize:"10.5px",fontFamily:"ui-monospace, Consolas, monospace",color:"#a7f3d0",background:"rgba(2, 6, 23, 0.72)",padding:"2px 8px",borderRadius:"6px",}}/></>);};
 ```
-### `client_v2/web/src/engine/assetLoader.ts` | 1192B | 2026-11-30 18:44:56
+### `web/src/engine/assetLoader.ts` | 1192B | 2026-12-12 15:55:49
 ```typescript
 import{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import{KTX2Loader} from "three/examples/jsm/loaders/KTX2Loader.js";import{MeshoptDecoder} from "three/examples/jsm/libs/meshopt_decoder.module.js";import type{GameRenderer} from "./rendererFactory";export interface AssetLoaderBundle{readonly gltfLoader:GLTFLoader;readonly ktx2Loader:KTX2Loader;dispose():void;}
 /** * Bộ nạp tài nguyên 3D tương thích WebGPURenderer (cả backend WebGPU lẫn WebGL2 fallback): * - Giải nén hình học Meshopt (EXT_meshopt_compression). * - Giải nén texture KTX2 (Basis Universal) thẳng vào VRAM phần cứng. */
 export function createAssetLoaders(renderer:GameRenderer):AssetLoaderBundle{const ktx2Loader=new KTX2Loader();ktx2Loader.setTranscoderPath("/basis/");ktx2Loader.detectSupport(renderer as unknown as Parameters<KTX2Loader["detectSupport"]>[0]);const gltfLoader=new GLTFLoader();gltfLoader.setKTX2Loader(ktx2Loader);gltfLoader.setMeshoptDecoder(MeshoptDecoder);return{gltfLoader,ktx2Loader,dispose:()=>{ktx2Loader.dispose();},};}
 ```
-### `client_v2/web/src/engine/floatingOrigin.ts` | 2219B | 2026-12-04 14:15:03
+### `web/src/engine/floatingOrigin.ts` | 2219B | 2026-12-04 14:15:03
 ```typescript
 import * as THREE from "three";import{uniform} from "three/tsl";import{WORLD_CONFIG} from "../config/world";export const SHIFT_THRESHOLD=1024;export const SNAP_STEP=64;export interface FloatingOriginShiftResult{shifted:boolean;dx:number;dz:number;}
 /** * Quản lý Floating Origin (tọa độ Render Space nằm trong ±1024m quanh gốc để giữ độ chính xác float32), * trong khi toàn bộ logic game, vật lý WASM, mạng WS và bản đồ giữ nguyên World Space float64. */
@@ -406,7 +282,7 @@ this.originX=nextX;this.originZ=nextZ;this.uOriginOffset.value.set(nextX,nextZ);
 public reset():void{this.originX=0;this.originZ=0;this.uOriginOffset.value.set(0,0);}}
 export const floatingOrigin=new FloatingOriginManager();
 ```
-### `client_v2/web/src/engine/postProcessing.ts` | 3497B | 2026-12-03 22:16:07
+### `web/src/engine/postProcessing.ts` | 3497B | 2026-12-03 22:16:07
 ```typescript
 import * as THREE from "three";import{directionToColor,float,mix,mrt,normalView,output,pass,vec4,} from "three/tsl";import{RenderPipeline} from "three/webgpu";import{bloom} from "three/examples/jsm/tsl/display/BloomNode.js";import{ao} from "three/examples/jsm/tsl/display/GTAONode.js";import type{GraphicsQuality} from "../types";import type{GameRenderer} from "./rendererFactory";export class HighQualityPostPipeline{private readonly renderer:GameRenderer;private readonly scene:THREE.Scene;private readonly camera:THREE.PerspectiveCamera;private pipeline:RenderPipeline | null=null;private failed=false;private active=false;constructor(renderer:GameRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera,){this.renderer=renderer;this.scene=scene;this.camera=camera;}
 public get isPostActive():boolean{return this.active;}
@@ -418,28 +294,28 @@ public render(quality:GraphicsQuality):void{if (quality==="high"&&this.ensureIni
 this.active=false;this.renderer.render(this.scene,this.camera);}
 public dispose():void{this.active=false;if (this.pipeline){const disposable=this.pipeline as unknown as{dispose?:()=>void};disposable.dispose?.();this.pipeline=null;}}}
 ```
-### `client_v2/web/src/engine/prewarm.ts` | 1472B | 2026-12-03 22:15:57
+### `web/src/engine/prewarm.ts` | 1472B | 2026-12-03 22:15:57
 ```typescript
 import * as THREE from "three";import type{GameRenderer} from "./rendererFactory";interface SavedVisibility{obj:THREE.Object3D;visible:boolean;frustumCulled:boolean;}
 /** * Biên dịch trước (Pre-warm) toàn bộ pipeline WGSL/GLSL trong cảnh lúc đang ở màn hình chờ * bằng `renderer.compileAsync`, loại bỏ hiện tượng giật 1 nhịp khi trời chuyển mưa/bão, * ban đêm có đom đóm hoặc lần đầu xuất hiện hạt combat. */
 export async function prewarmScenePipelines(renderer:GameRenderer,scene:THREE.Scene,camera:THREE.PerspectiveCamera,):Promise<void>{const saved:SavedVisibility[]=[];scene.traverse((obj)=>{if (!obj.visible||obj.frustumCulled){saved.push({obj,visible:obj.visible,frustumCulled:obj.frustumCulled,});obj.visible=true;obj.frustumCulled=false;}});try{const t0=performance.now();await renderer.compileAsync(scene,camera);const ms=Math.round(performance.now() - t0);console.log(`[Prewarm] Đã biên dịch sẵn shader pipeline trong ${ms}ms.`);} catch (err){console.warn("[Prewarm] Bỏ qua lỗi pre-warm shader:",err);} finally{for (let i=0;i < saved.length;i++){const s=saved[i];s.obj.visible=s.visible;s.obj.frustumCulled=s.frustumCulled;}}}
 ```
-### `client_v2/web/src/engine/rendererFactory.ts` | 3310B | 2026-12-04 22:57:52
+### `web/src/engine/rendererFactory.ts` | 3316B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import{WebGPURenderer} from "three/webgpu";import type{GraphicsQuality} from "../types";export type GameRenderer=WebGPURenderer;export interface CreatedRenderer{readonly renderer:GameRenderer;readonly isWebGpu:boolean;readonly backendLabel:"WebGPU" | "WebGL2";readonly gpuName:string;}
 interface InternalBackend{isWebGPUBackend?:boolean;adapter?:{info?:{description?:string;device?:string;vendor?:string};};gl?:WebGL2RenderingContext;}
-export function targetPixelRatio(quality:GraphicsQuality):number{const dpr=window.devicePixelRatio||1;if (quality==="low") return Math.min(dpr,1.0);if (quality==="medium") return Math.min(dpr,1.5);return Math.min(dpr,2.0);}
+export function targetPixelRatio(quality:GraphicsQuality):number{const dpr=window.devicePixelRatio||1;if (quality==="low") return 1.0;if (quality==="medium") return Math.min(dpr,1.25);return Math.min(dpr,1.5);}
 export function shadowTypeForQuality(quality:GraphicsQuality):THREE.ShadowMapType{// Từ Three.js r186+, WebGPURenderer dùng PCFShadowMap (đã hỗ trợ bóng mềm) thay cho PCFSoftShadowMap
 return quality==="low" ? THREE.BasicShadowMap :THREE.PCFShadowMap;}
 function detectGpuLabel(renderer:GameRenderer):{isWebGpu:boolean;gpuName:string;}{const backend=(renderer as unknown as{backend?:InternalBackend}).backend;const isWebGpu=backend?.isWebGPUBackend===true;if (isWebGpu){const info=backend?.adapter?.info;const raw=info?.description||info?.device||info?.vendor||"WebGPU Hardware";return{isWebGpu:true,gpuName:raw.length > 44 ? `${raw.slice(0, 44)}...` :raw,};}
 const gl=backend?.gl;if (gl){const ext=gl.getExtension("WEBGL_debug_renderer_info");if (ext){const raw=String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL)||"WebGL2 GPU");return{isWebGpu:false,gpuName:raw.length > 44 ? `${raw.slice(0, 44)}...` :raw,};}}
 return{isWebGpu:false,gpuName:"WebGL2 GPU"};}
 /** * Khởi tạo WebGPURenderer (tự động dùng WebGPU nếu trình duyệt hỗ trợ, tự fallback sang WebGL2 nếu máy cũ). * Có thể ép chế độ WebGL2 bằng query `?webgl=1` để so sánh hiệu năng trực tiếp. */
-export async function createGameRenderer(initialQuality:GraphicsQuality,):Promise<CreatedRenderer>{const params=typeof window!=="undefined" ? new URLSearchParams(window.location.search) :null;const forceWebGL=params?.get("webgl")==="1";const renderer=new WebGPURenderer({antialias:false,powerPreference:"high-performance",forceWebGL,});await renderer.init();renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;renderer.shadowMap.enabled=true;renderer.shadowMap.type=shadowTypeForQuality(initialQuality);renderer.setPixelRatio(targetPixelRatio(initialQuality));renderer.setSize(window.innerWidth,window.innerHeight);const{isWebGpu,gpuName}=detectGpuLabel(renderer);const backendLabel=isWebGpu ? "WebGPU" :"WebGL2";console.log(`[Renderer] Đang chạy backend ${backendLabel} (${gpuName})`);return{renderer,isWebGpu,backendLabel,gpuName};}
+export async function createGameRenderer(initialQuality:GraphicsQuality,):Promise<CreatedRenderer>{const params=typeof window!=="undefined" ? new URLSearchParams(window.location.search) :null;const forceWebGL=params?.get("webgl")==="1";const renderer=new WebGPURenderer({antialias:false,powerPreference:"high-performance",forceWebGL,});await renderer.init();renderer.outputColorSpace=THREE.SRGBColorSpace;renderer.toneMapping=THREE.ACESFilmicToneMapping;renderer.toneMappingExposure=1.25;renderer.shadowMap.enabled=initialQuality!=="low";renderer.shadowMap.type=shadowTypeForQuality(initialQuality);renderer.setPixelRatio(targetPixelRatio(initialQuality));renderer.setSize(window.innerWidth,window.innerHeight);const{isWebGpu,gpuName}=detectGpuLabel(renderer);const backendLabel=isWebGpu ? "WebGPU" :"WebGL2";console.log(`[Renderer] Đang chạy backend ${backendLabel} (${gpuName})`);return{renderer,isWebGpu,backendLabel,gpuName};}
 ```
-### `client_v2/web/src/engine/wasmBridge.ts` | 10825B | 2026-12-04 21:12:17
+### `web/src/engine/wasmBridge.ts` | 11546B | 2026-12-11 22:54:00
 ```typescript
-import{localEngineMutable} from "../store/mutableCache";import{FallbackTsWorldEngine} from "./wasmFallback";import type{IWorldMathEngine,RawRustEngine} from "./wasmTypes";import{ChunkTreeCollider} from "./world/treeCollision";export type{IWorldMathEngine} from "./wasmTypes";interface WasmModuleShape{default:()=>Promise<unknown>;WorldEngine:new ()=>RawRustEngine;}
+import{localEngineMutable} from "../store/mutableCache";import{FallbackTsWorldEngine} from "./wasmFallback";import type{IWorldMathEngine,RawRustEngine} from "./wasmTypes";import{BroadleafTreeCollider,ChunkTreeCollider} from "./world/treeCollision";export type{IWorldMathEngine} from "./wasmTypes";interface WasmModuleShape{default:()=>Promise<unknown>;WorldEngine:new ()=>RawRustEngine;}
 const wasmLoaders=import.meta.glob("../wasm-pkg/dino_wasm_core.js");let cachedPromise:Promise<IWorldMathEngine> | null=null;let loadedEngine:IWorldMathEngine | null=null;export function getLoadedWorldMathEngine():IWorldMathEngine | null{return loadedEngine;}
 export function loadWorldMathEngine():Promise<IWorldMathEngine>{if (!cachedPromise){cachedPromise=initEngine().then((eng)=>{loadedEngine=eng;return eng;});}
 return cachedPromise;}
@@ -447,10 +323,11 @@ async function initEngine():Promise<IWorldMathEngine>{const loader=wasmLoaders["
 return wrapped;} catch (err){console.warn("[Engine] Lỗi nạp Rust WASM, chuyển sang fallback TS:",err);}}
 const fallback=new FallbackTsWorldEngine();if (Number.isFinite(localEngineMutable.worldSeed)){fallback.set_world_seed(localEngineMutable.worldSeed);}
 return fallback;}
-function wrapRustEngine(inner:RawRustEngine):IWorldMathEngine{const hasChunks=typeof inner.build_terrain_chunk==="function";const hasMinimap=typeof inner.build_minimap_rgba==="function";const hasMeshOpt=typeof inner.simplify_env_mesh==="function";const hasStaticChunks=typeof inner.prop_chunk_grid==="function";const hasResolve3d=typeof inner.resolve_entity_pos_3d==="function";const hasPoseTilt=typeof inner.resolve_entity_pose_3d==="function";const hasGrassWrap=typeof inner.wrap_grass_field==="function"&&inner.wrap_grass_field.length>=11;const hasGpuExports=typeof inner.copy_heightfield==="function"&&typeof inner.write_all_layer_matrices==="function"&&typeof inner.write_all_layer_bounds==="function";const hasInfiniteWorld=typeof inner.build_infinite_terrain_chunk==="function"&&typeof inner.set_world_seed==="function";const hasChunkLocalCoords=typeof inner.has_chunk_local_coords==="function"&&Boolean(inner.has_chunk_local_coords());const hasMinimapRegion=typeof inner.build_minimap_region_rgba==="function";const hasMultiTrunkCollision=typeof inner.has_multi_trunk_collision==="function"&&Boolean(inner.has_multi_trunk_collision());const treeCollider=!hasMultiTrunkCollision&&typeof inner.build_chunk_props==="function"&&typeof inner.take_chunk_layer_matrices==="function" ? new ChunkTreeCollider(()=>typeof inner.get_world_seed==="function" ? Number(inner.get_world_seed()) :localEngineMutable.worldSeed,(cx,cz)=>inner.build_chunk_props?.(cx,cz),(layerId)=>inner.take_chunk_layer_matrices?.(layerId)??new Float32Array(0),hasChunkLocalCoords,) :null;const treePushBuf=new Float64Array(2);const resolveWithTrees=(r:number,out:Float64Array,reResolve:(px:number,pz:number)=>void,)=>{if (treeCollider&&treeCollider.resolve(out[0],out[2],r,treePushBuf)){reResolve(treePushBuf[0],treePushBuf[1]);if (treeCollider.resolve(out[0],out[2],r,treePushBuf)){out[0]=treePushBuf[0];out[2]=treePushBuf[1];out[1]=Math.max(out[1],inner.get_entity_ground_height(out[0],out[2]),);}}};return{isWasm:true,hasMeshOpt,hasMinimap,hasStaticChunks,hasPoseTilt,hasGrassWrap,hasGpuExports,hasInfiniteWorld,hasChunkLocalCoords,hasMinimapRegion,set_world_seed:(seed)=>{if (typeof inner.set_world_seed==="function"){try{inner.set_world_seed(BigInt(Math.trunc(seed)));} catch{inner.set_world_seed(seed);}}},get_world_seed:()=>typeof inner.get_world_seed==="function" ? Number(inner.get_world_seed()) :localEngineMutable.worldSeed,build_terrain:()=>inner.build_terrain(),build_terrain_chunk:(cx,cz,grid)=>hasChunks&&inner.build_terrain_chunk ? inner.build_terrain_chunk(cx,cz,grid) :inner.build_terrain(),build_infinite_terrain_chunk:(cx,cz,segs,skirtDepth)=>hasInfiniteWorld&&inner.build_infinite_terrain_chunk ? inner.build_infinite_terrain_chunk(cx,cz,segs,skirtDepth) :0,take_terrain_positions:()=>inner.take_terrain_positions(),take_terrain_normals:()=>inner.take_terrain_normals(),take_terrain_uvs:()=>inner.take_terrain_uvs(),take_terrain_colors:()=>inner.take_terrain_colors(),take_terrain_biome_weights:()=>inner.take_terrain_biome_weights?.()??new Float32Array(0),take_terrain_min_height:()=>inner.take_terrain_min_height?.()??0,take_terrain_indices:()=>inner.take_terrain_indices(),build_chunk_props:(cx,cz)=>{inner.build_chunk_props?.(cx,cz);},take_chunk_layer_matrices:(layerId)=>inner.take_chunk_layer_matrices?.(layerId)??new Float32Array(0),get_terrain_height:(x,z)=>inner.get_terrain_height(x,z),get_mesh_terrain_height:(x,z)=>inner.get_mesh_terrain_height(x,z),get_entity_ground_height:(x,z)=>inner.get_entity_ground_height(x,z),sample_biome_id:(x,z)=>inner.sample_biome_id?.(x,z)??0,heightfield_segs:()=>inner.heightfield_segs?.()??0,copy_heightfield:()=>inner.copy_heightfield?.()??new Float32Array(0),is_under_water:(x,z)=>typeof inner.is_under_water==="function" ? inner.is_under_water(x,z) :inner.is_inside_lake(x,z),is_inside_lake:(x,z)=>inner.is_inside_lake(x,z),is_near_water:(x,z)=>inner.is_near_water(x,z),resolve_player_pos:(x,z,r,out)=>{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));},resolve_entity_pos_3d:(x,z,r,stepH,out)=>{if (hasResolve3d&&inner.resolve_entity_pos_3d){inner.resolve_entity_pos_3d(x,z,r,stepH,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pos_3d!(px,pz,r,stepH,out),);} else{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));}},resolve_entity_pose_3d:(x,z,rot,r,stepH,halfL,halfW,out)=>{if (hasPoseTilt&&inner.resolve_entity_pose_3d){inner.resolve_entity_pose_3d(x,z,rot,r,stepH,halfL,halfW,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pose_3d!(px,pz,rot,r,stepH,halfL,halfW,out),);} else{if (hasResolve3d&&inner.resolve_entity_pos_3d){inner.resolve_entity_pos_3d(x,z,r,stepH,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pos_3d!(px,pz,r,stepH,out),);} else{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));}
+function wrapRustEngine(inner:RawRustEngine):IWorldMathEngine{const hasChunks=typeof inner.build_terrain_chunk==="function";const hasMinimap=typeof inner.build_minimap_rgba==="function";const hasMeshOpt=typeof inner.simplify_env_mesh==="function";const hasStaticChunks=typeof inner.prop_chunk_grid==="function";const hasResolve3d=typeof inner.resolve_entity_pos_3d==="function";const hasPoseTilt=typeof inner.resolve_entity_pose_3d==="function";const hasGrassWrap=typeof inner.wrap_grass_field==="function"&&inner.wrap_grass_field.length>=11;const hasGpuExports=typeof inner.copy_heightfield==="function"&&typeof inner.write_all_layer_matrices==="function"&&typeof inner.write_all_layer_bounds==="function";const hasInfiniteWorld=typeof inner.build_infinite_terrain_chunk==="function"&&typeof inner.set_world_seed==="function";const hasChunkLocalCoords=typeof inner.has_chunk_local_coords==="function"&&Boolean(inner.has_chunk_local_coords());const hasMinimapRegion=typeof inner.build_minimap_region_rgba==="function";const hasMultiTrunkCollision=typeof inner.has_multi_trunk_collision==="function"&&Boolean(inner.has_multi_trunk_collision());const treeCollider=!hasMultiTrunkCollision&&typeof inner.build_chunk_props==="function"&&typeof inner.take_chunk_layer_matrices==="function" ? new ChunkTreeCollider(()=>typeof inner.get_world_seed==="function" ? Number(inner.get_world_seed()) :localEngineMutable.worldSeed,(cx,cz)=>inner.build_chunk_props?.(cx,cz),(layerId)=>inner.take_chunk_layer_matrices?.(layerId)??new Float32Array(0),hasChunkLocalCoords,) :null;const broadleafCollider=new BroadleafTreeCollider(()=>typeof inner.get_world_seed==="function" ? Number(inner.get_world_seed()) :localEngineMutable.worldSeed,(x,z)=>inner.get_terrain_height(x,z),(x,z)=>inner.sample_biome_id?.(x,z)??0,);const treePushBuf=new Float64Array(2);const resolveWithTrees=(r:number,out:Float64Array,reResolve:(px:number,pz:number)=>void,)=>{if (treeCollider&&treeCollider.resolve(out[0],out[2],r,treePushBuf)){reResolve(treePushBuf[0],treePushBuf[1]);if (treeCollider.resolve(out[0],out[2],r,treePushBuf)){out[0]=treePushBuf[0];out[2]=treePushBuf[1];out[1]=Math.max(out[1],inner.get_entity_ground_height(out[0],out[2]),);}}
+if (broadleafCollider.resolve(out[0],out[2],r,treePushBuf)){reResolve(treePushBuf[0],treePushBuf[1]);if (broadleafCollider.resolve(out[0],out[2],r,treePushBuf)){out[0]=treePushBuf[0];out[2]=treePushBuf[1];out[1]=Math.max(out[1],inner.get_entity_ground_height(out[0],out[2]),);}}};return{isWasm:true,hasMeshOpt,hasMinimap,hasStaticChunks,hasPoseTilt,hasGrassWrap,hasGpuExports,hasInfiniteWorld,hasChunkLocalCoords,hasMinimapRegion,set_world_seed:(seed)=>{if (typeof inner.set_world_seed==="function"){try{inner.set_world_seed(BigInt(Math.trunc(seed)));} catch{inner.set_world_seed(seed);}}},get_world_seed:()=>typeof inner.get_world_seed==="function" ? Number(inner.get_world_seed()) :localEngineMutable.worldSeed,build_terrain:()=>inner.build_terrain(),build_terrain_chunk:(cx,cz,grid)=>hasChunks&&inner.build_terrain_chunk ? inner.build_terrain_chunk(cx,cz,grid) :inner.build_terrain(),build_infinite_terrain_chunk:(cx,cz,segs,skirtDepth)=>hasInfiniteWorld&&inner.build_infinite_terrain_chunk ? inner.build_infinite_terrain_chunk(cx,cz,segs,skirtDepth) :0,take_terrain_positions:()=>inner.take_terrain_positions(),take_terrain_normals:()=>inner.take_terrain_normals(),take_terrain_uvs:()=>inner.take_terrain_uvs(),take_terrain_colors:()=>inner.take_terrain_colors(),take_terrain_biome_weights:()=>inner.take_terrain_biome_weights?.()??new Float32Array(0),take_terrain_min_height:()=>inner.take_terrain_min_height?.()??0,take_terrain_indices:()=>inner.take_terrain_indices(),build_chunk_props:(cx,cz)=>{inner.build_chunk_props?.(cx,cz);},take_chunk_layer_matrices:(layerId)=>inner.take_chunk_layer_matrices?.(layerId)??new Float32Array(0),get_terrain_height:(x,z)=>inner.get_terrain_height(x,z),get_mesh_terrain_height:(x,z)=>inner.get_mesh_terrain_height(x,z),get_entity_ground_height:(x,z)=>inner.get_entity_ground_height(x,z),sample_biome_id:(x,z)=>inner.sample_biome_id?.(x,z)??0,heightfield_segs:()=>inner.heightfield_segs?.()??0,copy_heightfield:()=>inner.copy_heightfield?.()??new Float32Array(0),is_under_water:(x,z)=>typeof inner.is_under_water==="function" ? inner.is_under_water(x,z) :inner.is_inside_lake(x,z),is_inside_lake:(x,z)=>inner.is_inside_lake(x,z),is_near_water:(x,z)=>inner.is_near_water(x,z),resolve_player_pos:(x,z,r,out)=>{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));},resolve_entity_pos_3d:(x,z,r,stepH,out)=>{if (hasResolve3d&&inner.resolve_entity_pos_3d){inner.resolve_entity_pos_3d(x,z,r,stepH,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pos_3d!(px,pz,r,stepH,out),);} else{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));}},resolve_entity_pose_3d:(x,z,rot,r,stepH,halfL,halfW,out)=>{if (hasPoseTilt&&inner.resolve_entity_pose_3d){inner.resolve_entity_pose_3d(x,z,rot,r,stepH,halfL,halfW,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pose_3d!(px,pz,rot,r,stepH,halfL,halfW,out),);} else{if (hasResolve3d&&inner.resolve_entity_pos_3d){inner.resolve_entity_pos_3d(x,z,r,stepH,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_entity_pos_3d!(px,pz,r,stepH,out),);} else{inner.resolve_player_pos(x,z,r,out);resolveWithTrees(r,out,(px,pz)=>inner.resolve_player_pos(px,pz,r,out));}
 out[3]=0;out[4]=0;}},sample_surface_tilt:(x,z,rot,halfL,halfW,stepH,out)=>{if (hasPoseTilt&&inner.sample_surface_tilt){inner.sample_surface_tilt(x,z,rot,halfL,halfW,stepH,out);} else{out[0]=0;out[1]=0;}},wrap_grass_field:(cx,cz,originX,originZ,span,count,forceAll,bx,bz,posScale,meta)=>hasGrassWrap&&inner.wrap_grass_field ? inner.wrap_grass_field(cx,cz,originX,originZ,span,count,forceAll,bx,bz,posScale,meta) :false,calc_growth_visual_scale:(g)=>inner.calc_growth_visual_scale(g),layer_capacity:(id)=>inner.layer_capacity(id),write_all_layer_matrices:(id,dst)=>hasGpuExports&&inner.write_all_layer_matrices ? inner.write_all_layer_matrices(id,dst) :0,write_all_layer_bounds:(id,dst)=>hasGpuExports&&inner.write_all_layer_bounds ? inner.write_all_layer_bounds(id,dst) :0,build_minimap_rgba:(pxSize)=>hasMinimap&&inner.build_minimap_rgba ? inner.build_minimap_rgba(pxSize) :null,build_minimap_region_rgba:(centerX,centerZ,span,pxSize)=>hasMinimapRegion&&inner.build_minimap_region_rgba ? inner.build_minimap_region_rgba(centerX,centerZ,span,pxSize) :null,simplify_env_mesh:(pos,norm,uv,idx,targetTris,alphaMask)=>hasMeshOpt&&inner.simplify_env_mesh ? inner.simplify_env_mesh(pos,norm,uv,idx,targetTris,alphaMask) :0,take_opt_positions:()=>inner.take_opt_positions?.()??new Float32Array(0),take_opt_normals:()=>inner.take_opt_normals?.()??new Float32Array(0),take_opt_uvs:()=>inner.take_opt_uvs?.()??new Float32Array(0),take_opt_indices:()=>inner.take_opt_indices?.()??new Uint32Array(0),prop_chunk_grid:()=>hasStaticChunks&&inner.prop_chunk_grid ? inner.prop_chunk_grid() :0,chunk_layer_count:(cx,cz,layerId)=>hasStaticChunks&&inner.chunk_layer_count ? inner.chunk_layer_count(cx,cz,layerId) :0,write_chunk_layer_matrices:(cx,cz,layerId,dst)=>hasStaticChunks&&inner.write_chunk_layer_matrices ? inner.write_chunk_layer_matrices(cx,cz,layerId,dst) :0,get_chunk_layer_bounds:(cx,cz,layerId,outBounds)=>hasStaticChunks&&inner.get_chunk_layer_bounds ? inner.get_chunk_layer_bounds(cx,cz,layerId,outBounds) :false,};}
 ```
-### `client_v2/web/src/engine/wasmFallback.ts` | 16911B | 2026-12-04 14:15:03
+### `web/src/engine/wasmFallback.ts` | 16911B | 2026-12-11 23:10:24
 ```typescript
 import{getTerrainHeight as getTerrainHeightTs,isInsideLake as isInsideLakeTs,WORLD_CONFIG,} from "../config/world";import type{IWorldMathEngine} from "./wasmTypes";export class FallbackTsWorldEngine implements IWorldMathEngine{public readonly isWasm=false;public readonly hasMeshOpt=false;public readonly hasMinimap=false;public readonly hasStaticChunks=false;public readonly hasPoseTilt=false;public readonly hasGrassWrap=false;public readonly hasGpuExports=false;public readonly hasInfiniteWorld=false;public readonly hasChunkLocalCoords=true;public readonly hasMinimapRegion=true;private worldSeed=WORLD_CONFIG.worldSeed??20261130;private positions=new Float32Array(0);private normals=new Float32Array(0);private uvs=new Float32Array(0);private colors=new Float32Array(0);private biomeWeights=new Float32Array(0);private minHeight=0;private indices=new Uint32Array(0);public set_world_seed(seed:number):void{this.worldSeed=seed;}
 public get_world_seed():number{return this.worldSeed;}
@@ -470,7 +347,7 @@ public resolve_entity_pos_3d(x:number,z:number,radius:number,_stepHeight:number,
 public resolve_entity_pose_3d(x:number,z:number,rot:number,radius:number,stepHeight:number,halfLen:number,halfWidth:number,outPose:Float64Array,):void{this.resolve_player_pos(x,z,radius,outPose);const tilt=new Float32Array(2);this.sample_surface_tilt(outPose[0],outPose[2],rot,halfLen,halfWidth,stepHeight,tilt);outPose[3]=tilt[0];outPose[4]=tilt[1];}
 public sample_surface_tilt(x:number,z:number,rot:number,halfLen:number,halfWidth:number,_stepHeight:number,outTilt:Float32Array,):void{const len=Math.max(0.5,halfLen);const wid=Math.max(0.35,halfWidth);const s=Math.sin(rot);const c=Math.cos(rot);const hf=this.get_entity_ground_height(x + s * len,z + c * len);const hb=this.get_entity_ground_height(x - s * len,z - c * len);const hl=this.get_entity_ground_height(x + c * wid,z - s * wid);const hr=this.get_entity_ground_height(x - c * wid,z + s * wid);outTilt[0]=Math.max(-0.42,Math.min(0.42,-Math.atan2(hf - hb,2 * len)));outTilt[1]=Math.max(-0.28,Math.min(0.28,Math.atan2(hl - hr,2 * wid)));}
 public wrap_grass_field():boolean{return false;}
-public calc_growth_visual_scale(growth:number):number{return 0.17 + 1.15 * Math.max(0.3,Math.min(1.35,growth));}
+public calc_growth_visual_scale(growth:number):number{return 0.12 + 1.45 * Math.max(0.25,Math.min(1.6,growth));}
 public build_terrain():void{this.build_terrain_chunk(0,0,1);}
 public build_terrain_chunk(cx:number,cz:number,gridSize:number):void{const cfg=WORLD_CONFIG;const grid=Math.max(1,gridSize);const totalSegs=Math.max(grid,cfg.terrainSegments);const ixStart=Math.floor((cx * totalSegs) / grid);const ixEnd=Math.floor(((cx + 1) * totalSegs) / grid);const izStart=Math.floor((cz * totalSegs) / grid);const izEnd=Math.floor(((cz + 1) * totalSegs) / grid);const sx=Math.max(1,ixEnd - ixStart);const sz=Math.max(1,izEnd - izStart);const vx=sx + 1;const total=vx * (sz + 1);const half=cfg.terrainSize * 0.5;const step=cfg.terrainSize / totalSegs;const eps=step * 0.5;this.positions=new Float32Array(total * 3);this.normals=new Float32Array(total * 3);this.uvs=new Float32Array(total * 2);this.colors=new Float32Array(total * 3);this.indices=new Uint32Array(sx * sz * 6);let p=0;let uIdx=0;for (let iz=izStart;iz<=izEnd;iz++){const z=iz * step - half;const v=iz / totalSegs;for (let ix=ixStart;ix<=ixEnd;ix++){const x=ix * step - half;const u=ix / totalSegs;this.positions[p]=x;this.positions[p + 1]=getTerrainHeightTs(x,z);this.positions[p + 2]=z;const nx=getTerrainHeightTs(x - eps,z) - getTerrainHeightTs(x + eps,z);const ny=2 * eps;const nz=getTerrainHeightTs(x,z - eps) - getTerrainHeightTs(x,z + eps);const inv=1 / Math.max(1e-6,Math.hypot(nx,ny,nz));this.normals[p]=nx * inv;this.normals[p + 1]=ny * inv;this.normals[p + 2]=nz * inv;this.colors[p]=0.48;this.colors[p + 1]=0.62;this.colors[p + 2]=0.42;this.uvs[uIdx++]=u;this.uvs[uIdx++]=v;p+=3;}}
 let idx=0;for (let lz=0;lz < sz;lz++){for (let lx=0;lx < sx;lx++){const a=lz * vx + lx;const b=(lz + 1) * vx + lx;const c=(lz + 1) * vx + lx + 1;const d=lz * vx + lx + 1;this.indices[idx++]=a;this.indices[idx++]=b;this.indices[idx++]=d;this.indices[idx++]=b;this.indices[idx++]=c;this.indices[idx++]=d;}}}
@@ -511,41 +388,75 @@ const modVal=((h % 8) + 8) % 8;if (modVal < 0.35&&h>=waterLevel - 0.05){r=Math.m
 const idx=(py * size + px) * 4;out[idx]=r;out[idx + 1]=g;out[idx + 2]=b;out[idx + 3]=255;}}
 return out;}
 ```
-### `client_v2/web/src/engine/wasmTypes.ts` | 4542B | 2026-12-04 21:12:17
+### `web/src/engine/wasmTypes.ts` | 4542B | 2026-12-04 21:12:17
 ```typescript
 export interface IWorldMathEngine{readonly isWasm:boolean;readonly hasMeshOpt:boolean;readonly hasMinimap:boolean;readonly hasStaticChunks:boolean;readonly hasPoseTilt:boolean;readonly hasGrassWrap:boolean;readonly hasGpuExports:boolean;readonly hasInfiniteWorld:boolean;readonly hasChunkLocalCoords:boolean;readonly hasMinimapRegion:boolean;set_world_seed(seed:number):void;get_world_seed():number;build_terrain():void;build_terrain_chunk(cx:number,cz:number,gridSize:number):void;build_infinite_terrain_chunk(cx:number,cz:number,segs:number,skirtDepth:number,):number;take_terrain_positions():Float32Array;take_terrain_normals():Float32Array;take_terrain_uvs():Float32Array;take_terrain_colors():Float32Array;take_terrain_biome_weights():Float32Array;take_terrain_min_height():number;take_terrain_indices():Uint32Array;build_chunk_props(cx:number,cz:number):void;take_chunk_layer_matrices(layerId:number):Float32Array;get_terrain_height(x:number,z:number):number;get_mesh_terrain_height(x:number,z:number):number;get_entity_ground_height(x:number,z:number):number;sample_biome_id(x:number,z:number):number;heightfield_segs():number;copy_heightfield():Float32Array;is_under_water(x:number,z:number):boolean;is_inside_lake(x:number,z:number):boolean;is_near_water(x:number,z:number):boolean;resolve_player_pos(x:number,z:number,radius:number,outXyz:Float64Array):void;resolve_entity_pos_3d(x:number,z:number,radius:number,stepHeight:number,outXyz:Float64Array,):void;resolve_entity_pose_3d(x:number,z:number,rot:number,radius:number,stepHeight:number,halfLen:number,halfWidth:number,outPose:Float64Array,):void;sample_surface_tilt(x:number,z:number,rot:number,halfLen:number,halfWidth:number,stepHeight:number,outTilt:Float32Array,):void;wrap_grass_field(cx:number,cz:number,originX:number,originZ:number,fieldSpan:number,activeCount:number,forceAll:boolean,baseX:Float32Array,baseZ:Float32Array,posScale:Float32Array,meta:Float32Array,):boolean;calc_growth_visual_scale(growth:number):number;layer_capacity(layerId:number):number;write_all_layer_matrices(layerId:number,dst:Float32Array):number;write_all_layer_bounds(layerId:number,dst:Float32Array):number;build_minimap_rgba(pxSize:number):Uint8Array | null;build_minimap_region_rgba(centerX:number,centerZ:number,span:number,pxSize:number,):Uint8Array | null;simplify_env_mesh(positions:Float32Array,normals:Float32Array,uvs:Float32Array,indices:Uint32Array,targetTris:number,alphaMask:boolean,):number;take_opt_positions():Float32Array;take_opt_normals():Float32Array;take_opt_uvs():Float32Array;take_opt_indices():Uint32Array;prop_chunk_grid():number;chunk_layer_count(cx:number,cz:number,layerId:number):number;write_chunk_layer_matrices(cx:number,cz:number,layerId:number,dst:Float32Array):number;get_chunk_layer_bounds(cx:number,cz:number,layerId:number,outBounds:Float32Array):boolean;}
 export type RawRustEngine=Partial< Omit<IWorldMathEngine,"set_world_seed" | "get_world_seed"> > &{set_world_seed?:(seed:bigint | number)=>void;get_world_seed?:()=>bigint | number;has_chunk_local_coords?:()=>boolean;has_multi_trunk_collision?:()=>boolean;build_terrain:()=>void;take_terrain_positions:()=>Float32Array;take_terrain_normals:()=>Float32Array;take_terrain_uvs:()=>Float32Array;take_terrain_colors:()=>Float32Array;take_terrain_indices:()=>Uint32Array;get_terrain_height:(x:number,z:number)=>number;get_mesh_terrain_height:(x:number,z:number)=>number;get_entity_ground_height:(x:number,z:number)=>number;is_inside_lake:(x:number,z:number)=>boolean;is_near_water:(x:number,z:number)=>boolean;resolve_player_pos:(x:number,z:number,r:number,out:Float64Array)=>void;calc_growth_visual_scale:(g:number)=>number;layer_capacity:(id:number)=>number;};
 ```
-### `client_v2/web/src/engine/controller/interactionHints.ts` | 1160B | 2026-11-30 17:51:04
+### `web/src/engine/controller/interactionHints.ts` | 3186B | 2026-12-11 22:54:00
 ```typescript
-import{foodsMutable} from "../../store/mutableCache";import type{DietType} from "../../types";export function computeActionHint(rx:number,rz:number,diet:DietType,nearWater:boolean,thirst:number,isResting:boolean,restUnlockLeft:number,):string | null{if (isResting){return restUnlockLeft > 0 ? `💤 Đang nghỉ ngơi (+20 HP/s) — Mở khóa đứng dậy sau ${restUnlockLeft.toFixed(1)}s` :"💤 Đang nghỉ ngơi (+20 HP/s) — Bấm [H] để đứng dậy";}
+import{getDinoSpec} from "../../config/species";import{foodsMutable,localTransformMutable,nestMaterialsMutable,nestsMutable,playersMutable,wildNestsMutable,worldTrophiesMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{DietType} from "../../types";export function computeActionHint(rx:number,rz:number,diet:DietType,nearWater:boolean,thirst:number,isResting:boolean,restUnlockLeft:number,):string | null{if (isResting){return restUnlockLeft > 0 ? `💤 Đang nghỉ ngơi (+15 HP/s) — Mở khóa đứng dậy sau ${restUnlockLeft.toFixed(1)}s` :"💤 Đang nghỉ ngơi (+15 HP/s) — Bấm [H] để đứng dậy";}
+const st=useGameStore.getState();const myId=st.myId;const me=myId ? playersMutable[myId] :undefined;if (me?.carryingKind){return me.carryingKind==="meat_chunk" ? "🥩 Mang Thịt về Tổ để dự trữ cho Con Non! ([X] để thả)" :"👑 Mang về Tổ của bạn để đổi Điểm Gen! ([X] để thả)";}
+for (const id in worldTrophiesMutable){const t=worldTrophiesMutable[id];if (t&&!t.carrierId&&(t.x - rx) ** 2 + (t.z - rz) ** 2 < 49){return "🦴 Bấm [X] để Ngậm Chiến lợi phẩm";}}
+for (const id in wildNestsMutable){const wn=wildNestsMutable[id];if (wn&&wn.eggCount > 0&&(wn.x - rx) ** 2 + (wn.z - rz) ** 2 < 49){return "🥚 Bấm [X] để Lén Trộm Trứng";}}
+if (st.holdingBuildMat){for (const id in nestsMutable){const n=nestsMutable[id];if (n&&n.ownerId===myId&&n.buildPct < 100&&(n.x - rx) ** 2 + (n.z - rz) ** 2 < 64){return `🪺 Bấm [G] để Đắp Tổ (${Math.round(n.buildPct)}% → ${Math.min(100, Math.round(n.buildPct + 20))}%)`;}}
+return "🪵 Đang cầm vật liệu — Mang về Tổ bấm [G] để đắp";}
+for (const id in nestMaterialsMutable){const m=nestMaterialsMutable[id];if (m&&(m.x - rx) ** 2 + (m.z - rz) ** 2 < 36){return "🪵 Bấm [G] để Nhặt vật liệu đắp Tổ";}}
 if (nearWater&&thirst < 99){return "💧 Bấm [G] để Uống nước (+Khát & Cầm máu)";}
 const desiredFood=diet==="carnivore" ? "meat" :"plant";for (const id in foodsMutable){const f=foodsMutable[id];if (f&&f.type===desiredFood&&f.amount > 0&&(f.x - rx) ** 2 + (f.z - rz) ** 2 < 64){return desiredFood==="meat" ? "🥩 Bấm [G] để Ăn thịt (+Máu & +11% Trưởng thành)" :"🌿 Bấm [G] để Ăn bụi quả (+Máu & +11% Trưởng thành)";}}
+const canFly=Boolean(getDinoSpec(st.selectedModel).canFly||me?.canFly);if (canFly){return localTransformMutable.isFlying ? "🦅 Đang bay • Giữ [Space] Lên | Giữ [C] Xuống & Hạ cánh" :"🦅 Giữ [Space] Cất cánh";}
 return null;}
 ```
-### `client_v2/web/src/engine/controller/orbitCamera.ts` | 4560B | 2026-12-04 14:15:03
+### `web/src/engine/controller/orbitCamera.ts` | 7233B | 2026-12-11 22:54:00
 ```typescript
-import * as THREE from "three";import{getDinoSpec} from "../../config/species";import type{AnimState} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import type{PlayerInputController} from "./playerInput";export class OrbitCameraController{private readonly math:IWorldMathEngine;private readonly targetPos=new THREE.Vector3();private yaw=0;private pitch=0.28;private zoomDist=10.5;private lobbyAngle=0;private smoothPivotY=0;private currentFov=45;constructor(math:IWorldMathEngine){this.math=math;}
+import * as THREE from "three";import{getDinoSpec} from "../../config/species";import{liveTuningMutable} from "../../store/liveTuning";import{localEngineMutable} from "../../store/mutableCache";import type{AnimState} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import type{PlayerInputController} from "./playerInput";export class OrbitCameraController{private readonly math:IWorldMathEngine;private readonly targetPos=new THREE.Vector3();private yaw=0;private pitch=0.28;private zoomDist=10.5;private lobbyAngle=0;private smoothPivotY=0;private currentFov=45;private shakeTrauma=0;private shakeTime=0;private jolt=0;private punchX=0;private punchZ=0;constructor(math:IWorldMathEngine){this.math=math;}
 public resetForSpecies(modelId:string):void{const spec=getDinoSpec(modelId);this.zoomDist=spec.client.camDistance;}
+public getRelativeLook(playerRot:number,rightMouseHeld:boolean,):{yaw:number;pitch:number}{if (!rightMouseHeld) return{yaw:0,pitch:0};let diff=(this.yaw - playerRot) % (Math.PI * 2);if (diff > Math.PI) diff-=Math.PI * 2;if (diff < -Math.PI) diff+=Math.PI * 2;return{yaw:diff,pitch:(this.pitch - 0.28) * 0.65};}
 public updateLobby(dt:number,camera:THREE.PerspectiveCamera,input:PlayerInputController,):void{input.consumeCameraDeltas();this.lobbyAngle+=dt * 0.08;const r=68;const cx=Math.cos(this.lobbyAngle) * r;const cz=Math.sin(this.lobbyAngle) * r;const cy=this.math.get_mesh_terrain_height(cx,cz) + 24;camera.position.set(cx - floatingOrigin.originX,cy,cz - floatingOrigin.originZ,);camera.lookAt(15 - floatingOrigin.originX,2,-15 - floatingOrigin.originZ,);if (Math.abs(camera.fov - 45) > 0.1){camera.fov=45;camera.updateProjectionMatrix();}}
 public updateInGame(dt:number,camera:THREE.PerspectiveCamera,input:PlayerInputController,playerPos:THREE.Vector3,playerRot:number,modelId:string,growth:number,restBlend:number,anim:AnimState,dinoScaleMultiplier:number,):void{const deltas=input.consumeCameraDeltas();if (input.rightMouseHeld){const sens=0.0055;this.yaw-=deltas.dx * sens;this.pitch=Math.max(-1.35,Math.min(1.32,this.pitch + deltas.dy * sens),);}
 if (deltas.wheel!==0){this.zoomDist=Math.max(4,Math.min(34,this.zoomDist + deltas.wheel * 1.1),);}
 // Tự căn camera về sau lưng nhanh hơn khi chạy thẳng hoặc rẽ A/D (nếu không giữ chuột phải)
 const movingFwd=input.forward&&!input.backward;const isTurning=input.left!==input.right;if ((movingFwd||isTurning)&&!input.rightMouseHeld){let diff=(playerRot - this.yaw) % (Math.PI * 2);if (diff > Math.PI) diff-=Math.PI * 2;if (diff < -Math.PI) diff+=Math.PI * 2;const followRate=movingFwd ? 4.2 :2.6;this.yaw+=diff * Math.min(1,dt * followRate);}
 // FOV mở rộng nhẹ khi chạy nhanh
-const targetFov=anim==="run" ? 50.85 :45;this.currentFov+=(targetFov - this.currentFov) * Math.min(1,dt * 6);if (Math.abs(camera.fov - this.currentFov) > 0.05){camera.fov=this.currentFov;camera.updateProjectionMatrix();}
+const baseFov=liveTuningMutable.fovBase;const targetFov=anim==="run" ? baseFov + 5.85 :baseFov;this.currentFov+=(targetFov - this.currentFov) * Math.min(1,dt * 6);if (Math.abs(camera.fov - this.currentFov) > 0.05){camera.fov=this.currentFov;camera.updateProjectionMatrix();}
 const spec=getDinoSpec(modelId);const totalMult=this.math.calc_growth_visual_scale(growth) * dinoScaleMultiplier;const rawPivotY=playerPos.y + spec.client.lookAtY * totalMult * (1 - restBlend * 0.3) + 0.6;if (Math.abs(rawPivotY - this.smoothPivotY) > 8){this.smoothPivotY=rawPivotY;} else{this.smoothPivotY+=(rawPivotY - this.smoothPivotY) * Math.min(1,dt * 14);}
-const dist=this.zoomDist * (0.7 + 0.35 * totalMult);const horiz=Math.cos(this.pitch) * dist;const camX=playerPos.x - Math.sin(this.yaw) * horiz;const camZ=playerPos.z - Math.cos(this.yaw) * horiz;const desiredY=this.smoothPivotY + Math.sin(this.pitch) * dist;const minY=this.math.get_mesh_terrain_height(camX,camZ) + 0.9;const actualY=Math.max(desiredY,minY);const skyTilt=Math.max(0,actualY - desiredY);this.targetPos.set(camX - floatingOrigin.originX,actualY,camZ - floatingOrigin.originZ,);if (camera.position.distanceToSquared(this.targetPos) > 64 * 64){camera.position.copy(this.targetPos);} else{camera.position.lerp(this.targetPos,Math.min(1,dt * 12));}
-camera.lookAt(playerPos.x - floatingOrigin.originX,this.smoothPivotY + skyTilt,playerPos.z - floatingOrigin.originZ,);}}
+const groundAtPlayer=this.math.get_entity_ground_height(playerPos.x,playerPos.z,);const flyDistMult=playerPos.y > groundAtPlayer + 1.0 ? 1.25 :1.0;const dist=this.zoomDist * liveTuningMutable.camDistMult * (0.7 + 0.35 * totalMult) * flyDistMult;const horiz=Math.cos(this.pitch) * dist;const camX=playerPos.x - Math.sin(this.yaw) * horiz;const camZ=playerPos.z - Math.cos(this.yaw) * horiz;const desiredY=this.smoothPivotY + Math.sin(this.pitch) * dist;const minY=this.math.get_mesh_terrain_height(camX,camZ) + 0.9;const actualY=Math.max(desiredY,minY);const skyTilt=Math.max(0,actualY - desiredY);this.targetPos.set(camX - floatingOrigin.originX,actualY,camZ - floatingOrigin.originZ,);if (camera.position.distanceToSquared(this.targetPos) > 64 * 64){camera.position.copy(this.targetPos);} else{camera.position.lerp(this.targetPos,Math.min(1,dt * 12));}
+if (localEngineMutable.cameraShakeIntensity > 0){this.shakeTrauma=Math.min(1,this.shakeTrauma + localEngineMutable.cameraShakeIntensity,);localEngineMutable.cameraShakeIntensity=0;}
+if (localEngineMutable.cameraJolt > 0){this.jolt=Math.min(0.26,this.jolt + localEngineMutable.cameraJolt);localEngineMutable.cameraJolt=0;}
+if (localEngineMutable.cameraPunchX!==0||localEngineMutable.cameraPunchZ!==0){this.punchX=localEngineMutable.cameraPunchX;this.punchZ=localEngineMutable.cameraPunchZ;localEngineMutable.cameraPunchX=0;localEngineMutable.cameraPunchZ=0;}
+this.shakeTrauma=Math.max(0,this.shakeTrauma - dt * 2.4);this.jolt=Math.max(0,this.jolt - dt * 7.5);const punchDecay=Math.max(0,1 - dt * 10);this.punchX*=punchDecay;this.punchZ*=punchDecay;this.shakeTime+=dt;let shakeX=0;let shakeY=0;if (this.shakeTrauma > 0.005){const shake=this.shakeTrauma * this.shakeTrauma * 0.48;shakeX=Math.sin(this.shakeTime * 53.0) * shake;shakeY=Math.sin(this.shakeTime * 41.0 + 1.3) * shake * 0.8;camera.position.x+=shakeX;camera.position.y+=shakeY;}
+if (this.jolt > 0.001){camera.position.x+=Math.sin(this.shakeTime * 48) * this.jolt * 0.18;camera.position.y+=Math.cos(this.shakeTime * 54) * this.jolt * 0.14;}
+if (Math.abs(this.punchX) > 0.001||Math.abs(this.punchZ) > 0.001){camera.position.x+=this.punchX;camera.position.z+=this.punchZ;}
+camera.lookAt(playerPos.x - floatingOrigin.originX + shakeX * 0.45,this.smoothPivotY + skyTilt + shakeY * 0.45,playerPos.z - floatingOrigin.originZ,);}}
 ```
-### `client_v2/web/src/engine/controller/playerInput.ts` | 8390B | 2026-11-29 23:42:11
+### `web/src/engine/controller/playerInput.ts` | 14543B | 2026-12-12 15:45:29
 ```typescript
-import{ipcSocket} from "../../services/ipcSocket";import{soundEngine} from "../../services/soundEngine";import{localEngineMutable,playersMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{AnimState} from "../../types";export class PlayerInputController{public forward=false;public backward=false;public left=false;public right=false;public sprint=false;public rightMouseHeld=false;public mouseDeltaX=0;public mouseDeltaY=0;public wheelDelta=0;public pendingOneShot:{anim:AnimState;duration:number} | null=null;private readonly canvas:HTMLCanvasElement;private lastMouseX=0;private lastMouseY=0;private localSpecialLockUntil=0;constructor(canvas:HTMLCanvasElement){this.canvas=canvas;window.addEventListener("keydown",this.onKeyDown);window.addEventListener("keyup",this.onKeyUp);window.addEventListener("mousemove",this.onMouseMove);window.addEventListener("mouseup",this.onMouseUp);window.addEventListener("blur",this.onBlur);this.canvas.addEventListener("mousedown",this.onMouseDown);this.canvas.addEventListener("wheel",this.onWheel,{passive:false});this.canvas.addEventListener("contextmenu",this.onContextMenu);}
-public clearMovement():void{this.forward=false;this.backward=false;this.left=false;this.right=false;this.sprint=false;}
+import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{soundEngine} from "../../services/soundEngine";import{foodsMutable,localEngineMutable,localTransformMutable,playersMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{AnimState} from "../../types";import{getLoadedWorldMathEngine} from "../wasmBridge";export type QueuedAction=| "bite"
+| "tail"
+| "special"
+| "interact"
+| "roar1"
+| "roar2"
+| "roar3"
+| "roar4";export class PlayerInputController{public forward=false;public backward=false;public left=false;public right=false;public sprint=false;public flyUpHeld=false;public flyDownHeld=false;public rightMouseHeld=false;public mouseDeltaX=0;public mouseDeltaY=0;public wheelDelta=0;public pendingOneShot:{anim:AnimState;duration?:number;callType?:number;} | null=null;public sniffTriggeredAt=0;private readonly canvas:HTMLCanvasElement;private lastMouseX=0;private lastMouseY=0;private localSpecialLockUntil=0;private lastBiteAt=0;private lastTailAt=0;private lastInteractAt=0;private spaceHeld=false;private spaceDownAt=0;private spaceTakeoffFired=false;private pendingTakeoff=false;private queuedAction:QueuedAction | null=null;constructor(canvas:HTMLCanvasElement){this.canvas=canvas;window.addEventListener("keydown",this.onKeyDown);window.addEventListener("keyup",this.onKeyUp);window.addEventListener("mousemove",this.onMouseMove);window.addEventListener("mouseup",this.onMouseUp);window.addEventListener("blur",this.onBlur);this.canvas.addEventListener("mousedown",this.onMouseDown);this.canvas.addEventListener("wheel",this.onWheel,{passive:false});this.canvas.addEventListener("contextmenu",this.onContextMenu);}
+public clearMovement():void{this.forward=false;this.backward=false;this.left=false;this.right=false;this.sprint=false;this.flyUpHeld=false;this.flyDownHeld=false;this.spaceHeld=false;this.spaceTakeoffFired=false;this.pendingTakeoff=false;this.queuedAction=null;}
+public updateFlightHold(canFly:boolean,isFlying:boolean):void{if (!canFly){this.flyUpHeld=false;this.flyDownHeld=false;this.pendingTakeoff=false;return;}
+if (this.spaceHeld){if (isFlying){this.flyUpHeld=true;} else if (performance.now() - this.spaceDownAt>=240){this.flyUpHeld=true;if (!this.spaceTakeoffFired){this.spaceTakeoffFired=true;this.pendingTakeoff=true;}}} else{this.flyUpHeld=false;}}
+public consumeTakeoff():boolean{if (!this.pendingTakeoff) return false;this.pendingTakeoff=false;return true;}
+public flushQueuedAction():void{if (!this.queuedAction) return;const next=this.queuedAction;this.queuedAction=null;const st=useGameStore.getState();const me=this.getLocalPlayer();if (!st.isJoined||localEngineMutable.inputBlockedByUi||!me||me.isDead||me.isResting){return;}
+this.executeAction(next);}
+private tryTriggerOrQueue(action:QueuedAction):void{const rem=localEngineMutable.activeActionRemaining;if (rem > 0){if (rem<=0.22){this.queuedAction=action;}
+return;}
+this.executeAction(action);}
+private executeAction(action:QueuedAction):void{const st=useGameStore.getState();const me=this.getLocalPlayer();const specialCd=me?.specialCd??0;const now=performance.now();switch (action){case "bite":if (now - this.lastBiteAt>=750){this.lastBiteAt=now;this.pendingOneShot={anim:"bite"};ipcSocket.sendAttack("bite");}
+break;case "tail":if (now - this.lastTailAt>=1100){this.lastTailAt=now;this.pendingOneShot={anim:"tail"};ipcSocket.sendAttack("tail");}
+break;case "special":if (specialCd<=0&&now>=this.localSpecialLockUntil){this.localSpecialLockUntil=now + 450;ipcSocket.markLocalSpecialAudio();localEngineMutable.pendingSpecialFromHud=true;soundEngine.playSpecial();}
+break;case "interact":if (now - this.lastInteractAt>=850){const interactAnim=this.detectNearbyInteractAnim(st.selectedModel,me?.thirst??90,);if (interactAnim){this.lastInteractAt=now;this.pendingOneShot={anim:interactAnim};ipcSocket.sendInteract();}}
+break;case "roar1":this.pendingOneShot={anim:"roar",callType:1};ipcSocket.sendRoar(1);break;case "roar2":this.pendingOneShot={anim:"roar",callType:2};ipcSocket.sendRoar(2);break;case "roar3":this.pendingOneShot={anim:"roar",callType:3};ipcSocket.sendRoar(3);break;case "roar4":this.pendingOneShot={anim:"roar",callType:4};ipcSocket.sendRoar(4);break;}}
 public consumeCameraDeltas():{dx:number;dy:number;wheel:number}{const out={dx:this.mouseDeltaX,dy:this.mouseDeltaY,wheel:this.wheelDelta,};this.mouseDeltaX=0;this.mouseDeltaY=0;this.wheelDelta=0;return out;}
 private getLocalPlayer(){const st=useGameStore.getState();return st.myId ? playersMutable[st.myId] :undefined;}
 private isInputBlocked(target:EventTarget | null):boolean{const tag=(target as HTMLElement | null)?.tagName;if (tag==="INPUT"||tag==="TEXTAREA") return true;const st=useGameStore.getState();const me=st.myId ? playersMutable[st.myId] :undefined;return !st.isJoined||localEngineMutable.inputBlockedByUi||Boolean(me?.isDead);}
-private readonly onKeyDown=(e:KeyboardEvent):void=>{if (this.isInputBlocked(e.target)) return;const st=useGameStore.getState();const me=this.getLocalPlayer();const isResting=Boolean(me?.isResting);const restUnlockLeft=me?.restUnlockLeft??0;const isCrouching=Boolean(me?.isCrouching);const specialCd=me?.specialCd??0;if (!e.repeat){if (e.code==="KeyH"){if (!isResting){this.clearMovement();ipcSocket.sendToggleRest();soundEngine.playRest(true);} else if (restUnlockLeft<=0){ipcSocket.sendToggleRest();soundEngine.playRest(false);}
+private readonly onKeyDown=(e:KeyboardEvent):void=>{if (this.isInputBlocked(e.target)) return;const st=useGameStore.getState();const me=this.getLocalPlayer();const isResting=Boolean(me?.isResting);const restUnlockLeft=me?.restUnlockLeft??0;const isCrouching=Boolean(me?.isCrouching);const specialCd=me?.specialCd??0;if (!e.repeat){if (e.code==="KeyH"){if (localEngineMutable.activeActionRemaining > 0) return;if (!isResting){this.clearMovement();ipcSocket.sendToggleRest();soundEngine.playRest(true);} else if (restUnlockLeft<=0){ipcSocket.sendToggleRest();soundEngine.playRest(false);}
 return;}
 if (e.code==="KeyN"){st.toggleNightVision();return;}
 if (e.code==="KeyT"){ipcSocket.rotateModel90();return;}
@@ -554,137 +465,265 @@ if (e.code==="BracketRight"){st.setDinoScaleMultiplier(st.dinoScaleMultiplier + 
 if (isResting){this.clearMovement();return;}
 // Di chuyển WASD / Mũi tên + Shift chạy nhanh (tránh xung đột phím Alt+D mở thanh URL trình duyệt)
 switch (e.code){case "KeyW":case "ArrowUp":this.forward=true;break;case "KeyS":case "ArrowDown":this.backward=true;break;case "KeyA":case "ArrowLeft":this.left=true;break;case "KeyD":case "ArrowRight":this.right=true;break;case "ShiftLeft":case "ShiftRight":this.sprint=true;break;case "AltLeft":case "AltRight":e.preventDefault();break;}
-if (e.repeat) return;// Chiến đấu, tương tác, đánh hơi, gầm
-if (e.code==="Space"||e.code==="KeyF"){e.preventDefault();this.pendingOneShot={anim:"bite",duration:0.55};ipcSocket.sendAttack("bite");} else if (e.code==="KeyE"){this.pendingOneShot={anim:"tail",duration:0.7};ipcSocket.sendAttack("tail");} else if (e.code==="KeyV"&&specialCd<=0&&performance.now()>=this.localSpecialLockUntil){this.localSpecialLockUntil=performance.now() + 450;ipcSocket.markLocalSpecialAudio();localEngineMutable.pendingSpecialFromHud=true;soundEngine.playSpecial();} else if (e.code==="KeyG"){this.pendingOneShot={anim:"bite",duration:0.5};ipcSocket.sendInteract();} else if (e.code==="KeyC"){ipcSocket.sendCrouch(!isCrouching);} else if (e.code==="KeyQ"){ipcSocket.triggerScent();} else if (e.code==="KeyR"||e.code==="Digit1"){this.pendingOneShot={anim:"roar",duration:0.9};ipcSocket.sendRoar(1);} else if (e.code==="Digit2"){this.pendingOneShot={anim:"roar",duration:0.8};ipcSocket.sendRoar(2);} else if (e.code==="Digit3"){this.pendingOneShot={anim:"roar",duration:0.9};ipcSocket.sendRoar(3);} else if (e.code==="Digit4"){this.pendingOneShot={anim:"roar",duration:0.8};ipcSocket.sendRoar(4);}};private readonly onKeyUp=(e:KeyboardEvent):void=>{switch (e.code){case "KeyW":case "ArrowUp":this.forward=false;break;case "KeyS":case "ArrowDown":this.backward=false;break;case "KeyA":case "ArrowLeft":this.left=false;break;case "KeyD":case "ArrowRight":this.right=false;break;case "ShiftLeft":case "ShiftRight":this.sprint=false;break;case "AltLeft":case "AltRight":e.preventDefault();break;}};private readonly onMouseDown=(e:MouseEvent):void=>{if (this.isInputBlocked(null)) return;if (e.button===2){this.rightMouseHeld=true;this.lastMouseX=e.clientX;this.lastMouseY=e.clientY;} else if (e.button===0&&!this.rightMouseHeld){const me=this.getLocalPlayer();if (!me?.isResting){this.pendingOneShot={anim:"bite",duration:0.55};ipcSocket.sendAttack("bite");}}};private readonly onMouseMove=(e:MouseEvent):void=>{if (!this.rightMouseHeld) return;this.mouseDeltaX+=e.clientX - this.lastMouseX;this.mouseDeltaY+=e.clientY - this.lastMouseY;this.lastMouseX=e.clientX;this.lastMouseY=e.clientY;};private readonly onMouseUp=(e:MouseEvent):void=>{if (e.button===2){this.rightMouseHeld=false;}};private readonly onWheel=(e:WheelEvent):void=>{if (this.isInputBlocked(null)) return;e.preventDefault();this.wheelDelta+=Math.sign(e.deltaY);};private readonly onContextMenu=(e:MouseEvent):void=>{e.preventDefault();};private readonly onBlur=():void=>{this.clearMovement();this.rightMouseHeld=false;};public detach():void{window.removeEventListener("keydown",this.onKeyDown);window.removeEventListener("keyup",this.onKeyUp);window.removeEventListener("mousemove",this.onMouseMove);window.removeEventListener("mouseup",this.onMouseUp);window.removeEventListener("blur",this.onBlur);this.canvas.removeEventListener("mousedown",this.onMouseDown);this.canvas.removeEventListener("wheel",this.onWheel);this.canvas.removeEventListener("contextmenu",this.onContextMenu);}}
+if (e.repeat) return;// Chiến đấu, tương tác, đánh hơi, gầm, bay 3D
+const now=performance.now();const spec=getDinoSpec(st.selectedModel);const canFly=Boolean(spec.canFly||me?.canFly);const isFlying=localTransformMutable.isFlying||Boolean(me?.isFlying);if (e.code==="Space"){e.preventDefault();if (canFly){this.spaceHeld=true;this.spaceDownAt=now;this.spaceTakeoffFired=false;if (isFlying){this.flyUpHeld=true;} else{const groundY=getLoadedWorldMathEngine()?.get_entity_ground_height(localTransformMutable.x,localTransformMutable.z,)??localTransformMutable.y;if (localTransformMutable.y > groundY + 1.0){this.flyUpHeld=true;this.spaceTakeoffFired=true;this.pendingTakeoff=true;}}} else{this.tryTriggerOrQueue("bite");}} else if (e.code==="KeyF"){e.preventDefault();this.tryTriggerOrQueue("bite");} else if (e.code==="KeyE"){this.tryTriggerOrQueue("tail");} else if (e.code==="KeyV"){if (specialCd<=0&&now>=this.localSpecialLockUntil){this.tryTriggerOrQueue("special");}} else if (e.code==="KeyG"){this.tryTriggerOrQueue("interact");} else if (e.code==="KeyX"){ipcSocket.sendCarryToggle();} else if (e.code==="KeyC"){if (canFly&&isFlying){this.flyDownHeld=true;} else{ipcSocket.sendCrouch(!isCrouching);}} else if (e.code==="KeyQ"){this.sniffTriggeredAt=now;ipcSocket.triggerScent();} else if (e.code==="KeyR"||e.code==="Digit1"){this.tryTriggerOrQueue("roar1");} else if (e.code==="Digit2"){this.tryTriggerOrQueue("roar2");} else if (e.code==="Digit3"){this.tryTriggerOrQueue("roar3");} else if (e.code==="Digit4"){this.tryTriggerOrQueue("roar4");}};private readonly onKeyUp=(e:KeyboardEvent):void=>{switch (e.code){case "KeyW":case "ArrowUp":this.forward=false;break;case "KeyS":case "ArrowDown":this.backward=false;break;case "KeyA":case "ArrowLeft":this.left=false;break;case "KeyD":case "ArrowRight":this.right=false;break;case "ShiftLeft":case "ShiftRight":this.sprint=false;break;case "Space":if (this.spaceHeld){const heldMs=performance.now() - this.spaceDownAt;const wasFlying=localTransformMutable.isFlying;this.spaceHeld=false;this.flyUpHeld=false;if (!wasFlying&&heldMs < 240&&!this.spaceTakeoffFired&&!this.isInputBlocked(null)){this.tryTriggerOrQueue("bite");}}
+break;case "KeyC":this.flyDownHeld=false;break;case "AltLeft":case "AltRight":e.preventDefault();break;}};private readonly onMouseDown=(e:MouseEvent):void=>{if (this.isInputBlocked(null)) return;if (e.button===2){this.rightMouseHeld=true;this.lastMouseX=e.clientX;this.lastMouseY=e.clientY;} else if (e.button===0&&!this.rightMouseHeld){const me=this.getLocalPlayer();if (!me?.isResting){this.tryTriggerOrQueue("bite");}}};private detectNearbyInteractAnim(modelId:string,thirst:number,):"drink" | "eat" | null{const px=localTransformMutable.x;const pz=localTransformMutable.z;const nearWater=getLoadedWorldMathEngine()?.is_near_water(px,pz)??false;if (nearWater&&thirst < 99){return "drink";}
+const spec=getDinoSpec(modelId);const desiredFood=spec.diet==="carnivore" ? "meat" :"plant";for (const id in foodsMutable){const f=foodsMutable[id];if (f&&f.type===desiredFood&&f.amount > 0&&(f.x - px) ** 2 + (f.z - pz) ** 2 < 64){return "eat";}}
+return null;}
+private readonly onMouseMove=(e:MouseEvent):void=>{if (!this.rightMouseHeld) return;this.mouseDeltaX+=e.clientX - this.lastMouseX;this.mouseDeltaY+=e.clientY - this.lastMouseY;this.lastMouseX=e.clientX;this.lastMouseY=e.clientY;};private readonly onMouseUp=(e:MouseEvent):void=>{if (e.button===2){this.rightMouseHeld=false;}};private readonly onWheel=(e:WheelEvent):void=>{if (this.isInputBlocked(null)) return;e.preventDefault();this.wheelDelta+=Math.sign(e.deltaY);};private readonly onContextMenu=(e:MouseEvent):void=>{e.preventDefault();};private readonly onBlur=():void=>{this.clearMovement();this.rightMouseHeld=false;};public detach():void{window.removeEventListener("keydown",this.onKeyDown);window.removeEventListener("keyup",this.onKeyUp);window.removeEventListener("mousemove",this.onMouseMove);window.removeEventListener("mouseup",this.onMouseUp);window.removeEventListener("blur",this.onBlur);this.canvas.removeEventListener("mousedown",this.onMouseDown);this.canvas.removeEventListener("wheel",this.onWheel);this.canvas.removeEventListener("contextmenu",this.onContextMenu);}}
 ```
-### `client_v2/web/src/engine/controller/playerMovement.ts` | 14392B | 2026-12-04 22:12:47
+### `web/src/engine/controller/playerMovement.ts` | 29015B | 2026-12-12 15:45:29
 ```typescript
-import * as THREE from "three";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{localEngineMutable,localTransformMutable,playersMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{AnimState} from "../../types";import{calcDinoBodyMetrics} from "../entities/dinoMaterials";import type{DinoRig} from "../entities/dinoRig";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import{computeActionHint} from "./interactionHints";import type{PlayerInputController} from "./playerInput";function parseAnim(name:string):AnimState{switch (name.toLowerCase()){case "walk":return "walk";case "run":return "run";case "bite":return "bite";case "roar":return "roar";case "tail":return "tail";case "rest":return "rest";default:return "idle";}}
+import * as THREE from "three";import{getDinoSpec} from "../../config/species";import{getPlayerModifiers} from "../../config/genetics";import{WORLD_CONFIG} from "../../config/world";import{ipcSocket} from "../../services/ipcSocket";import{liveTuningMutable} from "../../store/liveTuning";import{localEngineMutable,localTransformMutable,playersMutable,worldEventsMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{AnimState} from "../../types";import{calcDinoBodyMetrics} from "../entities/dinoMaterials";import type{AnimVariant,DinoRig} from "../entities/dinoRig";import{floatingOrigin} from "../floatingOrigin";import type{CombatFxManager} from "../vfx/combatFx";import type{IWorldMathEngine} from "../wasmBridge";import{computeActionHint} from "./interactionHints";import type{PlayerInputController} from "./playerInput";function parseAnim(name:string):AnimState{switch (name.toLowerCase()){case "walk":return "walk";case "run":return "run";case "swim":return "swim";case "bite":return "bite";case "special":return "special";case "roar":return "roar";case "tail":return "tail";case "rest":return "rest";case "eat":return "eat";case "drink":return "drink";case "hit":return "hit";case "death":return "death";default:return "idle";}}
 export class PlayerMovementController{private readonly math:IWorldMathEngine;private readonly poseBuffer=new Float64Array(5); // [rx, ry, rz, pitch, roll]
-public readonly pos=new THREE.Vector3();public rot=0;public stamina=100;public growth=0.45;public restBlend=0;public crouchBlend=0;public desiredAnim:AnimState="idle";private sprintExhausted=false;private blockedAnimHold=0;private oneShotLeft=0;private animSpeed=1;private lastRespawnSeq=0;private moveSyncAccum=0;private idleHeartbeatAccum=0;private hintCheckAccum=0;private scentUiAccum=0;private lastSentX=0;private lastSentZ=0;private lastSentRot=0;private lastSentAnim:AnimState="idle";constructor(math:IWorldMathEngine){this.math=math;this.resetSpawn();}
-public resetSpawn():void{const y=this.math.get_entity_ground_height(0,0);this.pos.set(0,y,0);this.rot=0;this.stamina=100;this.growth=0.45;this.restBlend=0;this.crouchBlend=0;this.desiredAnim="idle";this.sprintExhausted=false;this.blockedAnimHold=0;this.oneShotLeft=0;this.lastRespawnSeq=0;localTransformMutable.x=0;localTransformMutable.y=y;localTransformMutable.z=0;localTransformMutable.rot=0;}
-public update(dt:number,nowMs:number,rig:DinoRig,input:PlayerInputController,):void{const st=useGameStore.getState();// 1. Giảm thời gian đánh hơi [Q]
+public readonly pos=new THREE.Vector3();public rot=0;public stamina=100;public oxygen=100;public growth=0.45;public isFlying=false;public verticalVel=0;public restBlend=0;public crouchBlend=0;public desiredAnim:AnimState="idle";private sprintExhausted=false;private blockedAnimHold=0;private oneShotLeft=0;private dashLeft=0;private dashSpeed=0;private deathHoldTimer=0;private lastHandledHitMs=0;private activeCallType=1;private swimRippleAccum=0;private dustAccum=0;private bleedDripAccum=0;private animSpeed=1;private smoothSpeed=0;private smoothBankRoll=0;private lastRespawnSeq=0;private lastAgePct=15;private moveSyncAccum=0;private idleHeartbeatAccum=0;private hintCheckAccum=0;private scentUiAccum=0;private lastSentX=0;private lastSentY=0;private lastSentZ=0;private lastSentRot=0;private lastSentAnim:AnimState="idle";private lastSentFlying=false;private flyTakeoffGrace=0;constructor(math:IWorldMathEngine){this.math=math;this.resetSpawn();}
+public resetSpawn():void{const y=this.math.get_entity_ground_height(0,0);this.pos.set(0,y,0);this.rot=0;this.stamina=100;this.oxygen=100;this.growth=0.45;this.isFlying=false;this.verticalVel=0;this.restBlend=0;this.crouchBlend=0;this.desiredAnim="idle";this.sprintExhausted=false;this.blockedAnimHold=0;this.oneShotLeft=0;this.dashLeft=0;this.dashSpeed=0;this.deathHoldTimer=0;this.lastHandledHitMs=0;this.smoothSpeed=0;this.smoothBankRoll=0;this.lastRespawnSeq=0;this.lastAgePct=15;this.lastSentX=0;this.lastSentY=y;this.lastSentZ=0;this.lastSentFlying=false;this.flyTakeoffGrace=0;localTransformMutable.x=0;localTransformMutable.y=y;localTransformMutable.z=0;localTransformMutable.rot=0;localTransformMutable.isFlying=false;}
+public update(dt:number,nowMs:number,rig:DinoRig,input:PlayerInputController,lookYaw=0,lookPitch=0,combatFx?:CombatFxManager,):void{const st=useGameStore.getState();// 1. Giảm thời gian đánh hơi [Q]
 if (localEngineMutable.scentRemaining > 0){localEngineMutable.scentRemaining=Math.max(0,localEngineMutable.scentRemaining - dt,);this.scentUiAccum+=dt;if (this.scentUiAccum>=0.1||localEngineMutable.scentRemaining===0){this.scentUiAccum=0;const rounded=Math.round(localEngineMutable.scentRemaining * 10) / 10;if (st.scentRemaining!==rounded){useGameStore.setState({scentRemaining:rounded});}}}
-const spec=getDinoSpec(st.selectedModel);const me=st.myId ? playersMutable[st.myId] :undefined;if (me?.isDead){input.clearMovement();rig.root.visible=false;return;}
-rig.root.visible=true;const isResting=Boolean(me?.isResting);const restUnlockLeft=me?.restUnlockLeft??0;const isCrouching=Boolean(me?.isCrouching);const hasBoneBreak=(me?.boneBreak??0) > 0;const specialCd=me?.specialCd??0;this.growth=Math.max(0.3,me?.growth??0.45);const body=calcDinoBodyMetrics(spec.client.targetSize,this.growth);const totalMult=body.visualScale * st.dinoScaleMultiplier;// 2. Xử lý kỹ năng đặc trưng [V]
-if (localEngineMutable.pendingSpecialFromHud){localEngineMutable.pendingSpecialFromHud=false;if (!isResting&&specialCd<=0){input.pendingOneShot={anim:parseAnim(spec.special.anim),duration:0.65,};ipcSocket.sendSpecial(true);if (spec.special.dashDist > 0){const nx=this.pos.x + Math.sin(this.rot) * spec.special.dashDist;const nz=this.pos.z + Math.cos(this.rot) * spec.special.dashDist;this.math.resolve_entity_pos_3d(nx,nz,body.radius,body.stepHeight,this.poseBuffer,);this.pos.set(this.poseBuffer[0],this.poseBuffer[1],this.poseBuffer[2]);}}}
-// 3. Đồng bộ hồi sinh & húc văng từ Server Go
-if (me){const dist=Math.hypot(me.x - this.pos.x,me.z - this.pos.z);const recentlyHit=nowMs - localEngineMutable.lastDamagedAtMs < 500;const srvRespawn=me.respawnSeq??0;if (srvRespawn > this.lastRespawnSeq||dist > 26){this.lastRespawnSeq=srvRespawn;const gy=typeof me.y==="number"&&Number.isFinite(me.y) ? me.y :this.math.get_entity_ground_height(me.x,me.z);this.pos.set(me.x,gy,me.z);} else if (recentlyHit&&dist > 4.2){const t=Math.min(1,dt * 14);this.pos.x+=(me.x - this.pos.x) * t;this.pos.z+=(me.z - this.pos.z) * t;}}
+const spec=getDinoSpec(st.selectedModel);const me=st.myId ? playersMutable[st.myId] :undefined;const mods=getPlayerModifiers(me);rig.setMutations(me?.mutations);rig.setSkinId(me?.skinId);rig.setCarryingKind(me?.carryingKind);this.growth=Math.max(0.28,me?.growth??0.43);const body=calcDinoBodyMetrics(spec.client.targetSize,this.growth);localEngineMutable.playerRadius=body.radius;const totalMult=body.visualScale * st.dinoScaleMultiplier;if (me?.isDead){input.clearMovement();this.isFlying=false;this.verticalVel=0;localTransformMutable.isFlying=false;this.dashLeft=0;this.oneShotLeft=0;localEngineMutable.activeActionAnim=null;localEngineMutable.activeActionRemaining=0;this.deathHoldTimer+=dt;if (this.deathHoldTimer < 1.8){rig.root.visible=true;rig.setBonePoseInput({lookYaw:0,lookPitch:0,turnInput:0,isDead:true,});rig.setAnimation("death",1.0);rig.updateVisual(dt,totalMult,0,0,0,0,0);} else{rig.root.visible=false;}
+return;}
+this.deathHoldTimer=0;rig.root.visible=true;const isResting=Boolean(me?.isResting);const restUnlockLeft=me?.restUnlockLeft??0;const isCrouching=Boolean(me?.isCrouching);const hasBoneBreak=(me?.boneBreak??0) > 0;const specialCd=me?.specialCd??0;const canFly=Boolean(spec.canFly||me?.canFly);if (this.flyTakeoffGrace > 0){this.flyTakeoffGrace=Math.max(0,this.flyTakeoffGrace - dt);}
+input.updateFlightHold(canFly,this.isFlying);if (!canFly||isResting||this.stamina<=1){this.isFlying=false;} else if (input.consumeTakeoff()&&!this.isFlying&&this.stamina > 5){this.isFlying=true;this.flyTakeoffGrace=0.25;this.pos.y+=1.4;this.verticalVel=7.5;if (isCrouching){ipcSocket.sendCrouch(false);}}
+// 2. Xử lý kỹ năng đặc trưng [V] & phản ứng trúng đòn
+if (localEngineMutable.lastDamagedAtMs > this.lastHandledHitMs){this.lastHandledHitMs=localEngineMutable.lastDamagedAtMs;localEngineMutable.cameraJolt=0.22;if (!isResting&&this.oneShotLeft<=0){this.desiredAnim="hit";this.oneShotLeft=Math.min(0.6,rig.getStateDuration("hit",0.35));this.animSpeed=1;}}
+if (localEngineMutable.pendingSpecialFromHud&&this.oneShotLeft<=0){localEngineMutable.pendingSpecialFromHud=false;if (!isResting&&specialCd<=0){input.pendingOneShot={anim:parseAnim(spec.special.anim),};ipcSocket.sendSpecial(true);if (spec.special.dashDist > 0){this.dashLeft=0.24;this.dashSpeed=spec.special.dashDist / 0.24;}}}
+// 3. Đồng bộ hồi sinh, nhận trứng/chuyển sinh & húc văng từ Server Go
+if (me){const dist=Math.hypot(me.x - this.pos.x,me.z - this.pos.z);const recentlyHit=nowMs - localEngineMutable.lastDamagedAtMs < 500;const srvRespawn=me.respawnSeq??0;const srvAge=me.agePct??this.lastAgePct;const ageDropped=srvAge < this.lastAgePct - 10;this.lastAgePct=srvAge;if (srvRespawn > this.lastRespawnSeq||dist > 14||ageDropped){this.lastRespawnSeq=srvRespawn;const gy=typeof me.y==="number"&&Number.isFinite(me.y) ? me.y :this.math.get_entity_ground_height(me.x,me.z);this.pos.set(me.x,gy,me.z);} else if (recentlyHit&&dist > 4.2){const t=Math.min(1,dt * 14);this.pos.x+=(me.x - this.pos.x) * t;this.pos.z+=(me.z - this.pos.z) * t;}}
 // 4. Stamina & Di chuyển
 const blocked=localEngineMutable.inputBlockedByUi;const movingFwd=!blocked&&!isResting&&input.forward&&!input.backward;const movingBack=!blocked&&!isResting&&input.backward&&!input.forward;const turnLeft=!blocked&&!isResting&&input.left&&!input.right;const turnRight=!blocked&&!isResting&&input.right&&!input.left;const isTurning=turnLeft||turnRight;const isMoving=movingFwd||movingBack;if (this.stamina<=0.5){this.sprintExhausted=true;} else if (this.sprintExhausted&&(this.stamina>=15||(!input.sprint&&this.stamina>=6))){this.sprintExhausted=false;}
-const isSprinting=!blocked&&!isResting&&!isCrouching&&!hasBoneBreak&&input.sprint&&(movingFwd||isTurning)&&!this.sprintExhausted&&this.stamina > 0.5;const prevX=this.pos.x;const prevZ=this.pos.z;if (!isResting&&!blocked){const boneMult=hasBoneBreak ? 0.45 :1.0;const turnSpd=spec.client.turnSpeed * 1.25 * (hasBoneBreak ? 0.7 :1.0);const turnDir=movingBack ? -1 :1;if (turnLeft) this.rot+=turnSpd * dt * turnDir;if (turnRight) this.rot-=turnSpd * dt * turnDir;const fx=Math.sin(this.rot);const fz=Math.cos(this.rot);const agility=1.15 - 0.14 * Math.min(1.25,this.growth);const crouchMult=isCrouching ? 0.55 :1.0;if (movingFwd){const spd=(isSprinting ? spec.client.sprintSpeed :spec.client.walkSpeed) * agility * crouchMult * boneMult;this.pos.x+=fx * spd * dt;this.pos.z+=fz * spd * dt;} else if (movingBack){const spd=spec.client.backSpeed * crouchMult * boneMult;this.pos.x-=fx * spd * dt;this.pos.z-=fz * spd * dt;} else if (isTurning){const spd=(isSprinting ? spec.client.sprintSpeed :spec.client.walkSpeed) * 0.65 * crouchMult * boneMult;this.pos.x+=fx * spd * dt;this.pos.z+=fz * spd * dt;}}
-const targetX=this.pos.x;const targetZ=this.pos.z;const intendedStep=Math.hypot(targetX - prevX,targetZ - prevZ);// 5. Giải va chạm 3D + trượt tiếp tuyến + lấy góc nghiêng bám dốc 4 điểm chân
-this.math.resolve_entity_pose_3d(targetX,targetZ,this.rot,body.radius,body.stepHeight,body.halfLen,body.halfWidth,this.poseBuffer,);let rx=this.poseBuffer[0];let targetY=this.poseBuffer[1];let rz=this.poseBuffer[2];let targetPitch=this.poseBuffer[3];let targetRoll=this.poseBuffer[4];const fwdX=Math.sin(this.rot);const fwdZ=Math.cos(this.rot);if (movingFwd&&intendedStep > 1e-4){const actualDx=rx - prevX;const actualDz=rz - prevZ;const forwardAdvance=actualDx * fwdX + actualDz * fwdZ;if (forwardAdvance < intendedStep * 0.25){const pushX=rx - targetX;const pushZ=rz - targetZ;const pushLen=Math.hypot(pushX,pushZ);if (pushLen > 1e-4){let tx=-pushZ / pushLen;let tz=pushX / pushLen;if (tx * fwdX + tz * fwdZ < 0){tx=-tx;tz=-tz;}
-const slideX=prevX + tx * intendedStep;const slideZ=prevZ + tz * intendedStep;this.math.resolve_entity_pose_3d(slideX,slideZ,this.rot,body.radius,body.stepHeight,body.halfLen,body.halfWidth,this.poseBuffer,);const slideStep=Math.hypot(this.poseBuffer[0] - prevX,this.poseBuffer[2] - prevZ,);if (slideStep > Math.hypot(actualDx,actualDz) + 1e-4){rx=this.poseBuffer[0];targetY=this.poseBuffer[1];rz=this.poseBuffer[2];targetPitch=this.poseBuffer[3];targetRoll=this.poseBuffer[4];}}}}
-const finalStep=Math.hypot(rx - prevX,rz - prevZ);const isHeadOnStuck=(movingFwd||isTurning)&&intendedStep > 1e-4&&finalStep < intendedStep * 0.15;if (isHeadOnStuck){this.blockedAnimHold+=dt;} else{this.blockedAnimHold=0;}
-const nearWater=this.math.is_near_water(rx,rz);const regenRate=isResting ? 40 :nearWater ? 28 :16;if (isSprinting&&!isHeadOnStuck){this.stamina=Math.max(0,this.stamina - dt * 8.0);} else if (!isSprinting){this.stamina=Math.min(100,this.stamina + dt * regenRate);}
+const isSprinting=!blocked&&!isResting&&(!isCrouching||this.isFlying)&&!hasBoneBreak&&input.sprint&&(movingFwd||isTurning)&&!this.sprintExhausted&&this.stamina > 0.5;const prevX=this.pos.x;const prevZ=this.pos.z;const isSwimming=!this.isFlying&&this.pos.y < WORLD_CONFIG.waterLevel - 0.3;const swimMult=isSwimming ? 0.72 :1.0;if (!isResting&&!blocked){const boneMult=hasBoneBreak ? 0.45 :1.0;const turnSpd=spec.client.turnSpeed * 1.25 * (hasBoneBreak ? 0.7 :1.0);const turnDir=movingBack ? -1 :1;if (turnLeft) this.rot+=turnSpd * dt * turnDir;if (turnRight) this.rot-=turnSpd * dt * turnDir;const fx=Math.sin(this.rot);const fz=Math.cos(this.rot);let targetSpeed=0;if (this.dashLeft > 0){const dashDt=Math.min(dt,this.dashLeft);this.dashLeft=Math.max(0,this.dashLeft - dt);this.pos.x+=fx * this.dashSpeed * dashDt;this.pos.z+=fz * this.dashSpeed * dashDt;this.smoothSpeed=this.dashSpeed;} else{const agility=1.15 - 0.14 * Math.min(1.25,this.growth);const crouchMult=!this.isFlying&&isCrouching ? 0.55 :1.0;const flySpeedMult=this.isFlying ? (isSprinting ? 1.45 :1.15) :1.0;const bmCarnivoreMult=worldEventsMutable.bloodMoonActive&&spec.diet==="carnivore" ? 1.06 :1.0;const speedMult=liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult * flySpeedMult;if (movingFwd){targetSpeed=(isSprinting ? spec.client.sprintSpeed :spec.client.walkSpeed) * agility * crouchMult * boneMult * swimMult * speedMult;} else if (movingBack){targetSpeed=-spec.client.backSpeed * crouchMult * boneMult * swimMult * speedMult;} else if (isTurning){targetSpeed=(isSprinting ? spec.client.sprintSpeed :spec.client.walkSpeed) * 0.18 * crouchMult * boneMult * swimMult * speedMult;}
+const accelRate=this.isFlying ? Math.min(4.8,liveTuningMutable.accelSmooth * 0.65) :liveTuningMutable.accelSmooth;const accel=Math.min(1,dt * accelRate);this.smoothSpeed+=(targetSpeed - this.smoothSpeed) * accel;if (Math.abs(this.smoothSpeed) > 0.01){this.pos.x+=fx * this.smoothSpeed * dt;this.pos.z+=fz * this.smoothSpeed * dt;}}} else{this.dashLeft=0;this.smoothSpeed=0;}
+const targetX=this.pos.x;const targetZ=this.pos.z;const intendedStep=Math.hypot(targetX - prevX,targetZ - prevZ);// 5. Giải va chạm 3D (chỉ đẩy vật cản mặt đất khi chưa bay cao trên +4m)
+const rawGroundY=this.math.get_entity_ground_height(targetX,targetZ);const highAirborne=this.isFlying&&this.pos.y > rawGroundY + 4.0;let rx=targetX;let targetY=rawGroundY;let rz=targetZ;let targetPitch=0;let targetRoll=0;if (!highAirborne){this.math.resolve_entity_pose_3d(targetX,targetZ,this.rot,body.radius,body.stepHeight,body.halfLen,body.halfWidth,this.poseBuffer,);rx=this.poseBuffer[0];targetY=this.poseBuffer[1];rz=this.poseBuffer[2];targetPitch=this.isFlying ? 0 :this.poseBuffer[3];targetRoll=this.isFlying ? 0 :this.poseBuffer[4];const fwdX=Math.sin(this.rot);const fwdZ=Math.cos(this.rot);if (movingFwd&&intendedStep > 1e-4){const actualDx=rx - prevX;const actualDz=rz - prevZ;const forwardAdvance=actualDx * fwdX + actualDz * fwdZ;if (forwardAdvance < intendedStep * 0.25){const pushX=rx - targetX;const pushZ=rz - targetZ;const pushLen=Math.hypot(pushX,pushZ);if (pushLen > 1e-4){let tx=-pushZ / pushLen;let tz=pushX / pushLen;if (tx * fwdX + tz * fwdZ < 0){tx=-tx;tz=-tz;}
+const slideX=prevX + tx * intendedStep;const slideZ=prevZ + tz * intendedStep;this.math.resolve_entity_pose_3d(slideX,slideZ,this.rot,body.radius,body.stepHeight,body.halfLen,body.halfWidth,this.poseBuffer,);const slideStep=Math.hypot(this.poseBuffer[0] - prevX,this.poseBuffer[2] - prevZ,);if (slideStep > Math.hypot(actualDx,actualDz) + 1e-4){rx=this.poseBuffer[0];targetY=this.poseBuffer[1];rz=this.poseBuffer[2];targetPitch=this.isFlying ? 0 :this.poseBuffer[3];targetRoll=this.isFlying ? 0 :this.poseBuffer[4];}}}}}
+const finalStep=Math.hypot(rx - prevX,rz - prevZ);const isHeadOnStuck=!highAirborne&&(movingFwd||isTurning)&&intendedStep > 1e-4&&finalStep < intendedStep * 0.15;if (isHeadOnStuck){this.blockedAnimHold+=dt;} else{this.blockedAnimHold=0;}
+const nearWater=this.math.is_near_water(rx,rz);const regenRate=isResting ? 40 :nearWater ? 28 :16;const staminaCapacityMult=100 / Math.max(100,spec.maxStamina??100);if (this.isFlying){const flyDrain=isSprinting ? 5.5 :1.8;this.stamina=Math.max(0,this.stamina - dt * flyDrain * mods.staminaDrainMult * staminaCapacityMult,);if (this.stamina<=1){this.isFlying=false;}} else if (isSprinting&&!isHeadOnStuck){this.stamina=Math.max(0,this.stamina - dt * 8.0 * mods.staminaDrainMult * staminaCapacityMult,);} else if (!isSprinting){this.stamina=Math.min(100,this.stamina + dt * regenRate);}
 const roundedStamina=Math.round(this.stamina);if (st.stamina!==roundedStamina){useGameStore.setState({stamina:roundedStamina});}
-const ry=Math.abs(targetY - this.pos.y) > 4.0 ? targetY :this.pos.y + (targetY - this.pos.y) * Math.min(1,dt * 16);this.pos.set(rx,ry,rz);localTransformMutable.x=rx;localTransformMutable.y=ry;localTransformMutable.z=rz;localTransformMutable.rot=this.rot;// 6. Tư thế nghỉ/rón rén & Animation
-this.restBlend+=((isResting ? 1 :0) - this.restBlend) * Math.min(1,dt * 7);this.crouchBlend+=((!isResting&&isCrouching ? 1 :0) - this.crouchBlend) * Math.min(1,dt * 9);if (input.pendingOneShot){const shot=input.pendingOneShot;input.pendingOneShot=null;if (!isResting){this.desiredAnim=shot.anim;this.oneShotLeft=shot.duration;this.animSpeed=1;}}
-if (isResting){this.oneShotLeft=0;this.desiredAnim="rest";this.animSpeed=0.4;} else if (this.oneShotLeft > 0){this.oneShotLeft=Math.max(0,this.oneShotLeft - dt);} else{const suppressRun=isHeadOnStuck&&this.blockedAnimHold>=0.12;this.desiredAnim=suppressRun ? finalStep > 1e-4 ? "walk" :"idle" :isMoving||isTurning ? isSprinting ? "run" :"walk" :"idle";this.animSpeed=this.desiredAnim==="walk"||this.desiredAnim==="run" ? hasBoneBreak ? 0.52 :isCrouching ? 0.65 :movingBack ? 0.8 :isSprinting ? 1.25 :1.0 :1.0;}
-rig.root.position.set(rx - floatingOrigin.originX,ry,rz - floatingOrigin.originZ,);rig.root.rotation.y=this.rot;const extraYaw=localEngineMutable.modelYawOffsets[spec.id.toLowerCase()]||0;rig.setAnimation(this.desiredAnim,this.animSpeed);rig.updateVisual(dt,totalMult,this.restBlend,this.crouchBlend,extraYaw,targetPitch,targetRoll,);// 7. Gợi ý hành động (4Hz) + tự xóa Waypoint
+let ry:number;if (this.isFlying){const targetVVel=input.flyUpHeld ? 14.0 :input.flyDownHeld ? -15.0 :0.0;this.verticalVel+=(targetVVel - this.verticalVel) * Math.min(1,dt * 8);ry=this.pos.y + this.verticalVel * dt;if (ry > targetY + 55.0){ry=targetY + 55.0;if (this.verticalVel > 0) this.verticalVel=0;}
+if ((input.flyDownHeld&&ry<=targetY + 0.35)||(this.flyTakeoffGrace<=0&&!input.flyUpHeld&&ry<=targetY + 0.03)){ry=targetY;this.verticalVel=0;this.isFlying=false;} else if (ry < targetY){ry=targetY;if (this.verticalVel < 0) this.verticalVel=0;}} else if (this.pos.y > targetY + 0.15){// Rơi/lượn mượt xuống mặt đất khi hết thể lực trên không thay vì dịch chuyển tức thời
+this.verticalVel=Math.max(-28.0,this.verticalVel - 24.0 * dt);ry=this.pos.y + this.verticalVel * dt;if (ry<=targetY){ry=targetY;this.verticalVel=0;}} else{this.verticalVel=0;ry=Math.abs(targetY - this.pos.y) > 4.0 ? targetY :this.pos.y + (targetY - this.pos.y) * Math.min(1,dt * 16);}
+this.pos.set(rx,ry,rz);const isInWater=!this.isFlying&&ry < WORLD_CONFIG.waterLevel - 0.15;if (isInWater){const oxygenDrain=isSwimming ? (isSprinting ? 6.0 :3.6) :1.4;this.oxygen=Math.max(0,this.oxygen - dt * oxygenDrain);if (this.oxygen<=0){this.stamina=Math.max(0,this.stamina - dt * 12.0);}} else{this.oxygen=Math.min(100,this.oxygen + dt * 18.0);}
+const roundedOxygen=Math.round(this.oxygen);if (st.oxygen!==roundedOxygen||st.isInWater!==isInWater){useGameStore.setState({oxygen:roundedOxygen,isInWater});}
+localTransformMutable.x=rx;localTransformMutable.y=ry;localTransformMutable.z=rz;localTransformMutable.rot=this.rot;localTransformMutable.isFlying=this.isFlying;if (st.isFlying!==this.isFlying){useGameStore.setState({isFlying:this.isFlying});}
+// 6. Tư thế nghỉ/rón rén & Animation
+this.restBlend+=((isResting ? 1 :0) - this.restBlend) * Math.min(1,dt * 7);this.crouchBlend+=((!isResting&&isCrouching ? 1 :0) - this.crouchBlend) * Math.min(1,dt * 9);if (this.oneShotLeft<=0&&input.pendingOneShot){const shot=input.pendingOneShot;input.pendingOneShot=null;if (!isResting){this.desiredAnim=shot.anim;this.activeCallType=shot.callType??1;this.oneShotLeft=rig.getStateDuration(shot.anim,shot.duration??0.65);this.animSpeed=shot.anim==="roar"&&this.activeCallType===4 ? 1.35 :1;}}
+const sniffElapsed=(nowMs - input.sniffTriggeredAt) / 1000;const sniffBlend=input.sniffTriggeredAt > 0&&sniffElapsed>=0&&sniffElapsed < 1.6 ? Math.sin((sniffElapsed / 1.6) * Math.PI) :0;const hpRatio=me ? (me.hp??100) / Math.max(1,me.maxHp??100) :1;const isLimping=hasBoneBreak||hpRatio < 0.25;let animVariant:AnimVariant="default";if (isResting){this.oneShotLeft=0;localEngineMutable.activeActionAnim=null;localEngineMutable.activeActionRemaining=0;this.desiredAnim="rest";this.animSpeed=0.4;} else if (this.oneShotLeft > 0){this.oneShotLeft=Math.max(0,this.oneShotLeft - dt);if (this.oneShotLeft > 0){localEngineMutable.activeActionAnim=this.desiredAnim;localEngineMutable.activeActionRemaining=this.oneShotLeft;} else{localEngineMutable.activeActionAnim=null;localEngineMutable.activeActionRemaining=0;input.flushQueuedAction();}} else{localEngineMutable.activeActionAnim=null;localEngineMutable.activeActionRemaining=0;const suppressRun=isHeadOnStuck&&this.blockedAnimHold>=0.12;this.desiredAnim=this.isFlying ? spec.id==="tarisland_dragon" ? "run" :isSprinting ? "run" :isMoving||isTurning ? "walk" :"idle" :isSwimming ? "swim" :suppressRun ? finalStep > 1e-4 ? "walk" :"idle" :isMoving||isTurning ? isSprinting ? "run" :"walk" :"idle";if (this.desiredAnim==="idle"){if (sniffBlend > 0.1&&spec.animClips?.sniff){animVariant="sniff";} else if (isLimping&&spec.animClips?.wounded){animVariant="wounded";}} else if (this.desiredAnim==="walk"){if (movingBack){animVariant=spec.animClips?.walkBack ? "back" :"default";} else if (isCrouching&&spec.animClips?.crouchWalk){animVariant="crouch";} else if (!isMoving&&turnLeft&&spec.animClips?.turnLeft){animVariant="turnLeft";} else if (!isMoving&&turnRight&&spec.animClips?.turnRight){animVariant="turnRight";} else if (turnLeft&&spec.animClips?.walkLeft){animVariant="left";} else if (turnRight&&spec.animClips?.walkRight){animVariant="right";}} else if (this.desiredAnim==="run"){if (isCrouching&&spec.animClips?.crouchRun){animVariant="crouch";} else if (turnLeft&&spec.animClips?.runLeft){animVariant="left";} else if (turnRight&&spec.animClips?.runRight){animVariant="right";}}
+let baseAnimSpeed=this.desiredAnim==="walk"||this.desiredAnim==="run"||this.desiredAnim==="swim" ? hasBoneBreak ? 0.52 :movingBack&&!spec.animClips?.walkBack ? -0.75 :isCrouching ? 0.65 :movingBack ? 0.85 :isSprinting ? 1.25 :this.desiredAnim==="swim" ? isMoving ? 0.95 :0.45 :1.0 :1.0;// Khớp tốc độ bước chân thực tế (strideSync) tránh trượt băng
+if ((this.desiredAnim==="walk"||this.desiredAnim==="run")&&!hasBoneBreak){const expectedSpeed=Math.max(1,isSprinting ? spec.client.sprintSpeed :spec.client.walkSpeed,);const actualSpeed=finalStep / Math.max(0.001,dt);const strideRatio=Math.max(0.45,Math.min(1.45,actualSpeed / expectedSpeed));baseAnimSpeed*=strideRatio * liveTuningMutable.strideAnimMult;}
+this.animSpeed=baseAnimSpeed;}
+if (combatFx&&!this.isFlying&&(isSprinting||this.dashLeft > 0||(isSwimming&&(isMoving||isTurning)))){combatFx.spawnFootDust(rx,isSwimming ? WORLD_CONFIG.waterLevel :ry,rz,isSwimming,Math.max(0.6,totalMult),);}
+if (isSwimming&&(isMoving||isTurning)){this.swimRippleAccum+=dt;if (this.swimRippleAccum>=0.45){this.swimRippleAccum=0;localEngineMutable.pendingVfxEvents.push({id:`ripple-${nowMs}`,attackerId:st.myId||"",targetId:st.myId||"",damage:0,targetHp:0,isKill:false,attackType:"ripple",x:rx,y:WORLD_CONFIG.waterLevel,z:rz,});}} else{this.swimRippleAccum=0.25;}
+// Bụi dưới chân khi chạy nhanh / lướt / gãy xương di chuyển, và giọt máu khi chảy máu
+if (!this.isFlying&&!isSwimming&&(isSprinting||this.dashLeft > 0||(hasBoneBreak&&(isMoving||isTurning)))){this.dustAccum+=dt;const dustInterval=this.dashLeft > 0 ? 0.08 :0.22;if (this.dustAccum>=dustInterval){this.dustAccum=0;localEngineMutable.pendingVfxEvents.push({id:`dust-${nowMs}`,attackerId:st.myId||"",targetId:st.myId||"",damage:0,targetHp:0,isKill:false,attackType:"dust",x:rx,y:ry + 0.15,z:rz,});}}
+if ((me?.bleed??0) > 0){this.bleedDripAccum+=dt;if (this.bleedDripAccum>=0.45){this.bleedDripAccum=0;localEngineMutable.pendingVfxEvents.push({id:`drip-${nowMs}`,attackerId:st.myId||"",targetId:st.myId||"",damage:0,targetHp:0,isKill:false,attackType:"bleed_drip",x:rx,y:ry + body.stepHeight * 0.9,z:rz,});}}
+rig.root.position.set(rx - floatingOrigin.originX,ry,rz - floatingOrigin.originZ,);rig.root.rotation.y=this.rot;const extraYaw=localEngineMutable.modelYawOffsets[spec.id.toLowerCase()]||0;const turnInput=(turnLeft ? 1 :0) - (turnRight ? 1 :0);const speedRatio=Math.min(1,Math.abs(this.smoothSpeed) / Math.max(1,spec.client.sprintSpeed),);const bankStrength=this.isFlying ? 0.42 :liveTuningMutable.turnBankStrength;const targetBank=-turnInput * Math.max(this.isFlying ? 0.35 :0,speedRatio) * bankStrength;this.smoothBankRoll+=(targetBank - this.smoothBankRoll) * Math.min(1,dt * 8);const airPitch=this.isFlying ? input.flyDownHeld ? 0.24 :input.flyUpHeld ? -0.22 :0 :0;const limpRoll=isLimping&&(isMoving||isTurning) ? Math.sin(nowMs * 0.009) * 0.055 :0;rig.setBonePoseInput({lookYaw,lookPitch,turnInput,isResting,isDead:false,isSwimming,isFlying:this.isFlying,callType:this.activeCallType,sniffBlend,isLimping,limpRoll,});rig.setAnimation(this.desiredAnim,this.animSpeed,animVariant);const visualDt=nowMs < localEngineMutable.hitStopUntilMs ? dt * 0.08 :dt;rig.updateVisual(visualDt,totalMult,this.restBlend,this.crouchBlend,extraYaw,targetPitch + airPitch,targetRoll + this.smoothBankRoll,);// 7. Gợi ý hành động (4Hz) + tự xóa Waypoint
 this.hintCheckAccum+=dt;if (this.hintCheckAccum>=0.25){this.hintCheckAccum=0;const nextHint=computeActionHint(rx,rz,spec.diet,nearWater,me?.thirst??90,isResting,restUnlockLeft,);if (st.actionHint!==nextHint){useGameStore.setState({actionHint:nextHint});}}
 if (st.mapWaypoint){const dx=rx - st.mapWaypoint.x;const dz=rz - st.mapWaypoint.z;if (dx * dx + dz * dz < 36) st.setMapWaypoint(null);}
 // 8. Đồng bộ Go Server ở 20Hz / heartbeat 4Hz
-this.moveSyncAccum+=dt;this.idleHeartbeatAccum+=dt;if (!isResting&&this.moveSyncAccum>=0.05){const changed=Math.abs(rx - this.lastSentX) > 0.015||Math.abs(rz - this.lastSentZ) > 0.015||Math.abs(this.rot - this.lastSentRot) > 0.005||this.desiredAnim!==this.lastSentAnim;if (changed||this.idleHeartbeatAccum>=0.25){this.moveSyncAccum=0;this.idleHeartbeatAccum=0;this.lastSentX=rx;this.lastSentZ=rz;this.lastSentRot=this.rot;this.lastSentAnim=this.desiredAnim;ipcSocket.sendMove(rx,ry,rz,this.rot,this.desiredAnim);}}}}
+this.moveSyncAccum+=dt;this.idleHeartbeatAccum+=dt;if (!isResting&&this.moveSyncAccum>=0.05){const changed=Math.abs(rx - this.lastSentX) > 0.015||Math.abs(ry - this.lastSentY) > 0.015||Math.abs(rz - this.lastSentZ) > 0.015||Math.abs(this.rot - this.lastSentRot) > 0.005||this.desiredAnim!==this.lastSentAnim||this.isFlying!==this.lastSentFlying;if (changed||this.idleHeartbeatAccum>=0.25){this.moveSyncAccum=0;this.idleHeartbeatAccum=0;this.lastSentX=rx;this.lastSentY=ry;this.lastSentZ=rz;this.lastSentRot=this.rot;this.lastSentAnim=this.desiredAnim;this.lastSentFlying=this.isFlying;ipcSocket.sendMove(rx,ry,rz,this.rot,this.desiredAnim,this.isFlying);}}}}
 ```
-### `client_v2/web/src/engine/entities/dinoAnimMatcher.ts` | 3933B | 2026-11-30 17:50:29
+### `web/src/engine/entities/dinoAnimMatcher.ts` | 7029B | 2026-12-11 22:54:00
 ```typescript
-import * as THREE from "three";import type{AnimState} from "../../types";export interface MatchedClip{clip:THREE.AnimationClip;speedMult:number;}
-export const ALL_DINO_STATES:AnimState[]=["idle","walk","run","bite","roar","tail","rest",];const EXCLUDED_ANIM_KEYWORDS=["human","death","die","dead","fall","wounded","hit","stun","shake","sneeze","climb",];const COMBAT_OR_ROAR_KEYWORDS=["bite","chomp","attack","roar","bellow","scream","screech","alert","tail","whip","swipe","horn","headbutt","butt","strike","stomp","ultimatum",];const EXACT_CLIPS:Record<AnimState,string[]>={idle:["idle","idle investigate","idle2","look forward"],walk:["walk","walk loop","slowwalk","walk slow loop"],run:["run","sprint loop","run head loop"],bite:["bite","attack","chase bite","sideswipe"],roar:["roar","bellow","alert_start","attack2"],tail:["attack_tail","tailwhip","bite 90 left","sideswipe","attack2"],rest:["sleep","rest","idle","idle investigate","idle2"],};const KEYWORD_CLIPS:Record<AnimState,string[]>={idle:["idle","stand","wait","breathe","look forward","rest"],walk:["walk","trot","step","move","locomotion","run","sprint"],run:["sprint","run","gallop","chase","walk"],bite:["bite","chomp","horn","headbutt","strike","attack","eat"],roar:["roar","bellow","screech","call","scream","alert","nosedirt"],tail:["tail","whip","swipe","stomp","attack2","attack"],rest:["sleep","rest","sit","lie","crouch","idle","stand"],};export function isOneShotAnim(state:AnimState):boolean{return state==="bite"||state==="roar"||state==="tail";}
-function isExcludedName(name:string):boolean{return EXCLUDED_ANIM_KEYWORDS.some((bad)=>name.includes(bad));}
+import * as THREE from "three";import type{AnimState,DinoSpec} from "../../types";export interface MatchedClip{clip:THREE.AnimationClip;speedMult:number;}
+export const ALL_DINO_STATES:AnimState[]=["idle","walk","run","swim","bite","special","roar","tail","rest","eat","drink","hit","death",];const EXCLUDED_ANIM_KEYWORDS=["human","stun","shake","sneeze","climb",];const DEATH_OR_HIT_KEYWORDS=["death","die","dead","fall","wounded","hit",];const COMBAT_OR_ROAR_KEYWORDS=["bite","chomp","attack","roar","bellow","scream","screech","alert","tail","whip","swipe","horn","headbutt","butt","strike","stomp","ultimatum",];const EXACT_CLIPS:Record<AnimState,string[]>={idle:["look forward","idle","idle investigate loop","idle investigate","idle2"],walk:["walk","walk loop","slowwalk","walk slow loop"],run:["run","sprint loop","run head loop"],swim:["swim","walk","walk loop","slowwalk"],bite:["bite","attack","chase bite","sideswipe"],special:["flame blast","bite","attack","chase bite"],roar:["roar","bellow","alert_start","attack2"],tail:["attack_tail","tailwhip","bite 90 left","sideswipe","attack2"],rest:["sleep","rest","look forward","idle","idle2"],eat:["eat","graze","idle investigate","nosedirt","bite"],drink:["drink","idle investigate","nosedirt","idle"],hit:["hit head 2","wounded_hit_react","hit_to_wounded","hit"],death:["death","idle_death_front","die","fall"],};const KEYWORD_CLIPS:Record<AnimState,string[]>={idle:["look forward","idle","stand","wait","breathe","rest"],walk:["walk","trot","step","move","locomotion","run","sprint"],run:["sprint","run","gallop","chase","walk"],swim:["swim","walk","trot","step","idle","stand"],bite:["bite","chomp","horn","headbutt","strike","attack","eat"],special:["flame","blast","bite","attack","strike"],roar:["roar","bellow","screech","call","scream","alert","nosedirt"],tail:["tail","whip","swipe","stomp","attack2","attack"],rest:["sleep","rest","sit","lie","crouch","look forward","idle","stand"],eat:["eat","graze","investigate","nosedirt","idle","stand"],drink:["drink","investigate","nosedirt","idle","stand"],hit:["hit","wounded","hurt"],death:["death","die","fall","dead"],};const ONE_SHOT_BOUNDS:Partial<Record<AnimState,[number,number]> >={bite:[0.65,0.95],special:[0.9,1.55],tail:[0.75,1.15],eat:[1.1,1.55],drink:[1.1,1.55],roar:[1.1,1.9],hit:[0.35,0.55],};export function clampOneShotDuration(state:AnimState,rawDuration:number,):{duration:number;speedMult:number}{const bounds=ONE_SHOT_BOUNDS[state];if (!bounds||!Number.isFinite(rawDuration)||rawDuration<=0.05){return{duration:rawDuration > 0.05 ? rawDuration :0.65,speedMult:1.0};}
+const [minDur,maxDur]=bounds;if (rawDuration > maxDur){return{duration:maxDur,speedMult:rawDuration / maxDur};}
+if (rawDuration < minDur){return{duration:minDur,speedMult:rawDuration / minDur};}
+return{duration:rawDuration,speedMult:1.0};}
+export function isOneShotAnim(state:AnimState):boolean{return (state==="bite"||state==="special"||state==="roar"||state==="tail"||state==="eat"||state==="drink"||state==="hit"||state==="death");}
+function isExcludedName(name:string,state:AnimState):boolean{if (EXCLUDED_ANIM_KEYWORDS.some((bad)=>name.includes(bad))) return true;if (state!=="hit"&&state!=="death"){return DEATH_OR_HIT_KEYWORDS.some((bad)=>name.includes(bad));}
+return false;}
 function isTailClip(name:string):boolean{return name.includes("tail")||name.includes("whip");}
 function isCombatOrRoarClip(name:string):boolean{return COMBAT_OR_ROAR_KEYWORDS.some((kw)=>name.includes(kw));}
 function isTransitionClip(name:string):boolean{return (name.includes("stop")||name.includes("start")||name.includes(" out")||name.includes("to ")||name.includes("back"));}
-export function matchDinoClip(state:AnimState,clips:THREE.AnimationClip[],):MatchedClip | null{if (clips.length===0) return null;const named=clips.map((clip)=>({name:clip.name.toLowerCase(),clip})).sort((a,b)=>a.name.localeCompare(b.name));for (const exact of EXACT_CLIPS[state]){const found=named.find((c)=>c.name===exact);if (found) return{clip:found.clip,speedMult:1.0};}
-for (const kw of KEYWORD_CLIPS[state]){const found=named.find((c)=>{if (!c.name.includes(kw)||isExcludedName(c.name)) return false;if (state!=="tail"&&isTailClip(c.name)) return false;if ((state==="walk"||state==="run"||state==="idle"||state==="rest")&&(isCombatOrRoarClip(c.name)||isTransitionClip(c.name))){return false;}
-return true;});if (found){const speedMult=state==="walk"&&(found.name.includes("run")||found.name.includes("sprint")) ? 0.62 :1.0;return{clip:found.clip,speedMult};}}
-const safe=named.find((c)=>{if (isExcludedName(c.name)) return false;if (state!=="tail"&&isTailClip(c.name)) return false;if (!isOneShotAnim(state)&&isCombatOrRoarClip(c.name)) return false;return true;});return{clip:safe ? safe.clip :clips[0],speedMult:1.0};}
+export function findClipByName(clipName:string | undefined,clips:THREE.AnimationClip[],):THREE.AnimationClip | null{if (!clipName||clips.length===0) return null;const target=clipName.toLowerCase().trim();return clips.find((c)=>c.name.toLowerCase().trim()===target)??null;}
+export function matchDinoClip(state:AnimState,clips:THREE.AnimationClip[],spec?:DinoSpec,):MatchedClip | null{if (clips.length===0) return null;const explicitName=spec?.animClips?.[state as keyof NonNullable<DinoSpec["animClips"]>]??(state==="hit" ? spec?.animClips?.hurt :undefined);if (typeof explicitName==="string"){const explicitClip=findClipByName(explicitName,clips);if (explicitClip){const speedMult=state==="bite"&&spec?.animClips?.biteSpeed ? spec.animClips.biteSpeed :1.0;return{clip:explicitClip,speedMult};}}
+const named=clips.map((clip)=>({name:clip.name.toLowerCase(),clip})).sort((a,b)=>a.name.localeCompare(b.name));for (const exact of EXACT_CLIPS[state]){const found=named.find((c)=>c.name===exact);if (found) return{clip:found.clip,speedMult:1.0};}
+for (const kw of KEYWORD_CLIPS[state]){const found=named.find((c)=>{if (!c.name.includes(kw)||isExcludedName(c.name,state)) return false;if (state!=="tail"&&isTailClip(c.name)) return false;if ((state==="walk"||state==="run"||state==="idle"||state==="rest")&&(isCombatOrRoarClip(c.name)||isTransitionClip(c.name))){return false;}
+return true;});if (found){const speedMult=(state==="walk"||state==="swim")&&(found.name.includes("run")||found.name.includes("sprint")||state==="swim") ? state==="swim"&&!found.name.includes("swim") ? 0.85 :0.62 :1.0;return{clip:found.clip,speedMult};}}
+if (state==="hit"||state==="death"){return null;}
+const safe=named.find((c)=>{if (isExcludedName(c.name,state)) return false;if (state!=="tail"&&isTailClip(c.name)) return false;if (!isOneShotAnim(state)&&isCombatOrRoarClip(c.name)) return false;return true;});return{clip:safe ? safe.clip :clips[0],speedMult:1.0};}
 ```
-### `client_v2/web/src/engine/entities/dinoEntities.ts` | 14491B | 2026-12-04 23:31:33
+### `web/src/engine/entities/dinoBoneRig.ts` | 12226B | 2026-12-11 22:54:00
+```typescript
+import * as THREE from "three";import{liveTuningMutable} from "../../store/liveTuning";export interface BoneRigPoseInput{dt:number;slopePivot:THREE.Object3D;speciesId?:string;desiredAnim?:string;lookYaw:number;lookPitch:number;turnInput:number;isEatOrDrink:boolean;isDrink:boolean;isResting:boolean;isDead:boolean;isSwimming:boolean;isFlying?:boolean;isRoar:boolean;callType:number;sniffBlend:number;isLimping:boolean;restBlend:number;crouchBlend:number;hasRestReverseClip:boolean;}
+const _pivotWorldQ=new THREE.Quaternion();const _parentWorldQ=new THREE.Quaternion();const _parentWorldQInv=new THREE.Quaternion();const _qDelta=new THREE.Quaternion();const _worldPitchAxis=new THREE.Vector3();const _worldYawAxis=new THREE.Vector3();const _localAxis=new THREE.Vector3();interface BoneEntry{bone:THREE.Bone;savedPrePose:THREE.Quaternion;}
+function clamp(v:number,min:number,max:number):number{return v < min ? min :v > max ? max :v;}
+function makeBoneEntry(bone:THREE.Bone):BoneEntry{return{bone,savedPrePose:bone.quaternion.clone()};}
+function applyWorldAxisDelta(bone:THREE.Bone,worldAxis:THREE.Vector3,angleRad:number,):void{if (Math.abs(angleRad) < 1e-4) return;_localAxis.copy(worldAxis);if (bone.parent){bone.parent.getWorldQuaternion(_parentWorldQ);_parentWorldQInv.copy(_parentWorldQ).invert();_localAxis.applyQuaternion(_parentWorldQInv).normalize();}
+_qDelta.setFromAxisAngle(_localAxis,angleRad);bone.quaternion.premultiply(_qDelta);}
+/** * Bộ điều khiển xương giải phẫu (Hybrid Rig): * Xoay xương dựa trên hệ trục chuẩn hiện tại của `slopePivot` (+X cúi/ngẩng, +Y quay/vẩy), * khôi phục pose trước khi AnimationMixer chạy để tránh tích lũy góc xoay trên các xương không có track. */
+export class DinoBoneRig{private readonly spines:BoneEntry[]=[];private readonly necks:BoneEntry[]=[];private head:BoneEntry | null=null;private jaw:BoneEntry | null=null;private readonly tails:BoneEntry[]=[];private readonly allBones:BoneEntry[]=[];private hasPostPose=false;private smoothLookYaw=0;private smoothLookPitch=0;private smoothTurn=0;private smoothEat=0;private smoothSwim=0;private eatPhase=0;private sniffPhase=0;private roarPhase=0;private limpPhase=0;private swimPhase=0;private breathPhase=0;private hitBlend=0;private flightPhase=0;private smoothFlightPitch=0;private smoothFlightBob=0;constructor(clonedRoot:THREE.Object3D,_slopePivot:THREE.Object3D){const seen=new Set<string>();clonedRoot.traverse((obj)=>{if (!(obj instanceof THREE.Bone)) return;const raw=obj.name;const lower=raw.toLowerCase();if (lower.endsWith("_0")&&seen.has(lower.slice(0,-2))) return;seen.add(lower);if (/^(?:bip0*1[_ -]|jt_|e)?spine/i.test(raw)){const entry=makeBoneEntry(obj);this.spines.push(entry);this.allBones.push(entry);} else if (/^(?:bip0*1[_ -]|jt_|e)?neck/i.test(raw)&&!lower.includes("muscle")){const entry=makeBoneEntry(obj);this.necks.push(entry);this.allBones.push(entry);} else if (!this.head&&/^(?:bip0*1[_ -]|jt_|e)?head/i.test(raw)){const entry=makeBoneEntry(obj);this.head=entry;this.allBones.push(entry);} else if (!this.jaw&&(/^(?:jt_|e|bn_)?jaw/i.test(raw)||/^bn_mouth/i.test(raw)||lower.includes("mouthpoint"))&&!lower.includes("end")){const entry=makeBoneEntry(obj);this.jaw=entry;this.allBones.push(entry);} else if ((/^(?:jt_|e|bn_|bip01_)?tail/i.test(raw)||lower.startsWith("bn_tail"))&&!lower.includes("ponytail")&&!lower.includes("nub")){const entry=makeBoneEntry(obj);this.tails.push(entry);this.allBones.push(entry);}});}
+public restorePreMixer():void{if (!this.hasPostPose) return;this.hasPostPose=false;for (const entry of this.allBones){entry.bone.quaternion.copy(entry.savedPrePose);}}
+public get hasBones():boolean{return (this.spines.length > 0||this.necks.length > 0||this.head!==null||this.tails.length > 0);}
+public applyPostMixer(input:BoneRigPoseInput):void{if (!this.hasBones) return;const dt=Math.max(0,input.dt);const lerpFast=dt > 0 ? Math.min(1,dt * 10) :0.25;const lerpMed=dt > 0 ? Math.min(1,dt * 7) :0.2;const lockHead=input.isResting||input.isDead;const headLook=liveTuningMutable.headLookStrength;const targetYaw=lockHead ? 0 :clamp(input.lookYaw * headLook,-0.75,0.75);const targetPitch=lockHead ? 0 :clamp(input.lookPitch * headLook,-0.45,0.45);const targetTurn=lockHead ? 0 :clamp(input.turnInput,-1,1);this.smoothLookYaw+=(targetYaw - this.smoothLookYaw) * lerpFast;this.smoothLookPitch+=(targetPitch - this.smoothLookPitch) * lerpFast;this.smoothTurn+=(targetTurn - this.smoothTurn) * lerpMed;const eatTarget=!lockHead&&input.isEatOrDrink ? 1 :0;this.smoothEat+=(eatTarget - this.smoothEat) * lerpFast;this.eatPhase=this.smoothEat > 0.02 ? this.eatPhase + dt * (input.isDrink ? 5.2 :8.5) :0;this.smoothSwim+=((input.isSwimming&&!lockHead ? 1 :0) - this.smoothSwim) * lerpMed;this.swimPhase=this.smoothSwim > 0.02 ? this.swimPhase + dt * 4.2 :0;this.breathPhase+=dt * (input.isResting ? 1.8 :2.6);const hitTarget=input.desiredAnim==="hit"&&!lockHead ? 1 :0;this.hitBlend+=(hitTarget - this.hitBlend) * (hitTarget > 0 ? Math.min(1,dt * 18) :lerpFast);this.sniffPhase=input.sniffBlend > 0.02&&!lockHead ? this.sniffPhase + dt * 5.0 :0;this.roarPhase=input.isRoar&&!lockHead ? this.roarPhase + dt * 4.5 :0;this.limpPhase=input.isLimping&&!lockHead ? this.limpPhase + dt * 5.5 :0;if (input.speciesId==="mega_wyvern"||input.speciesId==="tarisland_dragon"){const isRun=input.desiredAnim==="run";const isWalk=input.desiredAnim==="walk";const isFly=Boolean(input.isFlying);const targetPitch=lockHead ? 0 :isFly ? isRun ? -0.22 :isWalk ? -0.14 :-0.04 :isRun ? -0.16 :isWalk ? -0.08 :0;this.flightPhase+=dt * (isRun ? 9.5 :isWalk ? 6.5 :4.2);const bobAmp=lockHead ? 0 :isFly ? (isRun ? 0.16 :isWalk ? 0.11 :0.07) :0.02;const pitchAmp=lockHead ? 0 :isFly ? (isRun ? 0.04 :0.025) :0.01;const targetBob=Math.sin(this.flightPhase) * bobAmp;this.smoothFlightPitch+=(targetPitch - this.smoothFlightPitch) * lerpMed;this.smoothFlightBob+=(targetBob - this.smoothFlightBob) * lerpMed;input.slopePivot.rotation.x+=this.smoothFlightPitch + Math.cos(this.flightPhase) * pitchAmp;input.slopePivot.position.y=this.smoothFlightBob;} else if (this.smoothFlightBob!==0){this.smoothFlightBob=0;input.slopePivot.position.y=0;}
+const restPitch=input.hasRestReverseClip ? 0 :input.restBlend * 0.28;const crouchPitch=input.crouchBlend * 0.22;const eatPitch=this.smoothEat * 0.62;const swimNeckPitch=-this.smoothSwim * 0.34;const swimSwayYaw=this.smoothSwim > 0.02 ? Math.sin(this.swimPhase) * 0.14 * this.smoothSwim :0;const hitPitch=-this.hitBlend * 0.28;const hitYaw=this.hitBlend * 0.18;const breathPitch=!input.isDead&&(input.desiredAnim==="idle"||input.isResting) ? Math.sin(this.breathPhase) * (input.isResting ? 0.025 :0.015) :0;const sniffPitch=-input.sniffBlend * 0.18;const sniffYaw=input.sniffBlend > 0.02 ? Math.sin(this.sniffPhase) * 0.32 * input.sniffBlend :0;const limpPitch=input.isLimping ? 0.12 + Math.sin(this.limpPhase) * 0.05 :0;let callPitch=0;if (input.isRoar&&!lockHead){if (input.callType===1) callPitch=-0.26;else if (input.callType===2) callPitch=Math.sin(this.roarPhase * 2) * 0.14;else if (input.callType===3) callPitch=0.24;else if (input.callType===4) callPitch=-0.14 + Math.sin(this.roarPhase * 3) * 0.1;}
+for (const entry of this.allBones){entry.savedPrePose.copy(entry.bone.quaternion);}
+this.hasPostPose=true;input.slopePivot.updateMatrixWorld(true);input.slopePivot.getWorldQuaternion(_pivotWorldQ);_worldPitchAxis.set(1,0,0).applyQuaternion(_pivotWorldQ).normalize();_worldYawAxis.set(0,1,0).applyQuaternion(_pivotWorldQ).normalize();const spinePitch=this.smoothEat * 0.26 + crouchPitch * 0.35 + breathPitch + hitPitch * 0.25;if (Math.abs(spinePitch) > 0.002&&this.spines.length > 0){const perSpine=spinePitch / this.spines.length;for (const s of this.spines){applyWorldAxisDelta(s.bone,_worldPitchAxis,perSpine);}
+input.slopePivot.updateMatrixWorld(true);}
+const neckYawTotal=this.smoothLookYaw * 0.55 + this.smoothTurn * 0.28 + sniffYaw * 0.4 + hitYaw * 0.5;const neckPitchTotal=this.smoothLookPitch * 0.45 + eatPitch + restPitch + crouchPitch * 0.65 + swimNeckPitch + sniffPitch * 0.5 + limpPitch + hitPitch * 0.5 + callPitch * 0.55;if (this.necks.length > 0&&(Math.abs(neckYawTotal)>=1e-4||Math.abs(neckPitchTotal)>=1e-4)){const yawEach=neckYawTotal / this.necks.length;const pitchEach=neckPitchTotal / this.necks.length;for (const n of this.necks){applyWorldAxisDelta(n.bone,_worldYawAxis,yawEach);applyWorldAxisDelta(n.bone,_worldPitchAxis,pitchEach);}
+input.slopePivot.updateMatrixWorld(true);}
+if (this.head){const headYaw=this.smoothLookYaw * 0.45 + this.smoothTurn * 0.18 + sniffYaw * 0.6 + hitYaw * 0.5;const headPitch=this.smoothLookPitch * 0.55 + this.smoothEat * (0.24 + Math.sin(this.eatPhase) * 0.12) + (input.hasRestReverseClip ? 0 :input.restBlend * 0.18) + swimNeckPitch * 0.35 + sniffPitch * 0.5 + hitPitch * 0.45 + callPitch * 0.45;applyWorldAxisDelta(this.head.bone,_worldYawAxis,headYaw);applyWorldAxisDelta(this.head.bone,_worldPitchAxis,headPitch);}
+if (this.jaw&&this.smoothEat > 0.02){const jawOpen=this.smoothEat * (0.22 + 0.18 * (0.5 + 0.5 * Math.sin(this.eatPhase)));applyWorldAxisDelta(this.jaw.bone,_worldPitchAxis,jawOpen);}
+const tailMult=liveTuningMutable.tailSwayStrength;const tailTurnYaw=-this.smoothTurn * 0.52 * tailMult + swimSwayYaw * 1.4;if (this.tails.length > 0&&Math.abs(tailTurnYaw) > 0.005){const count=Math.min(this.tails.length,6);const denom=(count * (count + 1)) / 2;for (let i=0;i < count;i++){const weight=(i + 1) / denom;applyWorldAxisDelta(this.tails[i].bone,_worldYawAxis,tailTurnYaw * weight * 1.4);}}}
+public getMouthWorldPosition(out:THREE.Vector3,fallbackRoot:THREE.Object3D):THREE.Vector3{const target=this.jaw?.bone??this.head?.bone;if (target){return target.getWorldPosition(out);}
+fallbackRoot.getWorldPosition(out);out.y+=1.4;return out;}}
+```
+### `web/src/engine/entities/dinoEntities.ts` | 19902B | 2026-12-12 14:59:01
 ```typescript
 import * as THREE from "three";import type{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import{getDinoSpec} from "../../config/species";import{localEngineMutable,playersMutable} from "../../store/mutableCache";import type{AnimState,GraphicsQuality} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import{calcDinoBodyMetrics,DinoAssetCache} from "./dinoMaterials";import{DinoRig} from "./dinoRig";import{DinoVatManager} from "./dinoVatManager";const VAT_ENTER_DIST_SQ=68 * 68;const VAT_EXIT_DIST_SQ=60 * 60;const INTERP_DELAY_MS=105;const MAX_EXTRAP_MS=140;const MAX_SNAPSHOTS=6;interface RemoteSnapshot{t:number;x:number;y:number;z:number;rot:number;}
-interface RemoteEntry{rig:DinoRig | null;speciesId:string;wasCulled:boolean;usingVat:boolean;phaseOffset:number;x:number;y:number;z:number;rot:number;snapshots:RemoteSnapshot[];lastSampleX:number;lastSampleZ:number;lastSampleRot:number;cachedGroundY:number;cachedPitch:number;cachedRoll:number;restBlend:number;crouchBlend:number;animAccum:number;lastHp:number;combatShowUntil:number;}
-function parseAnimState(raw?:string):AnimState{switch ((raw||"").toLowerCase()){case "walk":return "walk";case "run":return "run";case "bite":return "bite";case "roar":return "roar";case "tail":return "tail";case "rest":return "rest";default:return "idle";}}
+interface RemoteEntry{rig:DinoRig | null;speciesId:string;wasCulled:boolean;culledSince:number;usingVat:boolean;phaseOffset:number;x:number;y:number;z:number;rot:number;snapshots:RemoteSnapshot[];lastSampleX:number;lastSampleZ:number;lastSampleRot:number;cachedGroundY:number;cachedPitch:number;cachedRoll:number;restBlend:number;crouchBlend:number;movedToDying:boolean;animAccum:number;dripAccum:number;dustAccum:number;lastHp:number;combatShowUntil:number;}
+interface DyingRigEntry{rig:DinoRig;elapsed:number;visualMult:number;extraYaw:number;pitch:number;roll:number;baseY:number;}
+function parseAnimState(raw?:string):AnimState{switch ((raw||"").toLowerCase()){case "walk":return "walk";case "run":return "run";case "swim":return "swim";case "bite":return "bite";case "special":return "special";case "roar":return "roar";case "tail":return "tail";case "rest":return "rest";case "eat":return "eat";case "drink":return "drink";case "hit":return "hit";case "death":return "death";default:return "idle";}}
 function lerpAngle(a:number,b:number,t:number):number{let diff=(b - a) % (Math.PI * 2);if (diff > Math.PI) diff-=Math.PI * 2;if (diff < -Math.PI) diff+=Math.PI * 2;return a + diff * t;}
 function hashPhase(id:string):number{let h=0;for (let i=0;i < id.length;i++){h=(h * 31 + id.charCodeAt(i)) | 0;}
 return Math.abs(h % 1000) / 1000;}
-export class DinoEntityManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly cache:DinoAssetCache;private readonly vat:DinoVatManager;private localRig:DinoRig | null=null;private localSpecies="";private readonly remotes=new Map<string,RemoteEntry>();private readonly frustum=new THREE.Frustum();private readonly projScreenMat=new THREE.Matrix4();private readonly testSphere=new THREE.Sphere(new THREE.Vector3(),6);private readonly tiltBuffer=new Float32Array(2);constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,){this.scene=scene;this.math=math;this.cache=new DinoAssetCache(loader);this.vat=new DinoVatManager(scene,this.cache);}
+export class DinoEntityManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly cache:DinoAssetCache;private readonly vat:DinoVatManager;private localRig:DinoRig | null=null;private localSpecies="";private readonly remotes=new Map<string,RemoteEntry>();private readonly dyingRigs:DyingRigEntry[]=[];private readonly frustum=new THREE.Frustum();private readonly projScreenMat=new THREE.Matrix4();private readonly testSphere=new THREE.Sphere(new THREE.Vector3(),6);private readonly tiltBuffer=new Float32Array(2);private lastPruneMs=0;constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,){this.scene=scene;this.math=math;this.cache=new DinoAssetCache(loader);this.vat=new DinoVatManager(scene,this.cache);}
+public syncLiveTuning(quality:GraphicsQuality):void{this.cache.syncLiveTuning(quality);}
 public ensureLocalRig(isJoined:boolean,modelId:string,quality:GraphicsQuality,):DinoRig | null{if (!isJoined){if (this.localRig){this.localRig.dispose(this.scene);this.localRig=null;this.localSpecies="";}
 return null;}
 const clean=modelId.toLowerCase();if (!this.localRig||this.localSpecies!==clean){this.localRig?.dispose(this.scene);this.localRig=new DinoRig(clean,this.cache,quality,true);this.localSpecies=clean;this.scene.add(this.localRig.root);} else{this.localRig.setQuality(quality);}
 this.localRig.setDistanceLod(false);return this.localRig;}
-private ensureRemoteRig(entry:RemoteEntry,quality:GraphicsQuality,):DinoRig{if (!entry.rig){const rig=new DinoRig(entry.speciesId,this.cache,quality,false);rig.root.position.set(entry.x - floatingOrigin.originX,entry.y,entry.z - floatingOrigin.originZ,);rig.root.rotation.y=entry.rot;this.scene.add(rig.root);entry.rig=rig;}
+private ensureRemoteRig(entry:RemoteEntry,quality:GraphicsQuality,):DinoRig{if (!entry.rig){const rig=new DinoRig(entry.speciesId,this.cache,quality,false,true);rig.root.position.set(entry.x - floatingOrigin.originX,entry.y,entry.z - floatingOrigin.originZ,);rig.root.rotation.y=entry.rot;this.scene.add(rig.root);entry.rig=rig;}
 return entry.rig;}
-public syncRemotes(dt:number,myId:string | null,myPackId:string,playerPos:THREE.Vector3,camera:THREE.PerspectiveCamera,quality:GraphicsQuality,dinoScaleMultiplier:number,):void{const now=performance.now();this.vat.beginFrame();for (const [id,entry] of this.remotes){const p=playersMutable[id];const nextSpecies=(p?.model||"trex").toLowerCase();if (!p||id===myId||entry.speciesId!==nextSpecies){entry.rig?.dispose(this.scene);this.remotes.delete(id);}}
-const baseCull=quality==="low" ? 95 :quality==="medium" ? 125 :155;const spawnDistSq=(baseCull + 25) * (baseCull + 25);for (const id in playersMutable){if (id===myId||this.remotes.has(id)) continue;const p=playersMutable[id];if (!p) continue;const dx=p.x - playerPos.x;const dz=p.z - playerPos.z;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);if (!isPackmate&&dx * dx + dz * dz > spawnDistSq) continue;const speciesId=(p.model||"trex").toLowerCase();const groundY=this.math.get_entity_ground_height(p.x,p.z);const startY=typeof p.y==="number"&&Number.isFinite(p.y) ? Math.max(groundY,p.y) :groundY;this.remotes.set(id,{rig:null,speciesId,wasCulled:false,usingVat:false,phaseOffset:hashPhase(id),x:p.x,y:startY,z:p.z,rot:p.rot,snapshots:[{t:now,x:p.x,y:startY,z:p.z,rot:p.rot}],lastSampleX:p.x,lastSampleZ:p.z,lastSampleRot:p.rot,cachedGroundY:groundY,cachedPitch:0,cachedRoll:0,restBlend:0,crouchBlend:0,animAccum:0,lastHp:p.hp??p.maxHp??100,combatShowUntil:0,});}
-camera.updateMatrixWorld();this.projScreenMat.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse,);this.frustum.setFromProjectionMatrix(this.projScreenMat);const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const yLerp=Math.min(1,dt * 14);for (const [id,entry] of this.remotes){const p=playersMutable[id];if (!p) continue;const curHp=p.hp??entry.lastHp;const maxHp=Math.max(1,p.maxHp??100);if (curHp < entry.lastHp) entry.combatShowUntil=now + 6000;entry.lastHp=curHp;if (p.aiState==="ATTACK"||p.anim==="bite"||p.anim==="tail"){entry.combatShowUntil=Math.max(entry.combatShowUntil,now + 6000);}
-const dx=p.x - playerPos.x;const dz=p.z - playerPos.z;const distSq=dx * dx + dz * dz;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);const cullDist=isPackmate ? 220 :baseCull;if (distSq > cullDist * cullDist||p.isDead){if (entry.rig) entry.rig.root.visible=false;entry.wasCulled=true;continue;}
-const snaps=entry.snapshots;const lastSnap=snaps[snaps.length - 1];const snapY=typeof p.y==="number"&&Number.isFinite(p.y) ? p.y :entry.cachedGroundY;const wasCulled=entry.wasCulled;const teleported=!lastSnap||Math.hypot(p.x - lastSnap.x,p.z - lastSnap.z) > 22;if (wasCulled||teleported){entry.wasCulled=false;snaps.length=0;snaps.push({t:now,x:p.x,y:snapY,z:p.z,rot:p.rot});entry.x=p.x;entry.z=p.z;entry.rot=p.rot;} else{if (Math.abs(p.x - lastSnap.x) > 1e-4||Math.abs(p.z - lastSnap.z) > 1e-4||Math.abs(p.rot - lastSnap.rot) > 1e-4){snaps.push({t:now,x:p.x,y:snapY,z:p.z,rot:p.rot});if (snaps.length > MAX_SNAPSHOTS){snaps.shift();}}
+public syncRemotes(dt:number,myId:string | null,myPackId:string,playerPos:THREE.Vector3,camera:THREE.PerspectiveCamera,quality:GraphicsQuality,dinoScaleMultiplier:number,):void{const now=performance.now();this.vat.beginFrame();if (now - this.lastPruneMs > 2500){this.lastPruneMs=now;const killMap=localEngineMutable.recentKillTargets;for (const k in killMap){if (now - killMap[k] > 5000){delete killMap[k];}}}
+for (let i=this.dyingRigs.length - 1;i>=0;i--){const d=this.dyingRigs[i];d.elapsed+=dt;if (d.elapsed>=2.0){d.rig.dispose(this.scene);this.dyingRigs.splice(i,1);continue;}
+if (d.elapsed > 1.6){const sinkT=(d.elapsed - 1.6) / 0.4;d.rig.root.position.y=d.baseY - sinkT * 0.45 * d.visualMult;}
+d.rig.updateVisual(dt,d.visualMult,0,0,d.extraYaw,d.pitch,d.roll);}
+for (const [id,entry] of this.remotes){const p=playersMutable[id];const nextSpecies=(p?.model||"trex").toLowerCase();if (!p||id===myId||entry.speciesId!==nextSpecies){const killedRecently=!p&&(localEngineMutable.recentKillTargets[id]??0) > now - 3000;if (killedRecently&&entry.rig&&!entry.movedToDying){this.enqueueDyingRig(entry,dinoScaleMultiplier);} else{entry.rig?.dispose(this.scene);}
+this.remotes.delete(id);}}
+const baseCull=quality==="low" ? 95 :quality==="medium" ? 125 :155;const spawnDistSq=(baseCull + 25) * (baseCull + 25);for (const id in playersMutable){if (id===myId||this.remotes.has(id)) continue;const p=playersMutable[id];if (!p) continue;const dx=p.x - playerPos.x;const dz=p.z - playerPos.z;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);if (!isPackmate&&dx * dx + dz * dz > spawnDistSq) continue;const speciesId=(p.model||"trex").toLowerCase();const groundY=this.math.get_entity_ground_height(p.x,p.z);const startY=typeof p.y==="number"&&Number.isFinite(p.y) ? Math.max(groundY,p.y) :groundY;this.remotes.set(id,{rig:null,speciesId,wasCulled:false,culledSince:0,usingVat:false,phaseOffset:hashPhase(id),x:p.x,y:startY,z:p.z,rot:p.rot,snapshots:[{t:now,x:p.x,y:startY,z:p.z,rot:p.rot}],lastSampleX:p.x,lastSampleZ:p.z,lastSampleRot:p.rot,cachedGroundY:groundY,cachedPitch:0,cachedRoll:0,restBlend:0,crouchBlend:0,movedToDying:false,animAccum:0,dripAccum:0,dustAccum:0,lastHp:p.hp??p.maxHp??100,combatShowUntil:0,});}
+camera.updateMatrixWorld();this.projScreenMat.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse,);this.frustum.setFromProjectionMatrix(this.projScreenMat);const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const yLerp=Math.min(1,dt * 14);for (const [id,entry] of this.remotes){const p=playersMutable[id];if (!p) continue;const curHp=p.hp??entry.lastHp;const maxHp=Math.max(1,p.maxHp??100);if (curHp < entry.lastHp){entry.combatShowUntil=now + 6000;}
+entry.lastHp=curHp;if (p.aiState==="ATTACK"||p.anim==="bite"||p.anim==="tail"){entry.combatShowUntil=Math.max(entry.combatShowUntil,now + 6000);}
+const dx=p.x - playerPos.x;const dz=p.z - playerPos.z;const distSq=dx * dx + dz * dz;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);const cullDist=isPackmate ? 220 :baseCull;if (distSq > cullDist * cullDist){if (!entry.wasCulled){entry.culledSince=now;} else if (entry.rig&&now - entry.culledSince > 4000){entry.rig.dispose(this.scene);entry.rig=null;}
+if (entry.rig) entry.rig.root.visible=false;entry.wasCulled=true;continue;}
+entry.culledSince=0;if (p.isDead){if (entry.rig&&!entry.movedToDying){entry.movedToDying=true;this.enqueueDyingRig(entry,dinoScaleMultiplier,p.growth);}
+continue;}
+entry.movedToDying=false;const snaps=entry.snapshots;const lastSnap=snaps[snaps.length - 1];const snapY=typeof p.y==="number"&&Number.isFinite(p.y) ? p.y :entry.cachedGroundY;const wasCulled=entry.wasCulled;const dxSnap=lastSnap ? p.x - lastSnap.x :0;const dzSnap=lastSnap ? p.z - lastSnap.z :0;const teleported=!lastSnap||dxSnap * dxSnap + dzSnap * dzSnap > 22 * 22;if (wasCulled||teleported){entry.wasCulled=false;snaps.length=0;snaps.push({t:now,x:p.x,y:snapY,z:p.z,rot:p.rot});entry.x=p.x;entry.z=p.z;entry.rot=p.rot;} else{if (Math.abs(p.x - lastSnap.x) > 1e-4||Math.abs(p.z - lastSnap.z) > 1e-4||Math.abs(p.rot - lastSnap.rot) > 1e-4){if (now - lastSnap.t > 350){lastSnap.t=now - 50;}
+snaps.push({t:now,x:p.x,y:snapY,z:p.z,rot:p.rot});if (snaps.length > MAX_SNAPSHOTS){snaps.shift();}}
 const renderTime=now - INTERP_DELAY_MS;if (snaps.length===1||renderTime<=snaps[0].t){entry.x=snaps[0].x;entry.z=snaps[0].z;entry.rot=snaps[0].rot;} else{const newest=snaps[snaps.length - 1];if (renderTime>=newest.t){const prevSnap=snaps[snaps.length - 2];const spanMs=Math.max(1,newest.t - prevSnap.t);const extrapMs=Math.min(MAX_EXTRAP_MS,renderTime - newest.t);const vx=(newest.x - prevSnap.x) / spanMs;const vz=(newest.z - prevSnap.z) / spanMs;entry.x=newest.x + vx * extrapMs;entry.z=newest.z + vz * extrapMs;entry.rot=newest.rot;} else{for (let i=0;i < snaps.length - 1;i++){const s0=snaps[i];const s1=snaps[i + 1];if (renderTime>=s0.t&&renderTime<=s1.t){const span=Math.max(1,s1.t - s0.t);const alpha=(renderTime - s0.t) / span;entry.x=s0.x + (s1.x - s0.x) * alpha;entry.z=s0.z + (s1.z - s0.z) * alpha;entry.rot=lerpAngle(s0.rot,s1.rot,alpha);break;}}}}}
-const moved=wasCulled||teleported||Math.hypot(entry.x - entry.lastSampleX,entry.z - entry.lastSampleZ) > 0.08;const rotated=wasCulled||teleported||Math.abs(entry.rot - entry.lastSampleRot) > 0.02;if (moved){entry.cachedGroundY=this.math.get_entity_ground_height(entry.x,entry.z);if (distSq > 55 * 55){entry.lastSampleX=entry.x;entry.lastSampleZ=entry.z;}}
+const dxMove=entry.x - entry.lastSampleX;const dzMove=entry.z - entry.lastSampleZ;const moved=wasCulled||teleported||dxMove * dxMove + dzMove * dzMove > 0.08 * 0.08;const rotated=wasCulled||teleported||Math.abs(entry.rot - entry.lastSampleRot) > 0.02;if (moved){entry.cachedGroundY=this.math.get_entity_ground_height(entry.x,entry.z);if (distSq > 55 * 55){entry.lastSampleX=entry.x;entry.lastSampleZ=entry.z;}}
 const targetY=typeof p.y==="number"&&Number.isFinite(p.y) ? Math.max(entry.cachedGroundY,p.y) :entry.cachedGroundY;if (wasCulled||teleported){entry.y=targetY;} else{entry.y=Math.abs(targetY - entry.y) > 5.0 ? targetY :entry.y + (targetY - entry.y) * yLerp;}
 const renderX=entry.x - ox;const renderZ=entry.z - oz;this.testSphere.center.set(renderX,entry.y + 2.5,renderZ);this.testSphere.radius=7.5;if (!this.frustum.intersectsSphere(this.testSphere)){if (entry.rig) entry.rig.root.visible=false;continue;}
 const growth=p.growth&&p.growth > 0 ? p.growth :0.9;const spec=getDinoSpec(entry.speciesId);const body=calcDinoBodyMetrics(spec.client.targetSize,growth);const visualMult=body.visualScale * dinoScaleMultiplier;const extraYaw=localEngineMutable.modelYawOffsets[entry.speciesId]||0;const anim:AnimState=p.isResting ? "rest" :parseAnimState(p.anim);const showHp=now < entry.combatShowUntil&&curHp > 0;// Vùng đệm trễ (hysteresis): vào VAT tại > 68m, thoát VAT tại < 60m
-const vatEligibleAnim=anim==="idle"||anim==="walk"||anim==="run";const wantVat=!showHp&&!p.isResting&&vatEligibleAnim&&(entry.usingVat ? distSq > VAT_EXIT_DIST_SQ :distSq > VAT_ENTER_DIST_SQ);if (wantVat&&this.vat.isReady(entry.speciesId)&&this.vat.pushInstance(entry.speciesId,renderX,entry.y,renderZ,visualMult,entry.rot,extraYaw,anim,entry.phaseOffset,)){entry.usingVat=true;if (entry.rig) entry.rig.root.visible=false;continue;}
-entry.usingVat=false;const rig=this.ensureRemoteRig(entry,quality);rig.root.position.set(renderX,entry.y,renderZ);rig.root.rotation.y=entry.rot;rig.root.visible=true;rig.setQuality(quality);rig.setDistanceLod(distSq > 45 * 45);entry.restBlend+=((p.isResting ? 1 :0) - entry.restBlend) * Math.min(1,dt * 7);entry.crouchBlend+=((!p.isResting&&p.isCrouching ? 1 :0) - entry.crouchBlend) * Math.min(1,dt * 9);let pitch=0;let roll=0;if (distSq<=55 * 55){if (moved||rotated){this.math.sample_surface_tilt(entry.x,entry.z,entry.rot,body.halfLen,body.halfWidth,body.stepHeight,this.tiltBuffer,);entry.cachedPitch=this.tiltBuffer[0];entry.cachedRoll=this.tiltBuffer[1];entry.lastSampleX=entry.x;entry.lastSampleZ=entry.z;entry.lastSampleRot=entry.rot;}
+const vatEligibleAnim=anim==="idle"||anim==="walk"||anim==="run";const wantVat=!showHp&&!p.isResting&&vatEligibleAnim&&(entry.usingVat ? distSq > VAT_EXIT_DIST_SQ :distSq > VAT_ENTER_DIST_SQ);if (wantVat&&this.vat.isReady(entry.speciesId,this.remotes.size)&&this.vat.pushInstance(entry.speciesId,renderX,entry.y,renderZ,visualMult,entry.rot,extraYaw,anim,entry.phaseOffset,)){entry.usingVat=true;if (entry.rig) entry.rig.root.visible=false;continue;}
+entry.usingVat=false;const rig=this.ensureRemoteRig(entry,quality);rig.root.position.set(renderX,entry.y,renderZ);rig.root.rotation.y=entry.rot;rig.root.visible=true;rig.setQuality(quality);rig.setMutations(p.mutations);rig.setSkinId(p.skinId);rig.setCarryingKind(p.carryingKind);rig.setAuxLodHidden(distSq > 42 * 42);rig.setDistanceLod(distSq > 45 * 45);entry.restBlend+=((p.isResting ? 1 :0) - entry.restBlend) * Math.min(1,dt * 7);entry.crouchBlend+=((!p.isResting&&p.isCrouching ? 1 :0) - entry.crouchBlend) * Math.min(1,dt * 9);let pitch=0;let roll=0;if (distSq<=55 * 55){if (moved||rotated){this.math.sample_surface_tilt(entry.x,entry.z,entry.rot,body.halfLen,body.halfWidth,body.stepHeight,this.tiltBuffer,);entry.cachedPitch=this.tiltBuffer[0];entry.cachedRoll=this.tiltBuffer[1];entry.lastSampleX=entry.x;entry.lastSampleZ=entry.z;entry.lastSampleRot=entry.rot;}
 pitch=entry.cachedPitch;roll=entry.cachedRoll;}
-rig.setAnimation(anim,p.isResting ? 0.4 :1.0);let animDt=dt;if (distSq > 45 * 45){const stepInterval=distSq > 95 * 95 ? 0.1 :0.066;entry.animAccum+=dt;if (entry.animAccum < stepInterval){animDt=0;} else{animDt=entry.animAccum;entry.animAccum=0;}} else{entry.animAccum=0;}
-rig.updateVisual(animDt,visualMult,entry.restBlend,entry.crouchBlend,extraYaw,pitch,roll,);rig.updateHealthBar(showHp,curHp / maxHp,visualMult,camera);}
+rig.setBonePoseInput({lookYaw:0,lookPitch:0,turnInput:0,isResting:Boolean(p.isResting),isDead:false,isSwimming:anim==="swim",isFlying:Boolean(p.isFlying),});rig.setAnimation(anim,p.isResting ? 0.4 :1.0);let animDt=dt;if (distSq > 26 * 26){const stepInterval=distSq > 50 * 50 ? 0.066 :0.033;entry.animAccum+=dt;if (entry.animAccum < stepInterval){animDt=0;} else{animDt=entry.animAccum;entry.animAccum=0;}} else{entry.animAccum=0;}
+rig.updateVisual(animDt,visualMult,entry.restBlend,entry.crouchBlend,extraYaw,pitch,roll,distSq < 26 * 26,);rig.updateHealthBar(showHp,curHp / maxHp,visualMult,camera);if (distSq < 55 * 55){if ((p.bleed??0) > 0){entry.dripAccum+=dt;if (entry.dripAccum>=0.45){entry.dripAccum=0;localEngineMutable.pendingVfxEvents.push({id:`rdrip-${id}-${now}`,attackerId:id,targetId:id,damage:0,targetHp:0,isKill:false,attackType:"bleed_drip",x:entry.x,y:entry.y + body.stepHeight * 0.9,z:entry.z,});}}
+if ((p.boneBreak??0) > 0&&(anim==="walk"||anim==="run")){entry.dustAccum+=dt;if (entry.dustAccum>=0.35){entry.dustAccum=0;localEngineMutable.pendingVfxEvents.push({id:`rdust-${id}-${now}`,attackerId:id,targetId:id,damage:0,targetHp:0,isKill:false,attackType:"dust",x:entry.x,y:entry.y + 0.15,z:entry.z,});}}}}
 this.vat.commit(now * 0.001);}
-public dispose():void{this.localRig?.dispose(this.scene);this.localRig=null;for (const entry of this.remotes.values()){entry.rig?.dispose(this.scene);}
+private enqueueDyingRig(entry:RemoteEntry,dinoScaleMultiplier:number,growthOverride?:number,):void{const rig=entry.rig;if (!rig) return;entry.rig=null;const growth=growthOverride&&growthOverride > 0 ? growthOverride :0.9;const spec=getDinoSpec(entry.speciesId);const body=calcDinoBodyMetrics(spec.client.targetSize,growth);const visualMult=body.visualScale * dinoScaleMultiplier;const extraYaw=localEngineMutable.modelYawOffsets[entry.speciesId]||0;rig.root.visible=true;rig.updateHealthBar(false,0,visualMult,new THREE.PerspectiveCamera());rig.setBonePoseInput({lookYaw:0,lookPitch:0,turnInput:0,isDead:true,});rig.setAnimation("death",1.0);this.dyingRigs.push({rig,elapsed:0,visualMult,extraYaw,pitch:entry.cachedPitch,roll:entry.cachedRoll,baseY:rig.root.position.y,});}
+public dispose():void{this.localRig?.dispose(this.scene);this.localRig=null;for (const d of this.dyingRigs){d.rig.dispose(this.scene);}
+this.dyingRigs.length=0;for (const entry of this.remotes.values()){entry.rig?.dispose(this.scene);}
 this.remotes.clear();this.vat.dispose();this.cache.dispose();}}
 ```
-### `client_v2/web/src/engine/entities/dinoMaterials.ts` | 5979B | 2026-12-05 08:30:03
+### `web/src/engine/entities/dinoMaterials.ts` | 13315B | 2026-12-12 15:55:49
 ```typescript
-import * as THREE from "three";import{MeshoptDecoder} from "three/examples/jsm/libs/meshopt_decoder.module.js";import{GLTFLoader,type GLTF} from "three/examples/jsm/loaders/GLTFLoader.js";import{getDinoSpec} from "../../config/species";import{bindShadowMaterial} from "../world/shadowCascades";const sharedGltfCache=new Map<string,Promise<GLTF> >();let activeDinoCache:DinoAssetCache | null=null;let fallbackGltfLoader:GLTFLoader | null=null;/** Tải trước model .glb của 1 loài khủng long với độ ưu tiên cao nhất (dùng ở màn hình Login). */
+import * as THREE from "three";import{MeshoptDecoder} from "three/examples/jsm/libs/meshopt_decoder.module.js";import{GLTFLoader,type GLTF} from "three/examples/jsm/loaders/GLTFLoader.js";import{getDinoSpec} from "../../config/species";import{liveTuningMutable} from "../../store/liveTuning";import type{GraphicsQuality} from "../../types";import{bindShadowMaterial} from "../world/shadowCascades";const sharedGltfCache=new Map<string,Promise<GLTF> >();let activeDinoCache:DinoAssetCache | null=null;let fallbackGltfLoader:GLTFLoader | null=null;/** Tải trước model .glb của 1 loài khủng long với độ ưu tiên cao nhất (dùng ở màn hình Login). */
 export function preloadSpecies(speciesId:string):Promise<GLTF>{if (activeDinoCache){return activeDinoCache.preloadSpecies(speciesId);}
 const key=speciesId.toLowerCase();let promise=sharedGltfCache.get(key);if (!promise){if (!fallbackGltfLoader){fallbackGltfLoader=new GLTFLoader();fallbackGltfLoader.setMeshoptDecoder(MeshoptDecoder);}
 const spec=getDinoSpec(key);promise=fallbackGltfLoader.loadAsync(`/models/dino/${spec.fileName}`).catch((err)=>{sharedGltfCache.delete(key);throw err;});sharedGltfCache.set(key,promise);}
 return promise;}
 export interface DinoBodyMetrics{visualScale:number;radius:number;stepHeight:number;halfLen:number;halfWidth:number;}
 /** Tính kích thước cơ thể & độ cao bước lên đá khớp 100% với Go Server (domain.CalcEntityBody). */
-export function calcDinoBodyMetrics(targetSize:number,growth:number,):DinoBodyMetrics{const g=Math.max(0.3,Math.min(1.35,growth));const visualScale=0.17 + 1.15 * g;const sizeFactor=Math.max(0.72,Math.min(1.25,(targetSize > 0 ? targetSize :4.2) / 4.2),);return{visualScale,radius:0.85 * visualScale * sizeFactor,stepHeight:1.15 * visualScale * sizeFactor,halfLen:1.35 * visualScale * sizeFactor,halfWidth:0.65 * visualScale * sizeFactor,};}
-export class DinoAssetCache{private readonly loader:GLTFLoader;private readonly maxConcurrent=2;private activeLoads=0;private readonly queue:Array<{key:string;fileName:string;resolve:(gltf:GLTF)=>void;reject:(err:unknown)=>void;}>=[];private readonly farMatCache=new Map<THREE.Material,THREE.Material>();public readonly shadowGeom:THREE.CircleGeometry;public readonly shadowMat:THREE.MeshBasicMaterial;public readonly hpBgGeom:THREE.PlaneGeometry;public readonly hpBgMat:THREE.MeshBasicMaterial;public readonly hpFillGeom:THREE.PlaneGeometry;constructor(loader:GLTFLoader){this.loader=loader;activeDinoCache=this;this.shadowGeom=new THREE.CircleGeometry(1.35,20);this.shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.34,depthWrite:false,});this.hpBgGeom=new THREE.PlaneGeometry(2.6,0.28);this.hpBgMat=new THREE.MeshBasicMaterial({color:0x0f172a,transparent:true,opacity:0.78,side:THREE.DoubleSide,depthTest:false,});this.hpFillGeom=new THREE.PlaneGeometry(2.48,0.18);}
+export function calcDinoBodyMetrics(targetSize:number,growth:number,):DinoBodyMetrics{const g=Math.max(0.25,Math.min(1.6,growth));const visualScale=0.12 + 1.45 * g;const sizeFactor=Math.max(0.72,Math.min(1.25,(targetSize > 0 ? targetSize :4.2) / 4.2),);return{visualScale,radius:0.85 * visualScale * sizeFactor,stepHeight:1.15 * visualScale * sizeFactor,halfLen:1.35 * visualScale * sizeFactor,halfWidth:0.65 * visualScale * sizeFactor,};}
+function normalizeClipStartTimes(gltf:GLTF):GLTF{for (const clip of gltf.animations){let minT=Infinity;for (const track of clip.tracks){if (track.times.length > 0&&track.times[0] < minT){minT=track.times[0];}}
+if (Number.isFinite(minT)&&minT > 0.05){for (const track of clip.tracks){for (let i=0;i < track.times.length;i++){track.times[i]-=minT;}}
+clip.resetDuration();}}
+return gltf;}
+export class DinoAssetCache{private readonly loader:GLTFLoader;private readonly maxConcurrent=2;private activeLoads=0;private readonly queue:Array<{key:string;fileName:string;resolve:(gltf:GLTF)=>void;reject:(err:unknown)=>void;}>=[];private readonly farMatCache=new Map<THREE.Material,THREE.Material>();private readonly speciesMatCache=new Map<string,THREE.Material>();public readonly shadowGeom:THREE.CircleGeometry;public readonly shadowMat:THREE.MeshBasicMaterial;public readonly hpBgGeom:THREE.PlaneGeometry;public readonly hpBgMat:THREE.MeshBasicMaterial;public readonly hpFillGeom:THREE.PlaneGeometry;public readonly glowtailGeom:THREE.SphereGeometry;public readonly glowtailMat:THREE.MeshBasicMaterial;constructor(loader:GLTFLoader){this.loader=loader;activeDinoCache=this;this.shadowGeom=new THREE.CircleGeometry(1.35,20);this.shadowMat=new THREE.MeshBasicMaterial({color:0x000000,transparent:true,opacity:0.34,depthWrite:false,});this.hpBgGeom=new THREE.PlaneGeometry(2.6,0.28);this.hpBgMat=new THREE.MeshBasicMaterial({color:0x0f172a,transparent:true,opacity:0.78,side:THREE.DoubleSide,depthTest:false,});this.hpFillGeom=new THREE.PlaneGeometry(2.48,0.18);this.glowtailGeom=new THREE.SphereGeometry(0.28,6,5);this.glowtailMat=new THREE.MeshBasicMaterial({color:0x38bdf8});}
 public preloadSpecies(speciesId:string):Promise<GLTF>{return this.loadSpecies(speciesId,true);}
-public loadSpecies(speciesId:string,priority=false):Promise<GLTF>{const key=speciesId.toLowerCase();const cached=sharedGltfCache.get(key);if (cached) return cached;const spec=getDinoSpec(key);const promise=(priority ? this.loader.loadAsync(`/models/dino/${spec.fileName}`) :new Promise<GLTF>((resolve,reject)=>{this.queue.push({key,fileName:spec.fileName,resolve,reject});this.drainQueue();})).catch((err)=>{sharedGltfCache.delete(key);throw err;});sharedGltfCache.set(key,promise);return promise;}
+public loadSpecies(speciesId:string,priority=false):Promise<GLTF>{const key=speciesId.toLowerCase();const cached=sharedGltfCache.get(key);if (cached) return cached;const spec=getDinoSpec(key);const promise=(priority ? this.loader.loadAsync(`/models/dino/${spec.fileName}`) :new Promise<GLTF>((resolve,reject)=>{this.queue.push({key,fileName:spec.fileName,resolve,reject});this.drainQueue();})).then(normalizeClipStartTimes).catch((err)=>{sharedGltfCache.delete(key);throw err;});sharedGltfCache.set(key,promise);return promise;}
 private drainQueue():void{while (this.activeLoads < this.maxConcurrent&&this.queue.length > 0){const job=this.queue.shift()!;this.activeLoads++;this.loader.loadAsync(`/models/dino/${job.fileName}`).then(job.resolve,job.reject).finally(()=>{this.activeLoads=Math.max(0,this.activeLoads - 1);this.drainQueue();});}}
+/** * Trả về Material dùng chung theo loài & chất lượng (không clone theo từng instance). * Trên mức LOW, tất cả Bot dùng thẳng MeshLambertMaterial dùng chung để giảm tải CPU/driver. */
+public getSpeciesMaterial(speciesId:string,origMat:THREE.Material | THREE.Material[],quality:GraphicsQuality,isBot=false,mutationsKey="",skinId="",):THREE.Material | THREE.Material[]{return Array.isArray(origMat) ? origMat.map((m,idx)=>this.getOrCreateSpeciesSingle(speciesId,m,quality,isBot,idx,mutationsKey,skinId),) :this.getOrCreateSpeciesSingle(speciesId,origMat,quality,isBot,0,mutationsKey,skinId);}
+private getOrCreateSpeciesSingle(speciesId:string,mat:THREE.Material,quality:GraphicsQuality,isBot:boolean,slotIdx:number,mutationsKey:string,skinId:string,):THREE.Material{if (isBot&&quality==="low"&&!mutationsKey&&!skinId){return this.getOrCreateFarSingle(mat,getDinoSpec(speciesId).tintColor,speciesId);}
+const spKey=speciesId.toLowerCase();const cacheKey=`${spKey}:${quality}:${mutationsKey}:${skinId}:${mat.uuid}:${slotIdx}`;const cached=this.speciesMatCache.get(cacheKey);if (cached) return cached;const spec=getDinoSpec(spKey);const copy=mat.clone();bindShadowMaterial(copy);const preserveOriginalTex=Boolean(spec.isMythic);if (!preserveOriginalTex&&spec.tintColor&&"color" in copy&&copy.color instanceof THREE.Color){copy.color.multiply(new THREE.Color(spec.tintColor));}
+if (copy instanceof THREE.MeshStandardMaterial){copy.metalness=Math.min(copy.metalness??0,0.06);copy.roughness=Math.max(0.45,Math.min(0.95,liveTuningMutable.skinRoughness??copy.roughness??0.78),);copy.envMapIntensity=0.75;if (copy.map){copy.map.colorSpace=THREE.SRGBColorSpace;}
+if (quality==="low"){const lift=liveTuningMutable.nightLift;copy.emissive.setRGB(Math.min(1,copy.emissive.r + lift * 0.0667),Math.min(1,copy.emissive.g + lift * 0.0784),Math.min(1,copy.emissive.b + lift * 0.0941),);}
+if (!mutationsKey&&spec.mythicElement){applyMythicElementEmissive(copy,spec.mythicElement);}}
+if (skinId&&!mutationsKey&&!preserveOriginalTex){applySkinToMaterial(copy,skinId);}
+if (mutationsKey){applyVisualMutationsToMaterial(copy,mutationsKey.split(","));}
+while (this.speciesMatCache.size>=64){const oldestKey=this.speciesMatCache.keys().next().value;if (oldestKey===undefined) break;this.speciesMatCache.get(oldestKey)?.dispose();this.speciesMatCache.delete(oldestKey);}
+this.speciesMatCache.set(cacheKey,copy);return copy;}
 /** Tái sử dụng 1 bản MeshLambertMaterial duy nhất cho tất cả khủng long cùng loài khi ở xa > 45m. */
-public getFarMaterial(origMat:THREE.Material | THREE.Material[],):THREE.Material | THREE.Material[]{return Array.isArray(origMat) ? origMat.map((m)=>this.getOrCreateFarSingle(m)) :this.getOrCreateFarSingle(origMat);}
-private getOrCreateFarSingle(mat:THREE.Material):THREE.Material{if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;const cached=this.farMatCache.get(mat);if (cached) return cached;const lambert=new THREE.MeshLambertMaterial({color:mat.color.clone(),map:mat.map,alphaTest:mat.alphaTest,transparent:mat.transparent,opacity:mat.opacity,side:mat.side,vertexColors:mat.vertexColors,});bindShadowMaterial(lambert);this.farMatCache.set(mat,lambert);return lambert;}
+public getFarMaterial(origMat:THREE.Material | THREE.Material[],tintHex?:string,speciesId?:string,):THREE.Material | THREE.Material[]{return Array.isArray(origMat) ? origMat.map((m)=>this.getOrCreateFarSingle(m,tintHex,speciesId)) :this.getOrCreateFarSingle(origMat,tintHex,speciesId);}
+private getOrCreateFarSingle(mat:THREE.Material,tintHex?:string,speciesId?:string,):THREE.Material{if (!(mat instanceof THREE.MeshStandardMaterial)) return mat;const cached=this.farMatCache.get(mat);if (cached) return cached;const resolvedTint=tintHex??(speciesId ? getDinoSpec(speciesId).tintColor :undefined);const color=mat.color.clone();if (resolvedTint){color.multiply(new THREE.Color(resolvedTint));}
+const lambert=new THREE.MeshLambertMaterial({color,map:mat.map,alphaTest:mat.alphaTest,transparent:mat.transparent,opacity:mat.opacity,side:mat.side,vertexColors:mat.vertexColors,});bindShadowMaterial(lambert);this.farMatCache.set(mat,lambert);return lambert;}
+public syncLiveTuning(quality:GraphicsQuality):void{const rough=Math.max(0.45,Math.min(0.95,liveTuningMutable.skinRoughness));const lift=quality==="low" ? liveTuningMutable.nightLift :0;for (const mat of this.speciesMatCache.values()){if (mat instanceof THREE.MeshStandardMaterial){mat.roughness=rough;mat.emissive.setRGB(Math.min(1,lift * 0.0667),Math.min(1,lift * 0.0784),Math.min(1,lift * 0.0941),);}}}
 public dispose():void{if (activeDinoCache===this){activeDinoCache=null;}
-this.queue.length=0;this.shadowGeom.dispose();this.shadowMat.dispose();this.hpBgGeom.dispose();this.hpBgMat.dispose();this.hpFillGeom.dispose();for (const mat of this.farMatCache.values()){mat.dispose();}
+this.queue.length=0;this.shadowGeom.dispose();this.shadowMat.dispose();this.hpBgGeom.dispose();this.hpBgMat.dispose();this.hpFillGeom.dispose();this.glowtailGeom.dispose();this.glowtailMat.dispose();for (const mat of this.speciesMatCache.values()){mat.dispose();}
+this.speciesMatCache.clear();for (const mat of this.farMatCache.values()){mat.dispose();}
 this.farMatCache.clear();}}
+function applyMythicElementEmissive(mat:THREE.MeshStandardMaterial,element:string):void{if (element==="fire"){mat.emissive.add(new THREE.Color("#7c2d12").multiplyScalar(0.24));} else if (element==="shadow"){mat.emissive.add(new THREE.Color("#3b0764").multiplyScalar(0.22));}}
+function applySkinToMaterial(mat:THREE.Material,skinId:string):void{const hasColor="color" in mat&&mat.color instanceof THREE.Color;const std=mat instanceof THREE.MeshStandardMaterial ? mat :null;if (!hasColor) return;const col=(mat as THREE.MeshStandardMaterial).color;switch (skinId){case "forest_moss":col.lerp(new THREE.Color("#4d7c4f"),0.45);break;case "desert_gold":col.lerp(new THREE.Color("#d9a94e"),0.48);break;case "obsidian_scale":col.multiply(new THREE.Color("#3b4252"));if (std) std.roughness=0.55;break;case "crimson_ridge":col.lerp(new THREE.Color("#a83232"),0.48);break;}}
+function applyVisualMutationsToMaterial(mat:THREE.Material,muts:string[]):void{const hasColor="color" in mat&&mat.color instanceof THREE.Color;const std=mat instanceof THREE.MeshStandardMaterial ? mat :null;for (const m of muts){if (m==="albino"){if (hasColor) (mat as THREE.MeshStandardMaterial).color.lerp(new THREE.Color("#f0ebe1"),0.58);if (std) std.roughness=0.72;} else if (m==="melanistic"){if (hasColor) (mat as THREE.MeshStandardMaterial).color.multiply(new THREE.Color("#3a4252"));if (std) std.roughness=0.65;} else if (m==="glimmer"&&std){std.roughness=0.45;std.emissive.add(new THREE.Color("#3b3218").multiplyScalar(0.28));} else if (m==="glowtail"&&std){std.emissive.add(new THREE.Color("#38bdf8").multiplyScalar(0.32));} else if (m==="bloodmoon"){if (hasColor) (mat as THREE.MeshStandardMaterial).color.multiply(new THREE.Color("#8f2d2d"));if (std) std.emissive.add(new THREE.Color("#450a0a").multiplyScalar(0.35));}}}
 ```
-### `client_v2/web/src/engine/entities/dinoRig.ts` | 12733B | 2026-12-05 08:30:03
+### `web/src/engine/entities/dinoRig.ts` | 25797B | 2026-12-12 15:55:49
 ```typescript
-import * as THREE from "three";import type{GLTF} from "three/examples/jsm/loaders/GLTFLoader.js";import{clone as cloneSkinned} from "three/examples/jsm/utils/SkeletonUtils.js";import{getDinoSpec} from "../../config/species";import type{AnimState,GraphicsQuality} from "../../types";import{bindShadowMaterial} from "../world/shadowCascades";import{ALL_DINO_STATES,isOneShotAnim,matchDinoClip,} from "./dinoAnimMatcher";import{DinoAssetCache} from "./dinoMaterials";export{DinoAssetCache} from "./dinoMaterials";export class DinoRig{public readonly speciesId:string;public readonly root=new THREE.Group();private readonly cache:DinoAssetCache;private readonly slopePivot=new THREE.Group();private readonly holder=new THREE.Group();private readonly shadow:THREE.Mesh;private readonly hpGroup=new THREE.Group();private readonly hpFillMesh:THREE.Mesh;private readonly hpFillMat:THREE.MeshBasicMaterial;private readonly nametagHeight:number;private readonly targetSize:number;private readonly explicitYaw:number;private baseScale=1;private baseOffsetY=0;private smoothPitch=0;private smoothRoll=0;private disposed=false;private quality:GraphicsQuality;private isFarLod=false;private proxyGroup:THREE.Group | null=null;private proxyGeoms:THREE.BufferGeometry[]=[];private proxyMat:THREE.Material | null=null;private retryTimer:number | null=null;private readonly boundMeshes:Array<{mesh:THREE.Mesh;origMat:THREE.Material | THREE.Material[];farMat:THREE.Material | THREE.Material[] | null;}>=[];private mixer:THREE.AnimationMixer | null=null;private actions=new Map< AnimState,{action:THREE.AnimationAction;speedMult:number}>();private activeAnim:AnimState | null=null;private desiredAnim:AnimState="idle";private desiredSpeed=1;constructor(speciesId:string,cache:DinoAssetCache,initialQuality:GraphicsQuality="low",priorityLoad=false,){this.cache=cache;this.quality=initialQuality;const spec=getDinoSpec(speciesId);this.speciesId=spec.id.toLowerCase();this.targetSize=spec.client.targetSize;this.explicitYaw=spec.client.rotationOffset;this.nametagHeight=spec.client.nametagHeight||3.2;this.shadow=new THREE.Mesh(cache.shadowGeom,cache.shadowMat);this.shadow.rotation.x=-Math.PI / 2;this.shadow.position.y=0.06;const hpBg=new THREE.Mesh(cache.hpBgGeom,cache.hpBgMat);hpBg.renderOrder=20;this.hpFillMat=new THREE.MeshBasicMaterial({color:0x22c55e,side:THREE.DoubleSide,depthTest:false,});this.hpFillMesh=new THREE.Mesh(cache.hpFillGeom,this.hpFillMat);this.hpFillMesh.position.z=0.01;this.hpFillMesh.renderOrder=21;this.hpGroup.add(hpBg,this.hpFillMesh);this.hpGroup.visible=false;this.buildProxyMesh(spec.diet);this.slopePivot.add(this.holder,this.shadow);this.root.add(this.slopePivot,this.hpGroup);this.loadModel(priorityLoad,priorityLoad);}
+import * as THREE from "three";import type{GLTF} from "three/examples/jsm/loaders/GLTFLoader.js";import{clone as cloneSkinned} from "three/examples/jsm/utils/SkeletonUtils.js";import{getDinoSpec} from "../../config/species";import{formatMutationsKey} from "../../config/genetics";import type{AnimState,GraphicsQuality} from "../../types";import{ALL_DINO_STATES,clampOneShotDuration,findClipByName,isOneShotAnim,matchDinoClip,} from "./dinoAnimMatcher";import{DinoBoneRig} from "./dinoBoneRig";import{DinoAssetCache} from "./dinoMaterials";export{DinoAssetCache} from "./dinoMaterials";export type AnimVariant=| "default"
+| "back"
+| "left"
+| "right"
+| "turnLeft"
+| "turnRight"
+| "crouch"
+| "sniff"
+| "wounded";export interface BonePoseParams{lookYaw:number;lookPitch:number;turnInput:number;isResting?:boolean;isDead?:boolean;isSwimming?:boolean;isFlying?:boolean;callType?:number;sniffBlend?:number;isLimping?:boolean;limpRoll?:number;}
+export class DinoRig{public readonly speciesId:string;public readonly root=new THREE.Group();private readonly cache:DinoAssetCache;private readonly slopePivot=new THREE.Group();private readonly holder=new THREE.Group();private readonly shadow:THREE.Mesh;private readonly hpGroup=new THREE.Group();private readonly hpFillMesh:THREE.Mesh;private readonly hpFillMat:THREE.MeshBasicMaterial;private readonly nametagHeight:number;private readonly targetSize:number;private readonly explicitYaw:number;private baseScale=1;private baseOffsetY=0;private smoothPitch=0;private smoothRoll=0;private disposed=false;private quality:GraphicsQuality;private readonly isBot:boolean;private isFarLod=false;private auxLodHidden=false;private mutationsKey="";private skinId="";private carryingKind="";private glowtailMesh:THREE.Mesh | null=null;private carriedGroup:THREE.Group | null=null;private carriedSkull:THREE.Mesh | null=null;private carriedEgg:THREE.Mesh | null=null;private carriedMeat:THREE.Mesh | null=null;private readonly mouthTmp=new THREE.Vector3();private proxyGroup:THREE.Group | null=null;private proxyGeoms:THREE.BufferGeometry[]=[];private proxyMat:THREE.Material | null=null;private retryTimer:number | null=null;private readonly boundMeshes:Array<{mesh:THREE.Mesh;rawOrigMat:THREE.Material | THREE.Material[];}>=[];private mixer:THREE.AnimationMixer | null=null;private boneRig:DinoBoneRig | null=null;private actions=new Map< AnimState,{action:THREE.AnimationAction;speedMult:number}>();private variantActions=new Map<string,THREE.AnimationAction>();private restReverseAction:THREE.AnimationAction | null=null;private activeAction:THREE.AnimationAction | null=null;private activeAnim:AnimState | null=null;private activeVariant:AnimVariant="default";private desiredAnim:AnimState="idle";private desiredSpeed=1;private desiredVariant:AnimVariant="default";private lookYaw=0;private lookPitch=0;private turnInput=0;private boneResting=false;private boneDead=false;private boneSwimming=false;private boneFlying=false;private boneCallType=1;private boneSniffBlend=0;private boneLimping=false;private boneLimpRoll=0;constructor(speciesId:string,cache:DinoAssetCache,initialQuality:GraphicsQuality="low",priorityLoad=false,isBot=false,){this.cache=cache;this.quality=initialQuality;this.isBot=isBot;const spec=getDinoSpec(speciesId);this.speciesId=spec.id.toLowerCase();this.targetSize=spec.client.targetSize;this.explicitYaw=spec.client.rotationOffset;this.nametagHeight=spec.client.nametagHeight||3.2;this.shadow=new THREE.Mesh(cache.shadowGeom,cache.shadowMat);this.shadow.rotation.x=-Math.PI / 2;this.shadow.position.y=0.06;const hpBg=new THREE.Mesh(cache.hpBgGeom,cache.hpBgMat);hpBg.renderOrder=20;this.hpFillMat=new THREE.MeshBasicMaterial({color:0x22c55e,side:THREE.DoubleSide,depthTest:false,});this.hpFillMesh=new THREE.Mesh(cache.hpFillGeom,this.hpFillMat);this.hpFillMesh.position.z=0.01;this.hpFillMesh.renderOrder=21;this.hpGroup.add(hpBg,this.hpFillMesh);this.hpGroup.visible=false;this.buildProxyMesh(spec.diet);this.slopePivot.add(this.holder,this.shadow);this.root.add(this.slopePivot,this.hpGroup);this.loadModel(priorityLoad,priorityLoad);}
 private loadModel(priorityLoad:boolean,canRetry:boolean):void{void this.cache.loadSpecies(this.speciesId,priorityLoad).then((gltf)=>{if (!this.disposed) this.attachModel(gltf);}).catch((err)=>{console.warn(`[DinoRig] Lỗi tải model ${this.speciesId}:`,err);if (!this.disposed&&canRetry&&this.retryTimer===null){this.retryTimer=window.setTimeout(()=>{this.retryTimer=null;if (!this.disposed){this.loadModel(true,false);}},1000);}});}
 private buildProxyMesh(diet:string):void{const sz=Math.max(1.4,this.targetSize);const bodyLen=sz * 0.55;const bodyH=sz * 0.24;const bodyW=sz * 0.22;const mat=new THREE.MeshLambertMaterial({color:diet==="carnivore" ? 0x8b2626 :0x4d7c3f,});const group=new THREE.Group();const bodyGeom=new THREE.BoxGeometry(bodyW,bodyH,bodyLen);const body=new THREE.Mesh(bodyGeom,mat);body.position.set(0,sz * 0.34,0);const headGeom=new THREE.BoxGeometry(bodyW * 0.72,bodyH * 0.72,bodyLen * 0.38);const head=new THREE.Mesh(headGeom,mat);head.position.set(0,sz * 0.44,bodyLen * 0.62);const tailGeom=new THREE.BoxGeometry(bodyW * 0.42,bodyH * 0.44,bodyLen * 0.65);const tail=new THREE.Mesh(tailGeom,mat);tail.position.set(0,sz * 0.32,-bodyLen * 0.68);const legGeom=new THREE.BoxGeometry(bodyW * 0.34,sz * 0.3,bodyW * 0.36);const legL=new THREE.Mesh(legGeom,mat);legL.position.set(-bodyW * 0.36,sz * 0.15,0);const legR=new THREE.Mesh(legGeom,mat);legR.position.set(bodyW * 0.36,sz * 0.15,0);group.add(body,head,tail,legL,legR);this.holder.add(group);this.holder.visible=true;this.proxyGroup=group;this.proxyGeoms=[bodyGeom,headGeom,tailGeom,legGeom];this.proxyMat=mat;}
 private clearProxyMesh():void{if (this.proxyGroup){this.holder.remove(this.proxyGroup);this.proxyGroup=null;}
 for (const g of this.proxyGeoms) g.dispose();this.proxyGeoms.length=0;this.proxyMat?.dispose();this.proxyMat=null;}
-private attachModel(gltf:GLTF):void{this.clearProxyMesh();const cloned=cloneSkinned(gltf.scene);this.boundMeshes.length=0;cloned.traverse((obj)=>{if (obj instanceof THREE.Mesh){bindShadowMaterial(obj.material);obj.frustumCulled=false;this.boundMeshes.push({mesh:obj,origMat:obj.material,farMat:null});}});this.applyMeshAppearance();cloned.updateMatrixWorld(true);let box=new THREE.Box3().setFromObject(cloned);const size=new THREE.Vector3();box.getSize(size);let maxDim=Math.max(size.x,size.y,size.z);if (!Number.isFinite(maxDim)||maxDim<=0.05){box=this.computeFallbackBounds(cloned);box.getSize(size);maxDim=Math.max(size.x,size.y,size.z);}
+private attachModel(gltf:GLTF):void{this.clearProxyMesh();const spec=getDinoSpec(this.speciesId);const cloned=cloneSkinned(gltf.scene);this.boundMeshes.length=0;cloned.traverse((obj)=>{if (obj instanceof THREE.Mesh){obj.frustumCulled=false;this.boundMeshes.push({mesh:obj,rawOrigMat:obj.material,});}});this.applyMeshAppearance();this.holder.rotation.y=this.explicitYaw;cloned.updateMatrixWorld(true);let box=new THREE.Box3().setFromObject(cloned);const size=new THREE.Vector3();box.getSize(size);let maxDim=Math.max(size.x,size.y,size.z);if (!Number.isFinite(maxDim)||maxDim<=0.05){box=this.computeFallbackBounds(cloned);box.getSize(size);maxDim=Math.max(size.x,size.y,size.z);}
 if (Number.isFinite(maxDim)&&maxDim > 0.05){this.baseScale=Math.max(0.005,Math.min(50,this.targetSize / maxDim));this.baseOffsetY=Number.isFinite(box.min.y) ? -box.min.y * this.baseScale :0;}
-this.holder.add(cloned);this.holder.visible=true;if (gltf.animations.length > 0){this.mixer=new THREE.AnimationMixer(cloned);for (const st of ALL_DINO_STATES){const matched=matchDinoClip(st,gltf.animations);if (!matched) continue;const action=this.mixer.clipAction(matched.clip);this.actions.set(st,{action,speedMult:matched.speedMult});}
-this.applyAnimation(this.desiredAnim,this.desiredSpeed,true);}}
+this.holder.add(cloned);this.holder.visible=true;this.slopePivot.updateMatrixWorld(true);this.boneRig=new DinoBoneRig(cloned,this.slopePivot);if (gltf.animations.length > 0){this.mixer=new THREE.AnimationMixer(cloned);for (const st of ALL_DINO_STATES){const matched=matchDinoClip(st,gltf.animations,spec);if (!matched) continue;const action=this.mixer.clipAction(matched.clip);this.actions.set(st,{action,speedMult:matched.speedMult});}
+const clipMap=spec.animClips;const variantKeys=["walkBack","walkLeft","walkRight","turnLeft","turnRight","crouchWalk","crouchRun","runLeft","runRight","sniff","wounded",] as const;for (const vk of variantKeys){const clip=findClipByName(clipMap?.[vk],gltf.animations);if (clip) this.variantActions.set(vk,this.mixer.clipAction(clip));}
+const revClip=findClipByName(clipMap?.restReverseClip,gltf.animations);if (revClip){this.restReverseAction=this.mixer.clipAction(revClip);}
+this.applyAnimation(this.desiredAnim,this.desiredSpeed,this.desiredVariant,true,);}}
 /** Tính bounding box dự phòng trực tiếp từ các mesh con khi Box3.setFromObject trả về kết quả rỗng/lỗi trên mesh nén Meshopt/quantized. */
 private computeFallbackBounds(root:THREE.Object3D):THREE.Box3{const fallback=new THREE.Box3();const meshBox=new THREE.Box3();const v=new THREE.Vector3();root.traverse((obj)=>{if (!(obj instanceof THREE.Mesh)||!obj.geometry) return;const geom=obj.geometry;if (!geom.boundingBox){geom.computeBoundingBox();}
 if (geom.boundingBox&&!geom.boundingBox.isEmpty()){meshBox.copy(geom.boundingBox).applyMatrix4(obj.matrixWorld);fallback.union(meshBox);return;}
 const pos=geom.getAttribute("position");if (!pos) return;for (let i=0;i < pos.count;i++){v.set(pos.getX(i),pos.getY(i),pos.getZ(i)).applyMatrix4(obj.matrixWorld);fallback.expandByPoint(v);}});return fallback;}
 public setQuality(quality:GraphicsQuality):void{if (this.quality===quality) return;this.quality=quality;this.applyMeshAppearance();}
 public setDistanceLod(isFar:boolean):void{if (this.isFarLod===isFar) return;this.isFarLod=isFar;this.applyMeshAppearance();}
-private applyMeshAppearance():void{const castShadows=!this.isFarLod;const receiveShadows=!this.isFarLod&&this.quality!=="low";for (const entry of this.boundMeshes){entry.mesh.castShadow=castShadows;entry.mesh.receiveShadow=receiveShadows;if (this.isFarLod){if (!entry.farMat) entry.farMat=this.cache.getFarMaterial(entry.origMat);entry.mesh.material=entry.farMat;} else{entry.mesh.material=entry.origMat;}}}
-public setAnimation(state:AnimState,speed=1):void{this.desiredAnim=state;this.desiredSpeed=speed;this.applyAnimation(state,speed,false);}
-private applyAnimation(state:AnimState,speed:number,force:boolean):void{if (!this.mixer) return;const entry=this.actions.get(state);if (!entry) return;const nextAction=entry.action;const finalSpeed=speed * entry.speedMult;if (force||this.activeAnim!==state){const prev=this.activeAnim ? this.actions.get(this.activeAnim)?.action??null :null;this.activeAnim=state;const oneShot=isOneShotAnim(state);if (oneShot){nextAction.setLoop(THREE.LoopOnce,1);nextAction.clampWhenFinished=true;} else{nextAction.setLoop(THREE.LoopRepeat,Infinity);nextAction.clampWhenFinished=false;}
+public setMutations(mutations?:string[]):void{const next=formatMutationsKey(mutations);if (this.mutationsKey===next) return;this.mutationsKey=next;const hasGlowtail=next.includes("glowtail");if (hasGlowtail&&!this.glowtailMesh){this.glowtailMesh=new THREE.Mesh(this.cache.glowtailGeom,this.cache.glowtailMat);this.slopePivot.add(this.glowtailMesh);}
+if (this.glowtailMesh){this.glowtailMesh.visible=hasGlowtail&&!this.auxLodHidden;}
+this.applyMeshAppearance();}
+public setAuxLodHidden(hidden:boolean):void{if (this.auxLodHidden===hidden) return;this.auxLodHidden=hidden;if (this.glowtailMesh){this.glowtailMesh.visible=!hidden&&this.mutationsKey.includes("glowtail");}
+if (this.carriedGroup){this.carriedGroup.visible=!hidden&&Boolean(this.carryingKind);}}
+public setSkinId(skinId?:string):void{const next=skinId||"";if (this.skinId===next) return;this.skinId=next;this.applyMeshAppearance();}
+public setCarryingKind(kind?:string):void{const next=kind||"";if (this.carryingKind===next) return;this.carryingKind=next;if (!next){if (this.carriedGroup) this.carriedGroup.visible=false;return;}
+if (!this.carriedGroup){this.carriedGroup=new THREE.Group();this.carriedSkull=new THREE.Mesh(new THREE.DodecahedronGeometry(0.28,0),new THREE.MeshLambertMaterial({color:0xf5f0e1}),);this.carriedEgg=new THREE.Mesh(new THREE.SphereGeometry(0.24,8,6),new THREE.MeshLambertMaterial({color:0xfde047}),);this.carriedEgg.scale.set(1,1.35,1);this.carriedMeat=new THREE.Mesh(new THREE.BoxGeometry(0.36,0.22,0.28),new THREE.MeshLambertMaterial({color:0x991b1b}),);this.carriedGroup.add(this.carriedSkull,this.carriedEgg,this.carriedMeat);this.root.add(this.carriedGroup);}
+this.carriedGroup.visible=!this.auxLodHidden;if (this.carriedSkull) this.carriedSkull.visible=next==="skull";if (this.carriedEgg) this.carriedEgg.visible=next==="stolen_egg";if (this.carriedMeat) this.carriedMeat.visible=next==="meat_chunk";}
+private applyMeshAppearance():void{const castShadows=!this.isFarLod;const receiveShadows=!this.isFarLod&&this.quality!=="low";const spec=getDinoSpec(this.speciesId);for (const entry of this.boundMeshes){entry.mesh.castShadow=castShadows;entry.mesh.receiveShadow=receiveShadows;if (this.isFarLod&&!this.mutationsKey&&!this.skinId){entry.mesh.material=this.cache.getFarMaterial(entry.rawOrigMat,spec.tintColor,this.speciesId,);} else{entry.mesh.material=this.cache.getSpeciesMaterial(this.speciesId,entry.rawOrigMat,this.quality,this.isBot,this.mutationsKey,this.skinId,);}}}
+public getStateDuration(state:AnimState,fallback=0.65):number{const entry=this.actions.get(state);if (!entry) return fallback;const raw=entry.action.getClip().duration / Math.max(0.1,Math.abs(entry.speedMult));return clampOneShotDuration(state,raw).duration;}
+public setBonePoseInput(lookYawOrParams:number | BonePoseParams,lookPitch=0,turnInput=0,):void{if (typeof lookYawOrParams==="number"){this.lookYaw=lookYawOrParams;this.lookPitch=lookPitch;this.turnInput=turnInput;return;}
+this.lookYaw=lookYawOrParams.lookYaw;this.lookPitch=lookYawOrParams.lookPitch;this.turnInput=lookYawOrParams.turnInput;this.boneResting=Boolean(lookYawOrParams.isResting);this.boneDead=Boolean(lookYawOrParams.isDead);this.boneSwimming=Boolean(lookYawOrParams.isSwimming);this.boneFlying=Boolean(lookYawOrParams.isFlying);this.boneCallType=lookYawOrParams.callType??1;this.boneSniffBlend=lookYawOrParams.sniffBlend??0;this.boneLimping=Boolean(lookYawOrParams.isLimping);this.boneLimpRoll=lookYawOrParams.limpRoll??0;}
+public getMouthWorldPosition(out:THREE.Vector3):THREE.Vector3{if (this.boneRig){return this.boneRig.getMouthWorldPosition(out,this.root);}
+this.root.getWorldPosition(out);out.y+=1.4;return out;}
+public setAnimation(state:AnimState,speed=1,variant:AnimVariant="default",):void{this.desiredAnim=state;this.desiredSpeed=speed;this.desiredVariant=variant;this.applyAnimation(state,speed,variant,false);}
+private resolveAction(state:AnimState,speed:number,variant:AnimVariant,):{action:THREE.AnimationAction;finalSpeed:number;isReverseRest:boolean} | null{if (state==="rest"&&this.restReverseAction){return{action:this.restReverseAction,finalSpeed:-1.2,isReverseRest:true};}
+if (state==="idle"&&(variant==="sniff"||variant==="wounded")){const va=this.variantActions.get(variant);if (va) return{action:va,finalSpeed:speed,isReverseRest:false};}
+if (state==="walk"&&variant!=="default"){const key=variant==="back" ? "walkBack" :variant==="crouch" ? "crouchWalk" :variant==="turnLeft" ? "turnLeft" :variant==="turnRight" ? "turnRight" :variant==="left" ? "walkLeft" :variant==="right" ? "walkRight" :"";const va=key ? this.variantActions.get(key) :undefined;if (va) return{action:va,finalSpeed:Math.abs(speed),isReverseRest:false};}
+if (state==="run"&&variant!=="default"){const key=variant==="crouch" ? "crouchRun" :variant==="left" ? "runLeft" :variant==="right" ? "runRight" :"";const va=key ? this.variantActions.get(key) :undefined;if (va) return{action:va,finalSpeed:speed,isReverseRest:false};}
+const effectiveState=this.speciesId==="tarisland_dragon"&&this.boneFlying&&(state==="idle"||state==="walk") ? "run" :state;const entry=this.actions.get(effectiveState);if (!entry) return null;let wyvernWingSpeed=1.0;const isLocomotion=state==="idle"||state==="walk"||state==="run"||state==="swim";if (isLocomotion&&this.speciesId==="mega_wyvern"){if (this.boneFlying){wyvernWingSpeed=state==="run" ? 1.85 :state==="walk" ? 1.35 :1.0;} else{wyvernWingSpeed=state==="run" ? 1.55 :state==="walk" ? 1.1 :0.75;}} else if (isLocomotion&&this.speciesId==="tarisland_dragon"&&this.boneFlying){wyvernWingSpeed=state==="run" ? 1.45 :state==="walk" ? 1.15 :0.95;}
+const baseSpeed=speed * entry.speedMult * wyvernWingSpeed;const clampMult=isOneShotAnim(effectiveState) ? clampOneShotDuration(effectiveState,entry.action.getClip().duration / Math.max(0.1,Math.abs(entry.speedMult))).speedMult :1.0;return{action:entry.action,finalSpeed:baseSpeed * clampMult,isReverseRest:false,};}
+private applyAnimation(state:AnimState,speed:number,variant:AnimVariant,force:boolean,):void{if (!this.mixer) return;const resolved=this.resolveAction(state,speed,variant);if (!resolved) return;const{action:nextAction,finalSpeed,isReverseRest}=resolved;if (force||this.activeAnim!==state||this.activeVariant!==variant){const prev=this.activeAction;this.activeAnim=state;this.activeVariant=variant;this.activeAction=nextAction;const oneShot=isOneShotAnim(state)||isReverseRest;if (oneShot){nextAction.setLoop(THREE.LoopOnce,1);nextAction.clampWhenFinished=true;} else{nextAction.setLoop(THREE.LoopRepeat,Infinity);nextAction.clampWhenFinished=false;}
 if (prev===nextAction&&!oneShot&&!force){nextAction.timeScale=finalSpeed;if (!nextAction.isRunning()) nextAction.play();return;}
-if (oneShot||force){nextAction.reset();} else if (prev&&prev!==nextAction){const prevDur=prev.getClip().duration;const nextDur=nextAction.getClip().duration;if (prevDur > 0&&nextDur > 0){nextAction.time=(prev.time / prevDur) * nextDur;}}
+if (isReverseRest){nextAction.reset();nextAction.time=nextAction.getClip().duration;} else if (oneShot||force){nextAction.reset();} else if (prev&&prev!==nextAction){const prevDur=prev.getClip().duration;const nextDur=nextAction.getClip().duration;if (prevDur > 0&&nextDur > 0){nextAction.time=(prev.time / prevDur) * nextDur;}}
 nextAction.enabled=true;nextAction.setEffectiveWeight(1);nextAction.timeScale=finalSpeed;nextAction.play();if (prev&&prev!==nextAction){prev.crossFadeTo(nextAction,0.16,true);}} else if (Math.abs(nextAction.timeScale - finalSpeed) > 0.01){nextAction.timeScale=finalSpeed;}}
 public updateHealthBar(visible:boolean,hpRatio:number,visualMult:number,camera:THREE.Camera,):void{this.hpGroup.visible=visible;if (!visible) return;const r=Math.max(0,Math.min(1,hpRatio));this.hpGroup.position.set(0,this.nametagHeight * visualMult + 0.85,0);this.hpGroup.quaternion.copy(camera.quaternion);this.hpGroup.rotateY(-this.root.rotation.y);this.hpFillMesh.scale.x=Math.max(0.001,r);this.hpFillMesh.position.x=- (1 - r) * 1.24;this.hpFillMat.color.setHex(r > 0.5 ? 0x22c55e :r > 0.25 ? 0xfacc15 :0xef4444);}
-public updateVisual(dt:number,visualMult:number,restBlend:number,crouchBlend:number,userExtraYaw:number,targetPitch=0,targetRoll=0,):void{const tiltLerp=dt > 0 ? Math.min(1,dt * 10) :0.25;this.smoothPitch+=(targetPitch - this.smoothPitch) * tiltLerp;this.smoothRoll+=(targetRoll - this.smoothRoll) * tiltLerp;this.slopePivot.rotation.x=this.smoothPitch + crouchBlend * 0.09 + restBlend * 0.05;this.slopePivot.rotation.z=this.smoothRoll;const scaleYMult=1 - restBlend * 0.24 - crouchBlend * 0.12;const dropY=(restBlend * 0.36 + crouchBlend * 0.16) * visualMult;const s=this.baseScale * visualMult;this.holder.scale.set(s,s * scaleYMult,s);this.holder.position.y=this.baseOffsetY * visualMult * scaleYMult - dropY;this.holder.rotation.y=this.explicitYaw + userExtraYaw;const sh=visualMult * (1 + restBlend * 0.18);this.shadow.scale.set(sh,sh,1);if (dt > 0&&this.mixer&&this.root.visible){this.mixer.update(dt);}}
+public updateVisual(dt:number,visualMult:number,restBlend:number,crouchBlend:number,userExtraYaw:number,targetPitch=0,targetRoll=0,updateBones=true,):void{const tiltLerp=dt > 0 ? Math.min(1,dt * 10) :0.25;this.smoothPitch+=(targetPitch - this.smoothPitch) * tiltLerp;this.smoothRoll+=(targetRoll - this.smoothRoll) * tiltLerp;this.slopePivot.rotation.x=this.smoothPitch + crouchBlend * 0.09 + restBlend * 0.05;this.slopePivot.rotation.z=this.smoothRoll + this.boneLimpRoll;const dropY=(this.restReverseAction ? 0 :restBlend * 0.36 + crouchBlend * 0.14) * visualMult;const s=this.baseScale * visualMult;this.holder.scale.set(s,s,s);this.holder.position.y=this.baseOffsetY * visualMult - dropY;this.holder.rotation.y=this.explicitYaw + userExtraYaw;const sh=visualMult * (1 + restBlend * 0.18);this.shadow.scale.set(sh,sh,1);if (dt > 0&&this.mixer&&this.root.visible){this.boneRig?.restorePreMixer();this.mixer.update(dt);if (updateBones){this.boneRig?.applyPostMixer({dt,slopePivot:this.slopePivot,speciesId:this.speciesId,desiredAnim:this.desiredAnim,lookYaw:this.lookYaw,lookPitch:this.lookPitch,turnInput:this.turnInput,isEatOrDrink:this.desiredAnim==="eat"||this.desiredAnim==="drink",isDrink:this.desiredAnim==="drink",isResting:this.boneResting||this.desiredAnim==="rest",isDead:this.boneDead||this.desiredAnim==="death",isSwimming:this.boneSwimming||this.desiredAnim==="swim",isFlying:this.boneFlying,isRoar:this.desiredAnim==="roar",callType:this.boneCallType,sniffBlend:this.boneSniffBlend,isLimping:this.boneLimping,restBlend,crouchBlend,hasRestReverseClip:this.restReverseAction!==null,});}}
+if (this.glowtailMesh&&this.glowtailMesh.visible){const yaw=this.explicitYaw + userExtraYaw;this.glowtailMesh.position.set(-Math.sin(yaw) * 1.15 * visualMult,0.52 * visualMult,-Math.cos(yaw) * 1.15 * visualMult,);this.glowtailMesh.scale.setScalar(Math.max(0.45,visualMult * 0.65));}
+if (this.carriedGroup&&this.carriedGroup.visible&&this.root.visible){if (this.boneRig){this.boneRig.getMouthWorldPosition(this.mouthTmp,this.holder);this.root.worldToLocal(this.mouthTmp);this.carriedGroup.position.copy(this.mouthTmp);} else{this.carriedGroup.position.set(0,1.4 * visualMult,0.8 * visualMult);}
+this.carriedGroup.scale.setScalar(Math.max(0.65,visualMult * 0.85));this.carriedGroup.rotation.y=this.explicitYaw + userExtraYaw;}}
 public dispose(parent:THREE.Object3D):void{this.disposed=true;if (this.retryTimer!==null){clearTimeout(this.retryTimer);this.retryTimer=null;}
-this.clearProxyMesh();this.mixer?.stopAllAction();this.mixer=null;this.actions.clear();this.boundMeshes.length=0;this.hpFillMat.dispose();parent.remove(this.root);}}
+this.clearProxyMesh();this.mixer?.stopAllAction();this.mixer=null;this.boneRig=null;this.actions.clear();this.variantActions.clear();this.restReverseAction=null;this.activeAction=null;this.boundMeshes.length=0;this.hpFillMat.dispose();if (this.glowtailMesh){this.slopePivot.remove(this.glowtailMesh);this.glowtailMesh=null;}
+if (this.carriedGroup){this.carriedSkull?.geometry.dispose();(this.carriedSkull?.material as THREE.Material | undefined)?.dispose();this.carriedEgg?.geometry.dispose();(this.carriedEgg?.material as THREE.Material | undefined)?.dispose();this.carriedMeat?.geometry.dispose();(this.carriedMeat?.material as THREE.Material | undefined)?.dispose();this.carriedGroup=null;}
+parent.remove(this.root);}}
 ```
-### `client_v2/web/src/engine/entities/dinoVatBaker.ts` | 7866B | 2026-12-03 23:20:03
+### `web/src/engine/entities/dinoVatBaker.ts` | 7866B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import type{GLTF} from "three/examples/jsm/loaders/GLTFLoader.js";import{clone as cloneSkinned} from "three/examples/jsm/utils/SkeletonUtils.js";import{attribute,cos,float,floor,fract,mix,mod,normalLocal,sin,texture,transformNormalToView,uniform,varying,vec2,vec3,} from "three/tsl";import{MeshLambertNodeMaterial} from "three/webgpu";import{getDinoSpec} from "../../config/species";import type{AnimState} from "../../types";import{matchDinoClip} from "./dinoAnimMatcher";export const VAT_CLIPS:readonly AnimState[]=["idle","walk","run"];const FRAMES_PER_CLIP=16;function createFloatUniform(){return uniform(0);}
 type FloatUniformNode=ReturnType<typeof createFloatUniform>;export interface BakedVatPart{readonly baseGeom:THREE.BufferGeometry;readonly material:MeshLambertNodeMaterial;readonly vatTexture:THREE.DataTexture;}
@@ -699,16 +738,18 @@ for (let f=0;f < FRAMES_PER_CLIP;f++){const t=(f / FRAMES_PER_CLIP) * duration;m
 const vatTex=new THREE.DataTexture(data,texW,texH,THREE.RGBAFormat,THREE.FloatType,);vatTex.minFilter=THREE.NearestFilter;vatTex.magFilter=THREE.NearestFilter;vatTex.generateMipmaps=false;vatTex.flipY=false;vatTex.needsUpdate=true;const baseGeom=new THREE.BufferGeometry();baseGeom.setAttribute("position",posAttr);const normAttr=sm.geometry.getAttribute("normal");if (normAttr) baseGeom.setAttribute("normal",normAttr);const uvAttr=sm.geometry.getAttribute("uv");if (uvAttr) baseGeom.setAttribute("uv",uvAttr);if (sm.geometry.index) baseGeom.setIndex(sm.geometry.index);const vertIndices=new Float32Array(vertCount);for (let i=0;i < vertCount;i++) vertIndices[i]=i;baseGeom.setAttribute("aVertIdx",new THREE.BufferAttribute(vertIndices,1));const srcMat=Array.isArray(sm.material) ? sm.material[0] :sm.material;const mat=createVatMaterial(srcMat,vatTex,texW,texH,rowsPerFrame,uTime);parts.push({baseGeom,material:mat,vatTexture:vatTex});}
 mixer.stopAllAction();if (parts.length===0) return null;return{speciesId:speciesId.toLowerCase(),explicitYaw:spec.client.rotationOffset,parts,uTime,};}
 ```
-### `client_v2/web/src/engine/entities/dinoVatManager.ts` | 7702B | 2026-12-04 21:12:50
+### `web/src/engine/entities/dinoVatManager.ts` | 8180B | 2026-12-12 14:59:01
 ```typescript
-import * as THREE from "three";import type{AnimState} from "../../types";import type{DinoAssetCache} from "./dinoMaterials";import{type BakedSpeciesVat,bakeSpeciesVat} from "./dinoVatBaker";const MAX_VAT_PER_SPECIES=64;interface SpeciesVatPool{status:"loading" | "ready" | "unsupported";baked:BakedSpeciesVat | null;meshes:THREE.Mesh[];geoms:THREE.InstancedBufferGeometry[];poseData:Float32Array;animData:Float32Array;poseAttr:THREE.InstancedBufferAttribute | null;animAttr:THREE.InstancedBufferAttribute | null;count:number;}
+import * as THREE from "three";import type{AnimState} from "../../types";import type{DinoAssetCache} from "./dinoMaterials";import{type BakedSpeciesVat,bakeSpeciesVat} from "./dinoVatBaker";const MAX_VAT_PER_SPECIES=128;interface SpeciesVatPool{status:"loading" | "ready" | "unsupported";baked:BakedSpeciesVat | null;meshes:THREE.Mesh[];geoms:THREE.InstancedBufferGeometry[];poseData:Float32Array;animData:Float32Array;poseAttr:THREE.InstancedBufferAttribute | null;animAttr:THREE.InstancedBufferAttribute | null;count:number;}
 function animToClipIndex(anim:AnimState):number{if (anim==="walk") return 1;if (anim==="run") return 2;return 0;}
 function animToSpeed(anim:AnimState):number{if (anim==="run") return 1.15;if (anim==="walk") return 0.85;return 0.45;}
 /** * Quản lý render đàn khủng long ở xa (> 68m) bằng Vertex Animation Textures (VAT): * - Mỗi loài chỉ tốn đúng 1-2 Draw Calls bất kể có 10 hay 64 con. * - Tốn 0% CPU cập nhật xương AnimationMixer. */
 export class DinoVatManager{private readonly scene:THREE.Scene;private readonly cache:DinoAssetCache;private readonly pools=new Map<string,SpeciesVatPool>();private readonly bakeQueue:Array<{key:string;pool:SpeciesVatPool;gltf:Awaited<ReturnType<DinoAssetCache["loadSpecies"]> >;}>=[];private bakeScheduled=false;private bakeTimerId:number | null=null;private bakeIdleId:number | null=null;private disposed=false;constructor(scene:THREE.Scene,cache:DinoAssetCache){this.scene=scene;this.cache=cache;}
-public isReady(speciesId:string):boolean{const key=speciesId.toLowerCase();const pool=this.pools.get(key);if (!pool){this.requestSpecies(key);return false;}
+public isReady(speciesId:string,activeBotCount=0):boolean{if (activeBotCount < 6){return false;}
+const key=speciesId.toLowerCase();const pool=this.pools.get(key);if (!pool){this.requestSpecies(key);return false;}
 return pool.status==="ready";}
-private requestSpecies(key:string):void{const pool:SpeciesVatPool={status:"loading",baked:null,meshes:[],geoms:[],poseData:new Float32Array(MAX_VAT_PER_SPECIES * 4),animData:new Float32Array(MAX_VAT_PER_SPECIES * 4),poseAttr:null,animAttr:null,count:0,};this.pools.set(key,pool);void this.cache.loadSpecies(key).then((gltf)=>{if (this.disposed) return;this.bakeQueue.push({key,pool,gltf});this.scheduleNextBake();}).catch(()=>{pool.status="unsupported";});}
+private requestSpecies(key:string):void{const pool:SpeciesVatPool={status:"loading",baked:null,meshes:[],geoms:[],poseData:new Float32Array(MAX_VAT_PER_SPECIES * 4),animData:new Float32Array(MAX_VAT_PER_SPECIES * 4),poseAttr:null,animAttr:null,count:0,};this.pools.set(key,pool);void this.cache.loadSpecies(key).then((gltf)=>{if (this.disposed) return;let totalVerts=0;gltf.scene.traverse((obj)=>{if (obj instanceof THREE.SkinnedMesh&&obj.geometry){const pos=obj.geometry.getAttribute("position");if (pos) totalVerts+=pos.count;}});if (totalVerts===0||totalVerts > 10000){pool.status="unsupported";return;}
+this.bakeQueue.push({key,pool,gltf});this.scheduleNextBake();}).catch(()=>{pool.status="unsupported";});}
 private scheduleNextBake():void{if (this.disposed||this.bakeScheduled||this.bakeQueue.length===0){return;}
 this.bakeScheduled=true;const run=()=>{this.bakeScheduled=false;this.bakeTimerId=null;this.bakeIdleId=null;if (this.disposed) return;const item=this.bakeQueue.shift();if (item){this.finalizeSpeciesBake(item.key,item.pool,item.gltf);}
 if (this.bakeQueue.length > 0){this.scheduleNextBake();}};if (typeof window!=="undefined"&&typeof window.requestIdleCallback==="function"){this.bakeIdleId=window.requestIdleCallback(run,{timeout:120});} else{this.bakeTimerId=window.setTimeout(run,0);}}
@@ -724,41 +765,51 @@ if (this.bakeTimerId!==null){window.clearTimeout(this.bakeTimerId);this.bakeTime
 for (const pool of this.pools.values()){for (const m of pool.meshes) this.scene.remove(m);for (const g of pool.geoms) g.dispose();if (pool.baked){for (const p of pool.baked.parts){p.baseGeom.dispose();p.material.dispose();p.vatTexture.dispose();}}}
 this.pools.clear();}}
 ```
-### `client_v2/web/src/engine/entities/itemBatcher.ts` | 5679B | 2026-12-03 22:14:39
+### `web/src/engine/entities/itemBatcher.ts` | 8933B | 2026-12-07 16:21:49
 ```typescript
-import * as THREE from "three";import{bindShadowMaterial} from "../world/shadowCascades";export const MAX_BATCH_BUSHES=64;export const MAX_BATCH_BERRIES=64 * 4;export const MAX_BATCH_MEATS=64 * 2;export const MAX_BATCH_BONES=64;const TOTAL_INSTANCES=MAX_BATCH_BUSHES + MAX_BATCH_BERRIES + MAX_BATCH_MEATS + MAX_BATCH_BONES;const COLOR_BUSH=new THREE.Color(0x2f6b36);const COLOR_BERRY=new THREE.Color(0xf43f5e);const COLOR_MEAT=new THREE.Color(0xad1a1c);const COLOR_BONE=new THREE.Color(0xebe3cf);/** Chuẩn hóa hình học (chỉ giữ position + normal + index) để gộp chung an toàn vào BatchedMesh. */
+import * as THREE from "three";import{bindShadowMaterial} from "../world/shadowCascades";export const MAX_BATCH_BUSHES=64;export const MAX_BATCH_BERRIES=64 * 4;export const MAX_BATCH_MEATS=64 * 2;export const MAX_BATCH_BONES=64;export const MAX_BATCH_NESTS=32;export const MAX_BATCH_EGGS=128;export const MAX_BATCH_NMATS=64;const TOTAL_INSTANCES=MAX_BATCH_BUSHES + MAX_BATCH_BERRIES + MAX_BATCH_MEATS + MAX_BATCH_BONES + MAX_BATCH_NESTS + MAX_BATCH_EGGS + MAX_BATCH_NMATS;const COLOR_BUSH=new THREE.Color(0x2f6b36);const COLOR_BERRY=new THREE.Color(0xf43f5e);const COLOR_MEAT=new THREE.Color(0xad1a1c);const COLOR_BONE=new THREE.Color(0xebe3cf);const COLOR_NEST=new THREE.Color(0x7c5832);const COLOR_EGG=new THREE.Color(0xf5f0e1);const COLOR_EGG_MUT=new THREE.Color(0x7dd3fc);const COLOR_STICK=new THREE.Color(0x8b6f47);const COLOR_STONE=new THREE.Color(0x78716c);/** Chuẩn hóa hình học (chỉ giữ position + normal + index) để gộp chung an toàn vào BatchedMesh. */
 function prepareBatchedGeometry(src:THREE.BufferGeometry):THREE.BufferGeometry{const geom=src.clone();geom.deleteAttribute("uv");if (!geom.getAttribute("normal")){geom.computeVertexNormals();}
 if (!geom.index){const count=geom.getAttribute("position").count;const idx=new Uint16Array(count);for (let i=0;i < count;i++) idx[i]=i;geom.setIndex(new THREE.BufferAttribute(idx,1));}
 src.dispose();return geom;}
 /** * Gom 4 loại hình học vật phẩm khác nhau (Bụi fallback, Quả mọng, Miếng thịt, Xương) * vào 1 THREE.BatchedMesh duy nhất -> giảm từ 4 Draw Calls xuống 1 Draw Call. */
-export class WorldItemBatcher{private readonly scene:THREE.Scene;private readonly material:THREE.MeshLambertMaterial;private readonly batched:THREE.BatchedMesh;private readonly sourceGeoms:THREE.BufferGeometry[]=[];private readonly bushSlots:number[]=[];private readonly berrySlots:number[]=[];private readonly meatSlots:number[]=[];private readonly boneSlots:number[]=[];private activeBush=0;private activeBerry=0;private activeMeat=0;private activeBone=0;constructor(scene:THREE.Scene){this.scene=scene;this.material=new THREE.MeshLambertMaterial({color:0xffffff});bindShadowMaterial(this.material);const rawBush=new THREE.DodecahedronGeometry(0.95,0);rawBush.translate(0,0.45,0);const bushGeom=prepareBatchedGeometry(rawBush);const berryGeom=prepareBatchedGeometry(new THREE.SphereGeometry(0.18,7,6));const meatGeom=prepareBatchedGeometry(new THREE.SphereGeometry(0.78,10,8));const boneGeom=prepareBatchedGeometry(new THREE.CylinderGeometry(0.14,0.14,1.85,8),);this.sourceGeoms.push(bushGeom,berryGeom,meatGeom,boneGeom);this.batched=new THREE.BatchedMesh(TOTAL_INSTANCES,1024,2048,this.material,);this.batched.frustumCulled=false;this.batched.perObjectFrustumCulled=false;this.batched.sortObjects=false;const bushGeoId=this.batched.addGeometry(bushGeom);const berryGeoId=this.batched.addGeometry(berryGeom);const meatGeoId=this.batched.addGeometry(meatGeom);const boneGeoId=this.batched.addGeometry(boneGeom);this.allocatePool(bushGeoId,MAX_BATCH_BUSHES,COLOR_BUSH,this.bushSlots);this.allocatePool(berryGeoId,MAX_BATCH_BERRIES,COLOR_BERRY,this.berrySlots);this.allocatePool(meatGeoId,MAX_BATCH_MEATS,COLOR_MEAT,this.meatSlots);this.allocatePool(boneGeoId,MAX_BATCH_BONES,COLOR_BONE,this.boneSlots);this.scene.add(this.batched);}
+export class WorldItemBatcher{private readonly scene:THREE.Scene;private readonly material:THREE.MeshLambertMaterial;private readonly batched:THREE.BatchedMesh;private readonly sourceGeoms:THREE.BufferGeometry[]=[];private readonly bushSlots:number[]=[];private readonly berrySlots:number[]=[];private readonly meatSlots:number[]=[];private readonly boneSlots:number[]=[];private readonly nestSlots:number[]=[];private readonly eggSlots:number[]=[];private readonly nmatSlots:number[]=[];private activeBush=0;private activeBerry=0;private activeMeat=0;private activeBone=0;private activeNest=0;private activeEgg=0;private activeNmat=0;constructor(scene:THREE.Scene){this.scene=scene;this.material=new THREE.MeshLambertMaterial({color:0xffffff});bindShadowMaterial(this.material);const rawBush=new THREE.DodecahedronGeometry(0.95,0);rawBush.translate(0,0.45,0);const bushGeom=prepareBatchedGeometry(rawBush);const berryGeom=prepareBatchedGeometry(new THREE.SphereGeometry(0.18,7,6));const meatGeom=prepareBatchedGeometry(new THREE.SphereGeometry(0.78,10,8));const boneGeom=prepareBatchedGeometry(new THREE.CylinderGeometry(0.14,0.14,1.85,8),);const rawNest=new THREE.TorusGeometry(1.45,0.28,7,14);rawNest.rotateX(Math.PI / 2);rawNest.scale(1,0.45,1);rawNest.translate(0,0.12,0);const nestGeom=prepareBatchedGeometry(rawNest);const rawEgg=new THREE.SphereGeometry(0.28,8,6);rawEgg.scale(1,1.4,1);rawEgg.translate(0,0.35,0);const eggGeom=prepareBatchedGeometry(rawEgg);const rawNmat=new THREE.DodecahedronGeometry(0.38,0);rawNmat.scale(1.4,0.55,0.7);rawNmat.translate(0,0.18,0);const nmatGeom=prepareBatchedGeometry(rawNmat);this.sourceGeoms.push(bushGeom,berryGeom,meatGeom,boneGeom,nestGeom,eggGeom,nmatGeom);this.batched=new THREE.BatchedMesh(TOTAL_INSTANCES,8192,16384,this.material,);this.batched.castShadow=false;this.batched.receiveShadow=true;this.batched.frustumCulled=false;this.batched.perObjectFrustumCulled=false;this.batched.sortObjects=false;const bushGeoId=this.batched.addGeometry(bushGeom);const berryGeoId=this.batched.addGeometry(berryGeom);const meatGeoId=this.batched.addGeometry(meatGeom);const boneGeoId=this.batched.addGeometry(boneGeom);const nestGeoId=this.batched.addGeometry(nestGeom);const eggGeoId=this.batched.addGeometry(eggGeom);const nmatGeoId=this.batched.addGeometry(nmatGeom);this.allocatePool(bushGeoId,MAX_BATCH_BUSHES,COLOR_BUSH,this.bushSlots);this.allocatePool(berryGeoId,MAX_BATCH_BERRIES,COLOR_BERRY,this.berrySlots);this.allocatePool(meatGeoId,MAX_BATCH_MEATS,COLOR_MEAT,this.meatSlots);this.allocatePool(boneGeoId,MAX_BATCH_BONES,COLOR_BONE,this.boneSlots);this.allocatePool(nestGeoId,MAX_BATCH_NESTS,COLOR_NEST,this.nestSlots);this.allocatePool(eggGeoId,MAX_BATCH_EGGS,COLOR_EGG,this.eggSlots);this.allocatePool(nmatGeoId,MAX_BATCH_NMATS,COLOR_STICK,this.nmatSlots);this.scene.add(this.batched);}
 private allocatePool(geoId:number,count:number,color:THREE.Color,outSlots:number[],):void{for (let i=0;i < count;i++){const id=this.batched.addInstance(geoId);this.batched.setColorAt(id,color);this.batched.setVisibleAt(id,false);outSlots.push(id);}}
 public setBush(index:number,matrix:THREE.Matrix4):void{if (index < this.bushSlots.length){this.batched.setMatrixAt(this.bushSlots[index],matrix);}}
 public setBerry(index:number,matrix:THREE.Matrix4):void{if (index < this.berrySlots.length){this.batched.setMatrixAt(this.berrySlots[index],matrix);}}
 public setMeat(index:number,matrix:THREE.Matrix4):void{if (index < this.meatSlots.length){this.batched.setMatrixAt(this.meatSlots[index],matrix);}}
 public setBone(index:number,matrix:THREE.Matrix4):void{if (index < this.boneSlots.length){this.batched.setMatrixAt(this.boneSlots[index],matrix);}}
-public commitCounts(bushCount:number,berryCount:number,meatCount:number,boneCount:number,):void{this.activeBush=this.syncPoolVisibility(this.bushSlots,this.activeBush,bushCount);this.activeBerry=this.syncPoolVisibility(this.berrySlots,this.activeBerry,berryCount);this.activeMeat=this.syncPoolVisibility(this.meatSlots,this.activeMeat,meatCount);this.activeBone=this.syncPoolVisibility(this.boneSlots,this.activeBone,boneCount);}
+public setNest(index:number,matrix:THREE.Matrix4):void{if (index < this.nestSlots.length){this.batched.setMatrixAt(this.nestSlots[index],matrix);}}
+public setEgg(index:number,matrix:THREE.Matrix4,glowing=false):void{if (index < this.eggSlots.length){this.batched.setMatrixAt(this.eggSlots[index],matrix);this.batched.setColorAt(this.eggSlots[index],glowing ? COLOR_EGG_MUT :COLOR_EGG);}}
+public setNestMat(index:number,matrix:THREE.Matrix4,isStone=false):void{if (index < this.nmatSlots.length){this.batched.setMatrixAt(this.nmatSlots[index],matrix);this.batched.setColorAt(this.nmatSlots[index],isStone ? COLOR_STONE :COLOR_STICK);}}
+public commitCounts(bushCount:number,berryCount:number,meatCount:number,boneCount:number,nestCount=this.activeNest,eggCount=this.activeEgg,nmatCount=this.activeNmat,):void{this.activeBush=this.syncPoolVisibility(this.bushSlots,this.activeBush,bushCount);this.activeBerry=this.syncPoolVisibility(this.berrySlots,this.activeBerry,berryCount);this.activeMeat=this.syncPoolVisibility(this.meatSlots,this.activeMeat,meatCount);this.activeBone=this.syncPoolVisibility(this.boneSlots,this.activeBone,boneCount);this.activeNest=this.syncPoolVisibility(this.nestSlots,this.activeNest,nestCount);this.activeEgg=this.syncPoolVisibility(this.eggSlots,this.activeEgg,eggCount);this.activeNmat=this.syncPoolVisibility(this.nmatSlots,this.activeNmat,nmatCount);}
+public commitNestCounts(nestCount:number,eggCount:number,nmatCount:number):void{this.activeNest=this.syncPoolVisibility(this.nestSlots,this.activeNest,nestCount);this.activeEgg=this.syncPoolVisibility(this.eggSlots,this.activeEgg,eggCount);this.activeNmat=this.syncPoolVisibility(this.nmatSlots,this.activeNmat,nmatCount);}
 private syncPoolVisibility(slots:number[],prevCount:number,nextCount:number,):number{const clamped=Math.min(nextCount,slots.length);for (let i=prevCount;i < clamped;i++){this.batched.setVisibleAt(slots[i],true);}
 for (let i=clamped;i < prevCount;i++){this.batched.setVisibleAt(slots[i],false);}
 return clamped;}
 public dispose():void{this.scene.remove(this.batched);this.batched.dispose();for (const g of this.sourceGeoms) g.dispose();this.sourceGeoms.length=0;this.material.dispose();}}
 ```
-### `client_v2/web/src/engine/entities/worldItems.ts` | 12620B | 2026-12-05 08:22:01
+### `web/src/engine/entities/worldItems.ts` | 18031B | 2026-12-07 16:21:50
 ```typescript
-import * as THREE from "three";import type{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import envManifest from "../../../../shared/env_manifest.json";import{bloodTrailsMutable,foodsMutable,localEngineMutable,} from "../../store/mutableCache";import type{MapWaypoint} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import{cloneAsFloat32Geometry,disposeUnusedStandardMaps,simplifyGeometryCached,} from "../world/meshSimplify";import{bindShadowMaterial} from "../world/shadowCascades";import{MAX_BATCH_BUSHES,MAX_BATCH_BONES,WorldItemBatcher,} from "./itemBatcher";const MAX_BLOOD=64;const BERRY_OFFSETS=[new THREE.Vector3(0.32,0.72,0.18),new THREE.Vector3(-0.28,0.68,0.25),new THREE.Vector3(0.08,0.85,-0.24),new THREE.Vector3(-0.18,0.62,-0.32),];function commitInstancedMatrices(inst:THREE.InstancedMesh,count:number):void{inst.count=count;if (count > 0){inst.instanceMatrix.clearUpdateRanges();inst.instanceMatrix.addUpdateRange(0,count * 16);inst.instanceMatrix.needsUpdate=true;}}
-export class WorldItemsManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly batcher:WorldItemBatcher;private readonly bushInsts:THREE.InstancedMesh[]=[];private readonly bloodInst:THREE.InstancedMesh;private readonly foodGroundY=new Map<string,number>();private readonly bloodGroundY=new Map<string,number>();private readonly dummy=new THREE.Object3D();private wpLastX=Number.NaN;private wpLastZ=Number.NaN;private wpGroundY=0;private readonly wpRoot=new THREE.Group();private readonly wpRing:THREE.Mesh;private readonly wpPillarGeom=new THREE.CylinderGeometry(0.65,0.65,84,12);private readonly wpPillarMat=new THREE.MeshBasicMaterial({color:0xfacc15,transparent:true,opacity:0.34,depthWrite:false,});private readonly wpRingGeom=new THREE.RingGeometry(2.1,2.9,28);private readonly wpRingMat=new THREE.MeshBasicMaterial({color:0xfde047,transparent:true,opacity:0.88,side:THREE.DoubleSide,depthWrite:false,});private disposed=false;private lastFoodsVer=-1;private lastBloodVer=-1;private lastCullX=99999;private lastCullZ=99999;private lastHasFern=false;constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,){this.scene=scene;this.math=math;this.batcher=new WorldItemBatcher(scene);const bloodGeom=new THREE.CircleGeometry(0.72,12);bloodGeom.rotateX(-Math.PI / 2);const bloodMat=new THREE.MeshBasicMaterial({color:0x991414,transparent:true,opacity:0.8,depthWrite:false,});this.bloodInst=new THREE.InstancedMesh(bloodGeom,bloodMat,MAX_BLOOD);this.bloodInst.count=0;this.bloodInst.frustumCulled=false;this.bloodInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(this.bloodInst);const pillar=new THREE.Mesh(this.wpPillarGeom,this.wpPillarMat);pillar.position.y=42;this.wpRing=new THREE.Mesh(this.wpRingGeom,this.wpRingMat);this.wpRing.rotation.x=-Math.PI / 2;this.wpRing.position.y=0.45;this.wpRoot.add(pillar,this.wpRing);this.wpRoot.visible=false;this.scene.add(this.wpRoot);void this.loadFernModel(loader);}
+import * as THREE from "three";import type{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import envManifest from "../../../../shared/env_manifest.json";import{bloodTrailsMutable,foodsMutable,localEngineMutable,nestMaterialsMutable,nestsMutable,wildNestsMutable,worldTrophiesMutable,} from "../../store/mutableCache";import type{MapWaypoint} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import{cloneAsFloat32Geometry,disposeUnusedStandardMaps,simplifyGeometryCached,} from "../world/meshSimplify";import{bindShadowMaterial} from "../world/shadowCascades";import{MAX_BATCH_BUSHES,MAX_BATCH_BONES,MAX_BATCH_EGGS,MAX_BATCH_NESTS,MAX_BATCH_NMATS,WorldItemBatcher,} from "./itemBatcher";const MAX_BLOOD=64;const BERRY_OFFSETS=[new THREE.Vector3(0.32,0.72,0.18),new THREE.Vector3(-0.28,0.68,0.25),new THREE.Vector3(0.08,0.85,-0.24),new THREE.Vector3(-0.18,0.62,-0.32),];function commitInstancedMatrices(inst:THREE.InstancedMesh,count:number):void{inst.count=count;if (count > 0){inst.instanceMatrix.clearUpdateRanges();inst.instanceMatrix.addUpdateRange(0,count * 16);inst.instanceMatrix.needsUpdate=true;}}
+export class WorldItemsManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly batcher:WorldItemBatcher;private readonly bushInsts:THREE.InstancedMesh[]=[];private readonly bloodInst:THREE.InstancedMesh;private readonly foodGroundY=new Map<string,number>();private readonly bloodGroundY=new Map<string,number>();private readonly dummy=new THREE.Object3D();private wpLastX=Number.NaN;private wpLastZ=Number.NaN;private wpGroundY=0;private readonly wpRoot=new THREE.Group();private readonly wpRing:THREE.Mesh;private readonly wpPillarGeom=new THREE.CylinderGeometry(0.65,0.65,84,12);private readonly wpPillarMat=new THREE.MeshBasicMaterial({color:0xfacc15,transparent:true,opacity:0.34,depthWrite:false,});private readonly wpRingGeom=new THREE.RingGeometry(2.1,2.9,28);private readonly wpRingMat=new THREE.MeshBasicMaterial({color:0xfde047,transparent:true,opacity:0.88,side:THREE.DoubleSide,depthWrite:false,});private disposed=false;private lastRenderedFoodsVer=-1;private lastRenderedNestsVer=-1;private lastRenderedWildNestsVer=-1;private lastRenderedTrophiesVer=-1;private lastBloodVer=-1;private lastOriginHash="";private lastCullX=99999;private lastCullZ=99999;private lastHasFern=false;constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,){this.scene=scene;this.math=math;this.batcher=new WorldItemBatcher(scene);const bloodGeom=new THREE.CircleGeometry(0.72,12);bloodGeom.rotateX(-Math.PI / 2);const bloodMat=new THREE.MeshBasicMaterial({color:0x991414,transparent:true,opacity:0.8,depthWrite:false,});this.bloodInst=new THREE.InstancedMesh(bloodGeom,bloodMat,MAX_BLOOD);this.bloodInst.count=0;this.bloodInst.frustumCulled=false;this.bloodInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);scene.add(this.bloodInst);const pillar=new THREE.Mesh(this.wpPillarGeom,this.wpPillarMat);pillar.position.y=42;this.wpRing=new THREE.Mesh(this.wpRingGeom,this.wpRingMat);this.wpRing.rotation.x=-Math.PI / 2;this.wpRing.position.y=0.45;this.wpRoot.add(pillar,this.wpRing);this.wpRoot.visible=false;this.scene.add(this.wpRoot);void this.loadFernModel(loader);}
 private async loadFernModel(loader:GLTFLoader):Promise<void>{try{const gltf=await loader.loadAsync(`/${envManifest.fern}`);if (this.disposed) return;gltf.scene.updateMatrixWorld(true);const meshes:THREE.Mesh[]=[];gltf.scene.traverse((obj)=>{if (obj instanceof THREE.Mesh&&obj.geometry){meshes.push(obj);}});for (let i=0;i < meshes.length;i++){const obj=meshes[i];const srcMat=Array.isArray(obj.material) ? obj.material[0] :obj.material;const std=srcMat as THREE.MeshStandardMaterial;const baseGeom=cloneAsFloat32Geometry(obj.geometry);baseGeom.applyMatrix4(obj.matrixWorld);baseGeom.computeBoundingBox();if (baseGeom.boundingBox){const b=baseGeom.boundingBox;baseGeom.translate(- (b.min.x + b.max.x) * 0.5,-b.min.y,- (b.min.z + b.max.z) * 0.5,);}
 baseGeom.deleteAttribute("tangent");baseGeom.scale(2.1,2.1,2.1);baseGeom.translate(0,-0.08,0);const optGeom=await simplifyGeometryCached(this.math,baseGeom,`${envManifest.fern}:food:${i}:1500:v6`,1500,true,);if (optGeom!==baseGeom) baseGeom.dispose();if (this.disposed){optGeom.dispose();disposeUnusedStandardMaps(obj.material);obj.geometry.dispose();return;}
 const map=std.map??null;if (map) map.anisotropy=1;const mat=new THREE.MeshLambertMaterial({color:std.color ? std.color.clone() :new THREE.Color(0xffffff),map,side:THREE.DoubleSide,});if (map){mat.alphaTest=0.42;mat.transparent=false;}
 bindShadowMaterial(mat);const inst=new THREE.InstancedMesh(optGeom,mat,MAX_BATCH_BUSHES);inst.count=0;inst.frustumCulled=false;inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.scene.add(inst);this.bushInsts.push(inst);disposeUnusedStandardMaps(obj.material);obj.geometry.dispose();}} catch{// Dùng bụi fallback trong BatchedMesh nếu thiếu model fern
 }}
-public invalidateOrigin():void{this.lastFoodsVer=-1;this.lastBloodVer=-1;this.wpLastX=Number.NaN;this.wpLastZ=Number.NaN;}
-public update(dt:number,playerPos:THREE.Vector3,effectiveFogEnd:number,waypoint:MapWaypoint | null,):void{const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const cullSq=Math.pow(Math.min(190,effectiveFogEnd + 18),2);const hasFern=this.bushInsts.length > 0;const dummy=this.dummy;const dxCull=playerPos.x - this.lastCullX;const dzCull=playerPos.z - this.lastCullZ;const movedFar=dxCull * dxCull + dzCull * dzCull > 144;const foodsDirty=localEngineMutable.foodsVersion!==this.lastFoodsVer||movedFar||hasFern!==this.lastHasFern;const bloodDirty=localEngineMutable.bloodVersion!==this.lastBloodVer||movedFar;if (foodsDirty){this.lastFoodsVer=localEngineMutable.foodsVersion;this.lastHasFern=hasFern;for (const id of this.foodGroundY.keys()){const f=foodsMutable[id];if (!f||f.amount<=0) this.foodGroundY.delete(id);}
+public invalidateOrigin():void{this.lastRenderedFoodsVer=-1;this.lastRenderedNestsVer=-1;this.lastRenderedWildNestsVer=-1;this.lastRenderedTrophiesVer=-1;this.lastBloodVer=-1;this.lastOriginHash="";this.wpLastX=Number.NaN;this.wpLastZ=Number.NaN;}
+public update(dt:number,playerPos:THREE.Vector3,effectiveFogEnd:number,waypoint:MapWaypoint | null,):void{const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const cullSq=Math.pow(Math.min(190,effectiveFogEnd + 18),2);const hasFern=this.bushInsts.length > 0;const dummy=this.dummy;const dxCull=playerPos.x - this.lastCullX;const dzCull=playerPos.z - this.lastCullZ;const movedFar=dxCull * dxCull + dzCull * dzCull > 144;const originHash=`${ox}:${oz}`;const originChanged=originHash!==this.lastOriginHash;if (originChanged){this.lastOriginHash=originHash;}
+const foodsDirty=localEngineMutable.foodsVersion!==this.lastRenderedFoodsVer||originChanged||movedFar||hasFern!==this.lastHasFern;const nestsDirty=localEngineMutable.nestsVersion!==this.lastRenderedNestsVer||localEngineMutable.wildNestsVersion!==this.lastRenderedWildNestsVer||localEngineMutable.trophiesVersion!==this.lastRenderedTrophiesVer||originChanged||movedFar;const bloodDirty=localEngineMutable.bloodVersion!==this.lastBloodVer||originChanged||movedFar;if (foodsDirty){this.lastRenderedFoodsVer=localEngineMutable.foodsVersion;this.lastHasFern=hasFern;for (const id of this.foodGroundY.keys()){const f=foodsMutable[id];if (!f||f.amount<=0) this.foodGroundY.delete(id);}
 let bushCount=0;let berryCount=0;let meatCount=0;let boneCount=0;for (const id in foodsMutable){const f=foodsMutable[id];if (!f||f.amount<=0) continue;const dx=f.x - playerPos.x;const dz=f.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;let y=this.foodGroundY.get(id);if (y===undefined){y=this.math.get_mesh_terrain_height(f.x,f.z);this.foodGroundY.set(id,y);}
 const ratio=Math.max(0.25,f.amount / Math.max(1,f.maxAmount));const rx=f.x - ox;const rz=f.z - oz;if (f.type==="plant"){if (bushCount>=MAX_BATCH_BUSHES) continue;dummy.position.set(rx,y,rz);dummy.rotation.set(0,0,0);dummy.scale.setScalar(ratio);dummy.updateMatrix();if (hasFern){for (const inst of this.bushInsts){inst.setMatrixAt(bushCount,dummy.matrix);}} else{this.batcher.setBush(bushCount,dummy.matrix);}
 bushCount++;for (let b=0;b < BERRY_OFFSETS.length;b++){const off=BERRY_OFFSETS[b];dummy.position.set(rx + off.x * ratio,y + off.y * ratio,rz + off.z * ratio,);dummy.rotation.set(0,0,0);dummy.scale.setScalar(ratio);dummy.updateMatrix();this.batcher.setBerry(berryCount++,dummy.matrix);}} else{if (boneCount>=MAX_BATCH_BONES) continue;dummy.position.set(rx,y + 0.35 * ratio,rz);dummy.rotation.set(0,0,0);dummy.scale.set(1.25 * ratio,0.65 * ratio,0.95 * ratio);dummy.updateMatrix();this.batcher.setMeat(meatCount++,dummy.matrix);dummy.position.set(rx + 0.55 * ratio,y + 0.24 * ratio,rz + 0.28 * ratio,);dummy.scale.set(0.75 * ratio,0.5 * ratio,0.65 * ratio);dummy.updateMatrix();this.batcher.setMeat(meatCount++,dummy.matrix);dummy.position.set(rx - 0.15 * ratio,y + 0.42 * ratio,rz);dummy.rotation.set(0.3,0.4,Math.PI / 2);dummy.scale.setScalar(ratio);dummy.updateMatrix();this.batcher.setBone(boneCount++,dummy.matrix);}}
 if (hasFern){for (const inst of this.bushInsts){commitInstancedMatrices(inst,bushCount);}
 this.batcher.commitCounts(0,berryCount,meatCount,boneCount);} else{this.batcher.commitCounts(bushCount,berryCount,meatCount,boneCount);}}
+if (nestsDirty){this.lastRenderedNestsVer=localEngineMutable.nestsVersion;this.lastRenderedWildNestsVer=localEngineMutable.wildNestsVersion;this.lastRenderedTrophiesVer=localEngineMutable.trophiesVersion;let nestCount=0;let eggCount=0;let nmatCount=0;for (const id in nestsMutable){if (nestCount>=MAX_BATCH_NESTS) break;const n=nestsMutable[id];if (!n) continue;const dx=n.x - playerPos.x;const dz=n.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;const y=this.math.get_mesh_terrain_height(n.x,n.z);const rx=n.x - ox;const rz=n.z - oz;const s=0.45 + 0.55 * Math.min(1,n.buildPct / 100);dummy.position.set(rx,y,rz);dummy.rotation.set(0,0,0);dummy.scale.setScalar(s);dummy.updateMatrix();this.batcher.setNest(nestCount++,dummy.matrix);if (n.eggs){for (let i=0;i < n.eggs.length&&eggCount < MAX_BATCH_EGGS;i++){const egg=n.eggs[i];const ang=(i / Math.max(1,n.eggs.length)) * Math.PI * 2;dummy.position.set(rx + Math.cos(ang) * 0.45,y + 0.05,rz + Math.sin(ang) * 0.45);dummy.rotation.set(0.12,ang,0);dummy.scale.setScalar(0.85 + 0.15 * (egg.incubatePct / 100));dummy.updateMatrix();this.batcher.setEgg(eggCount++,dummy.matrix,Boolean(egg.isReady&&egg.mutations&&egg.mutations.length > 0));}}}
+for (const id in nestMaterialsMutable){if (nmatCount>=MAX_BATCH_NMATS) break;const m=nestMaterialsMutable[id];if (!m) continue;const dx=m.x - playerPos.x;const dz=m.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;const y=this.math.get_mesh_terrain_height(m.x,m.z);dummy.position.set(m.x - ox,y,m.z - oz);dummy.rotation.set(0,(m.x + m.z) * 0.5,0);dummy.scale.setScalar(1);dummy.updateMatrix();this.batcher.setNestMat(nmatCount++,dummy.matrix,m.kind==="stone");}
+for (const id in wildNestsMutable){if (nestCount>=MAX_BATCH_NESTS) break;const wn=wildNestsMutable[id];if (!wn) continue;const dx=wn.x - playerPos.x;const dz=wn.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;const y=this.math.get_mesh_terrain_height(wn.x,wn.z);const rx=wn.x - ox;const rz=wn.z - oz;dummy.position.set(rx,y,rz);dummy.rotation.set(0,0,0);dummy.scale.setScalar(1.15 + wn.tier * 0.15);dummy.updateMatrix();this.batcher.setNest(nestCount++,dummy.matrix);for (let i=0;i < wn.eggCount&&eggCount < MAX_BATCH_EGGS;i++){const ang=(i / Math.max(1,wn.eggCount)) * Math.PI * 2;dummy.position.set(rx + Math.cos(ang) * 0.55,y + 0.06,rz + Math.sin(ang) * 0.55);dummy.rotation.set(0.1,ang,0);dummy.scale.setScalar(1.05);dummy.updateMatrix();this.batcher.setEgg(eggCount++,dummy.matrix,wn.tier>=3);}}
+for (const id in worldTrophiesMutable){if (nmatCount>=MAX_BATCH_NMATS) break;const t=worldTrophiesMutable[id];if (!t||t.carrierId) continue;const dx=t.x - playerPos.x;const dz=t.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;const y=this.math.get_mesh_terrain_height(t.x,t.z);if (t.kind==="stolen_egg"&&eggCount < MAX_BATCH_EGGS){dummy.position.set(t.x - ox,y,t.z - oz);dummy.rotation.set(0.15,0,0);dummy.scale.setScalar(1.15);dummy.updateMatrix();this.batcher.setEgg(eggCount++,dummy.matrix,true);} else{dummy.position.set(t.x - ox,y + 0.1,t.z - oz);dummy.rotation.set(0,0,0);dummy.scale.setScalar(1.45);dummy.updateMatrix();this.batcher.setNestMat(nmatCount++,dummy.matrix,t.kind==="skull");}}
+this.batcher.commitNestCounts(nestCount,eggCount,nmatCount);}
 if (bloodDirty){this.lastBloodVer=localEngineMutable.bloodVersion;let bloodCount=0;if (this.bloodGroundY.size > MAX_BLOOD * 2) this.bloodGroundY.clear();for (let i=0;i < bloodTrailsMutable.length&&bloodCount < MAX_BLOOD;i++){const bt=bloodTrailsMutable[i];const dx=bt.x - playerPos.x;const dz=bt.z - playerPos.z;if (dx * dx + dz * dz > cullSq) continue;let y=this.bloodGroundY.get(bt.id);if (y===undefined){y=this.math.get_mesh_terrain_height(bt.x,bt.z) + 0.08;this.bloodGroundY.set(bt.id,y);}
 dummy.position.set(bt.x - ox,y,bt.z - oz);dummy.rotation.set(0,0,0);dummy.scale.setScalar(1);dummy.updateMatrix();this.bloodInst.setMatrixAt(bloodCount++,dummy.matrix);}
 commitInstancedMatrices(this.bloodInst,bloodCount);}
@@ -769,45 +820,62 @@ public dispose():void{this.disposed=true;this.batcher.dispose();const disposedMa
 mat.dispose();}
 this.bushInsts.length=0;this.scene.remove(this.bloodInst,this.wpRoot);this.bloodInst.geometry.dispose();(this.bloodInst.material as THREE.Material).dispose();this.wpPillarGeom.dispose();this.wpPillarMat.dispose();this.wpRingGeom.dispose();this.wpRingMat.dispose();}}
 ```
-### `client_v2/web/src/engine/vfx/combatFx.ts` | 8579B | 2026-12-04 14:15:03
+### `web/src/engine/vfx/combatFx.ts` | 18011B | 2026-12-07 00:38:04
 ```typescript
-import * as THREE from "three";import{localEngineMutable} from "../../store/mutableCache";import type{CombatEvent} from "../../types";import{floatingOrigin} from "../floatingOrigin";interface FxParticle{x:number;y:number;z:number;vx:number;vy:number;vz:number;gravity:number;life:number;maxLife:number;baseScale:number;color:THREE.Color;}
-interface FxRing{x:number;y:number;z:number;life:number;maxLife:number;startScale:number;endScale:number;color:THREE.Color;}
-const MAX_SPARKS=64;const MAX_RINGS=16;const COLOR_BLOOD=new THREE.Color(0xe01f24);const COLOR_HEAL=new THREE.Color(0x3deb85);const COLOR_ROAR=new THREE.Color(0xfac73d);const COLOR_SPECIAL=new THREE.Color(0xfa612e);export class CombatFxManager{private readonly scene:THREE.Scene;private readonly sparkGeom=new THREE.SphereGeometry(0.22,8,6);private readonly sparkMat=new THREE.MeshBasicMaterial({color:0xffffff});private readonly ringGeom=new THREE.RingGeometry(0.78,1.0,28);private readonly ringMat=new THREE.MeshBasicMaterial({color:0xffffff,transparent:true,opacity:0.62,side:THREE.DoubleSide,depthWrite:false,});private readonly sparkInst:THREE.InstancedMesh;private readonly ringInst:THREE.InstancedMesh;private readonly dummy=new THREE.Object3D();private readonly particles:FxParticle[]=[];private readonly rings:FxRing[]=[];constructor(scene:THREE.Scene){this.scene=scene;// Xoay sẵn vòng nằm trên mặt phẳng XZ để mỗi frame chỉ cần scale (s, 1, s)
-this.ringGeom.rotateX(-Math.PI / 2);this.sparkInst=new THREE.InstancedMesh(this.sparkGeom,this.sparkMat,MAX_SPARKS,);this.sparkInst.count=0;this.sparkInst.visible=false;this.sparkInst.frustumCulled=false;this.sparkInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);// Cấp phát sẵn buffer instanceColor tránh biên dịch lại shader ở cú cắn đầu tiên
-this.sparkInst.setColorAt(0,COLOR_BLOOD);this.ringInst=new THREE.InstancedMesh(this.ringGeom,this.ringMat,MAX_RINGS,);this.ringInst.count=0;this.ringInst.visible=false;this.ringInst.frustumCulled=false;this.ringInst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);this.ringInst.setColorAt(0,COLOR_ROAR);this.scene.add(this.sparkInst,this.ringInst);}
-private spawnEvent(ev:CombatEvent):void{const ox=ev.x - floatingOrigin.originX;const oy=ev.y;const oz=ev.z - floatingOrigin.originZ;if (ev.attackType==="roar"){this.spawnRing(ox,Math.max(0.2,oy - 2.0),oz,1.8,18.0,0.75,COLOR_ROAR,);return;}
-if (ev.attackType==="heal"){for (let i=0;i < 3;i++){const ang=i * 2.1;this.spawnParticle(ox,oy,oz,Math.cos(ang) * 0.8,3.2 + i * 0.4,Math.sin(ang) * 0.8,-1.5,0.55,0.75,COLOR_HEAL,);}
+import * as THREE from "three";import{attribute,float,positionLocal,texture,uniform,uv,vec3} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import{liveTuningMutable} from "../../store/liveTuning";import{localEngineMutable} from "../../store/mutableCache";import type{CombatEvent} from "../../types";import{floatingOrigin} from "../floatingOrigin";interface FxPuff{x:number;y:number;z:number;vx:number;vy:number;vz:number;gravity:number;drag:number;life:number;maxLife:number;startScale:number;endScale:number;baseAlpha:number;r:number;g:number;b:number;}
+interface FxRing{x:number;y:number;z:number;life:number;maxLife:number;startScale:number;endScale:number;baseAlpha:number;r:number;g:number;b:number;}
+const MAX_PUFFS=96;const MAX_RINGS=16;const COLOR_BLOOD_DARK=new THREE.Color(0x7f1d1d);const COLOR_BLOOD_DEEP=new THREE.Color(0x450a0a);const COLOR_DUST=new THREE.Color(0xa89f91);const COLOR_WATER=new THREE.Color(0xbae6fd);const COLOR_ROAR=new THREE.Color(0xfde68a);const COLOR_SPECIAL=new THREE.Color(0xf97316);const COLOR_HEAL=new THREE.Color(0x4ade80);const COLOR_EAT=new THREE.Color(0xb45309);function createSoftPuffTexture():THREE.CanvasTexture{const size=64;const canvas=document.createElement("canvas");canvas.width=size;canvas.height=size;const ctx=canvas.getContext("2d")!;ctx.clearRect(0,0,size,size);const blobs=[{x:32,y:32,r:24,a:0.72},{x:24,y:26,r:16,a:0.5},{x:40,y:28,r:15,a:0.45},{x:30,y:40,r:16,a:0.45},];for (const b of blobs){const grad=ctx.createRadialGradient(b.x,b.y,0,b.x,b.y,b.r);grad.addColorStop(0,`rgba(255,255,255,${b.a})`);grad.addColorStop(0.55,`rgba(255,255,255,${b.a * 0.4})`);grad.addColorStop(1,"rgba(255,255,255,0)");ctx.fillStyle=grad;ctx.beginPath();ctx.arc(b.x,b.y,b.r,0,Math.PI * 2);ctx.fill();}
+const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.needsUpdate=true;return tex;}
+function createSoftRingTexture():THREE.CanvasTexture{const size=128;const canvas=document.createElement("canvas");canvas.width=size;canvas.height=size;const ctx=canvas.getContext("2d")!;ctx.clearRect(0,0,size,size);const c=size / 2;const grad=ctx.createRadialGradient(c,c,size * 0.28,c,c,size * 0.48);grad.addColorStop(0,"rgba(255,255,255,0)");grad.addColorStop(0.45,"rgba(255,255,255,0.65)");grad.addColorStop(0.72,"rgba(255,255,255,0.95)");grad.addColorStop(1,"rgba(255,255,255,0)");ctx.fillStyle=grad;ctx.beginPath();ctx.arc(c,c,size * 0.49,0,Math.PI * 2);ctx.fill();const tex=new THREE.CanvasTexture(canvas);tex.colorSpace=THREE.SRGBColorSpace;tex.needsUpdate=true;return tex;}
+/** * Bộ quản lý VFX Billboard Texture mềm (đúng 2 Draw Calls cho toàn bộ hạt & sóng). */
+export class CombatFxManager{private readonly scene:THREE.Scene;private readonly softPuffTex:THREE.CanvasTexture;private readonly softRingTex:THREE.CanvasTexture;private readonly uCamRight=uniform(new THREE.Vector3(1,0,0));private readonly uCamUp=uniform(new THREE.Vector3(0,1,0));private readonly puffPoseData=new Float32Array(MAX_PUFFS * 4);private readonly puffColorData=new Float32Array(MAX_PUFFS * 4);private readonly puffPoseAttr:THREE.InstancedBufferAttribute;private readonly puffColorAttr:THREE.InstancedBufferAttribute;private readonly puffGeom:THREE.InstancedBufferGeometry;private readonly puffMat:MeshBasicNodeMaterial;private readonly puffMesh:THREE.Mesh;private readonly ringPoseData=new Float32Array(MAX_RINGS * 4);private readonly ringColorData=new Float32Array(MAX_RINGS * 4);private readonly ringPoseAttr:THREE.InstancedBufferAttribute;private readonly ringColorAttr:THREE.InstancedBufferAttribute;private readonly ringGeom:THREE.InstancedBufferGeometry;private readonly ringMat:MeshBasicNodeMaterial;private readonly ringMesh:THREE.Mesh;private readonly puffs:FxPuff[]=[];private readonly rings:FxRing[]=[];private lastFootDustMs=0;constructor(scene:THREE.Scene){this.scene=scene;this.softPuffTex=createSoftPuffTexture();this.softRingTex=createSoftRingTexture();// 1. Billboard Puffs (1 Draw Call)
+const quad=new THREE.PlaneGeometry(1,1);this.puffPoseAttr=new THREE.InstancedBufferAttribute(this.puffPoseData,4);this.puffPoseAttr.setUsage(THREE.DynamicDrawUsage);this.puffColorAttr=new THREE.InstancedBufferAttribute(this.puffColorData,4);this.puffColorAttr.setUsage(THREE.DynamicDrawUsage);this.puffGeom=new THREE.InstancedBufferGeometry();this.puffGeom.index=quad.index;this.puffGeom.setAttribute("position",quad.getAttribute("position"));this.puffGeom.setAttribute("uv",quad.getAttribute("uv"));this.puffGeom.setAttribute("aFxPose",this.puffPoseAttr);this.puffGeom.setAttribute("aFxColor",this.puffColorAttr);this.puffGeom.instanceCount=0;const aPuffPose=attribute("aFxPose","vec4");const aPuffColor=attribute("aFxColor","vec4");const puffSample=texture(this.softPuffTex,uv());this.puffMat=new MeshBasicNodeMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,});this.puffMat.positionNode=aPuffPose.xyz.add(this.uCamRight.mul(positionLocal.x.mul(aPuffPose.w))).add(this.uCamUp.mul(positionLocal.y.mul(aPuffPose.w)));this.puffMat.colorNode=puffSample.rgb.mul(aPuffColor.rgb);this.puffMat.opacityNode=puffSample.a.mul(aPuffColor.a);this.puffMesh=new THREE.Mesh(this.puffGeom,this.puffMat);this.puffMesh.visible=false;this.puffMesh.frustumCulled=false;this.puffMesh.renderOrder=8;// 2. Ground Shockwave / Ripple Rings (1 Draw Call)
+const flatQuad=new THREE.PlaneGeometry(1,1);flatQuad.rotateX(-Math.PI / 2);this.ringPoseAttr=new THREE.InstancedBufferAttribute(this.ringPoseData,4);this.ringPoseAttr.setUsage(THREE.DynamicDrawUsage);this.ringColorAttr=new THREE.InstancedBufferAttribute(this.ringColorData,4);this.ringColorAttr.setUsage(THREE.DynamicDrawUsage);this.ringGeom=new THREE.InstancedBufferGeometry();this.ringGeom.index=flatQuad.index;this.ringGeom.setAttribute("position",flatQuad.getAttribute("position"));this.ringGeom.setAttribute("uv",flatQuad.getAttribute("uv"));this.ringGeom.setAttribute("aFxPose",this.ringPoseAttr);this.ringGeom.setAttribute("aFxColor",this.ringColorAttr);this.ringGeom.instanceCount=0;const aRingPose=attribute("aFxPose","vec4");const aRingColor=attribute("aFxColor","vec4");const ringSample=texture(this.softRingTex,uv());this.ringMat=new MeshBasicNodeMaterial({transparent:true,depthWrite:false,side:THREE.DoubleSide,});this.ringMat.positionNode=aRingPose.xyz.add(vec3(positionLocal.x.mul(aRingPose.w),float(0),positionLocal.z.mul(aRingPose.w),),);this.ringMat.colorNode=ringSample.rgb.mul(aRingColor.rgb);this.ringMat.opacityNode=ringSample.a.mul(aRingColor.a);this.ringMesh=new THREE.Mesh(this.ringGeom,this.ringMat);this.ringMesh.visible=false;this.ringMesh.frustumCulled=false;this.ringMesh.renderOrder=7;this.scene.add(this.puffMesh,this.ringMesh);}
+public spawnFootDust(worldX:number,worldY:number,worldZ:number,inWater:boolean,scale=1,):void{const now=performance.now();if (now - this.lastFootDustMs < 220) return;this.lastFootDustMs=now;const intensity=liveTuningMutable.dustIntensity;if (intensity<=0.02) return;const ox=worldX - floatingOrigin.originX;const oz=worldZ - floatingOrigin.originZ;if (inWater){this.spawnRing(ox,worldY + 0.06,oz,0.9 * scale,3.6 * scale,0.55,Math.min(1,0.42 * intensity * liveTuningMutable.shockwaveOpacity),COLOR_WATER,);return;}
+this.spawnPuff(ox,worldY + 0.25,oz,(Math.random() - 0.5) * 0.9,0.8 + Math.random() * 0.6,(Math.random() - 0.5) * 0.9,0.8,2.4,0.48,0.75 * scale,1.65 * scale,Math.min(1,0.36 * intensity),COLOR_DUST,);}
+private spawnEvent(ev:CombatEvent):void{const ox=ev.x - floatingOrigin.originX;const oy=ev.y;const oz=ev.z - floatingOrigin.originZ;const bloodScale=liveTuningMutable.bloodScale;const bloodAlpha=liveTuningMutable.bloodOpacity;const ringAlpha=liveTuningMutable.shockwaveOpacity;const dustMult=liveTuningMutable.dustIntensity;if (ev.attackType==="roar"){this.spawnRing(ox,Math.max(0.2,oy - 1.8),oz,2.4,19.0,0.72,ringAlpha,COLOR_ROAR,);return;}
+if (ev.attackType==="ripple"){this.spawnRing(ox,oy + 0.05,oz,0.8,3.6,0.6,ringAlpha * 0.75,COLOR_WATER);return;}
+if (ev.attackType==="bleed_drip"){return;}
+if (ev.attackType==="heal"){for (let i=0;i < 3;i++){const ang=i * 2.1;this.spawnPuff(ox + Math.cos(ang) * 0.5,oy,oz + Math.sin(ang) * 0.5,Math.cos(ang) * 0.5,2.2 + i * 0.3,Math.sin(ang) * 0.5,-0.6,1.5,0.55,0.6,1.1,0.55,COLOR_HEAL,);}
 return;}
-const isSpecial=ev.attackType==="special"||ev.attackType==="bonebreak";const count=isSpecial ? 7 :4;for (let i=0;i < count;i++){const ang=(i / count) * Math.PI * 2 + ev.x * 0.37;const spd=isSpecial ? 5.4 :3.6;this.spawnParticle(ox,oy,oz,Math.cos(ang) * spd,3.6 + (i % 3) * 1.1,Math.sin(ang) * spd,14.0,0.45,isSpecial ? 1.1 :0.85,COLOR_BLOOD,);}
-if (isSpecial){this.spawnRing(ox,Math.max(0.2,oy - 2.4),oz,1.5,10.5,0.45,COLOR_SPECIAL,);}}
-public shiftOrigin(dx:number,dz:number):void{for (let i=0;i < this.particles.length;i++){this.particles[i].x-=dx;this.particles[i].z-=dz;}
+if (ev.attackType==="drink"||ev.attackType==="eat"){const col=ev.attackType==="drink" ? COLOR_WATER :COLOR_EAT;for (let i=0;i < 3;i++){const ang=(i / 3) * Math.PI * 2 + ev.x * 0.25;this.spawnPuff(ox,oy,oz,Math.cos(ang) * 1.4,1.5 + i * 0.4,Math.sin(ang) * 1.4,3.5,2.0,0.42,0.55,1.1,0.5,col,);}
+return;}
+if (ev.attackType==="dust"){if (dustMult<=0.02) return;for (let i=0;i < 2;i++){const ang=i * 3.14 + ev.x * 0.5;this.spawnPuff(ox + Math.cos(ang) * 0.35,oy + 0.15,oz + Math.sin(ang) * 0.35,Math.cos(ang) * 1.1,0.9 + i * 0.4,Math.sin(ang) * 1.1,0.9,2.5,0.42,0.7,1.5,Math.min(1,0.38 * dustMult),COLOR_DUST,);}
+return;}
+if (ev.attackType==="tail"){this.spawnRing(ox,Math.max(0.15,oy - 1.4),oz,1.8,9.2,0.34,ringAlpha * 0.9,COLOR_ROAR);for (let i=0;i < 3;i++){const ang=(i / 3) * Math.PI * 2 + ev.x * 0.2;const isBlood=i===0;this.spawnPuff(ox,oy,oz,Math.cos(ang) * 3.2,1.4 + i * 0.4,Math.sin(ang) * 3.2,2.5,3.2,0.4,(isBlood ? 1.1 :0.9) * bloodScale,(isBlood ? 2.2 :1.9) * bloodScale,isBlood ? bloodAlpha :Math.min(1,0.45 * dustMult),isBlood ? COLOR_BLOOD_DARK :COLOR_DUST,);}
+return;}
+if (ev.attackType==="bonebreak"||ev.attackType==="special"){this.spawnRing(ox,Math.max(0.15,oy - 1.6),oz,1.6,11.0,0.42,ringAlpha,COLOR_SPECIAL);for (let i=0;i < 3;i++){const ang=(i / 3) * Math.PI * 2 + ev.z * 0.3;this.spawnPuff(ox,oy,oz,Math.cos(ang) * 3.4,2.1 + i * 0.5,Math.sin(ang) * 3.4,3.5,3.0,0.45,1.2 * bloodScale,2.5 * bloodScale,bloodAlpha,i % 2===0 ? COLOR_BLOOD_DARK :COLOR_BLOOD_DEEP,);}
+return;}
+// Mặc định "bite": sương máu đỏ sẫm tự nhiên tan mượt
+for (let i=0;i < 3;i++){const ang=(i / 3) * Math.PI * 2 + ev.x * 0.37;this.spawnPuff(ox,oy,oz,Math.cos(ang) * 2.4,1.6 + i * 0.4,Math.sin(ang) * 2.4,3.2,3.4,0.38,0.95 * bloodScale,2.0 * bloodScale,bloodAlpha,i===0 ? COLOR_BLOOD_DARK :COLOR_BLOOD_DEEP,);}}
+public shiftOrigin(dx:number,dz:number):void{for (let i=0;i < this.puffs.length;i++){this.puffs[i].x-=dx;this.puffs[i].z-=dz;}
 for (let i=0;i < this.rings.length;i++){this.rings[i].x-=dx;this.rings[i].z-=dz;}}
-private spawnParticle(x:number,y:number,z:number,vx:number,vy:number,vz:number,gravity:number,life:number,baseScale:number,color:THREE.Color,):void{if (this.particles.length>=MAX_SPARKS) return;this.particles.push({x,y,z,vx,vy,vz,gravity,life,maxLife:life,baseScale,color,});}
-private spawnRing(x:number,y:number,z:number,startScale:number,endScale:number,life:number,color:THREE.Color,):void{if (this.rings.length>=MAX_RINGS) return;this.rings.push({x,y,z,life,maxLife:life,startScale,endScale,color,});}
-public update(dt:number):void{const queue=localEngineMutable.pendingVfxEvents;if (queue.length > 0){for (let i=0;i < queue.length;i++){this.spawnEvent(queue[i]);}
+private spawnPuff(x:number,y:number,z:number,vx:number,vy:number,vz:number,gravity:number,drag:number,life:number,startScale:number,endScale:number,baseAlpha:number,color:THREE.Color,):void{if (this.puffs.length>=MAX_PUFFS) return;this.puffs.push({x,y,z,vx,vy,vz,gravity,drag,life,maxLife:life,startScale,endScale,baseAlpha,r:color.r,g:color.g,b:color.b,});}
+private spawnRing(x:number,y:number,z:number,startScale:number,endScale:number,life:number,baseAlpha:number,color:THREE.Color,):void{if (this.rings.length>=MAX_RINGS) return;this.rings.push({x,y,z,life,maxLife:life,startScale,endScale,baseAlpha,r:color.r,g:color.g,b:color.b,});}
+public update(dt:number,camera?:THREE.Camera):void{if (camera){this.uCamRight.value.setFromMatrixColumn(camera.matrixWorld,0);this.uCamUp.value.setFromMatrixColumn(camera.matrixWorld,1);}
+const queue=localEngineMutable.pendingVfxEvents;if (queue.length > 0){for (let i=0;i < queue.length;i++){this.spawnEvent(queue[i]);}
 queue.length=0;}
-const dummy=this.dummy;// 1. Cập nhật InstancedMesh hạt máu / hồi máu
-let sparkCount=0;for (let i=this.particles.length - 1;i>=0;i--){const p=this.particles[i];p.life-=dt;if (p.life<=0){this.particles.splice(i,1);continue;}
-p.vy-=p.gravity * dt;p.x+=p.vx * dt;p.y+=p.vy * dt;p.z+=p.vz * dt;}
-sparkCount=this.particles.length;if (sparkCount > 0){for (let i=0;i < sparkCount;i++){const p=this.particles[i];const t=Math.max(0,Math.min(1,p.life / p.maxLife));const s=p.baseScale * (0.35 + 0.65 * t);dummy.position.set(p.x,p.y,p.z);dummy.rotation.set(0,0,0);dummy.scale.setScalar(s);dummy.updateMatrix();this.sparkInst.setMatrixAt(i,dummy.matrix);this.sparkInst.setColorAt(i,p.color);}
-this.sparkInst.count=sparkCount;this.sparkInst.visible=true;this.sparkInst.instanceMatrix.clearUpdateRanges();this.sparkInst.instanceMatrix.addUpdateRange(0,sparkCount * 16);this.sparkInst.instanceMatrix.needsUpdate=true;if (this.sparkInst.instanceColor){this.sparkInst.instanceColor.needsUpdate=true;}} else if (this.sparkInst.visible){this.sparkInst.count=0;this.sparkInst.visible=false;}
-// 2. Cập nhật InstancedMesh vòng sóng gầm / chiêu đặc biệt
+// 1. Billboard Puffs
+for (let i=this.puffs.length - 1;i>=0;i--){const p=this.puffs[i];p.life-=dt;if (p.life<=0){this.puffs.splice(i,1);continue;}
+const damp=Math.max(0,1 - p.drag * dt);p.vx*=damp;p.vz*=damp;p.vy-=p.gravity * dt;p.x+=p.vx * dt;p.y+=p.vy * dt;p.z+=p.vz * dt;}
+const puffCount=this.puffs.length;if (puffCount > 0){for (let i=0;i < puffCount;i++){const p=this.puffs[i];const progress=1 - Math.max(0,Math.min(1,p.life / p.maxLife));const s=p.startScale + (p.endScale - p.startScale) * progress;const alpha=p.baseAlpha * (1 - progress * progress);const o=i * 4;this.puffPoseData[o]=p.x;this.puffPoseData[o + 1]=p.y;this.puffPoseData[o + 2]=p.z;this.puffPoseData[o + 3]=s;this.puffColorData[o]=p.r;this.puffColorData[o + 1]=p.g;this.puffColorData[o + 2]=p.b;this.puffColorData[o + 3]=alpha;}
+this.puffGeom.instanceCount=puffCount;this.puffMesh.visible=true;this.puffPoseAttr.clearUpdateRanges();this.puffPoseAttr.addUpdateRange(0,puffCount * 4);this.puffPoseAttr.needsUpdate=true;this.puffColorAttr.clearUpdateRanges();this.puffColorAttr.addUpdateRange(0,puffCount * 4);this.puffColorAttr.needsUpdate=true;} else if (this.puffMesh.visible){this.puffGeom.instanceCount=0;this.puffMesh.visible=false;}
+// 2. Ground Rings
 for (let i=this.rings.length - 1;i>=0;i--){const r=this.rings[i];r.life-=dt;if (r.life<=0){this.rings.splice(i,1);}}
-const ringCount=this.rings.length;if (ringCount > 0){for (let i=0;i < ringCount;i++){const r=this.rings[i];const progress=1 - Math.max(0,Math.min(1,r.life / r.maxLife));const s=r.startScale + (r.endScale - r.startScale) * progress;dummy.position.set(r.x,r.y,r.z);dummy.rotation.set(0,0,0);dummy.scale.set(s,1,s);dummy.updateMatrix();this.ringInst.setMatrixAt(i,dummy.matrix);this.ringInst.setColorAt(i,r.color);}
-this.ringInst.count=ringCount;this.ringInst.visible=true;this.ringInst.instanceMatrix.clearUpdateRanges();this.ringInst.instanceMatrix.addUpdateRange(0,ringCount * 16);this.ringInst.instanceMatrix.needsUpdate=true;if (this.ringInst.instanceColor){this.ringInst.instanceColor.needsUpdate=true;}} else if (this.ringInst.visible){this.ringInst.count=0;this.ringInst.visible=false;}}
-public dispose():void{this.scene.remove(this.sparkInst,this.ringInst);this.particles.length=0;this.rings.length=0;this.sparkGeom.dispose();this.sparkMat.dispose();this.ringGeom.dispose();this.ringMat.dispose();}}
+const ringCount=this.rings.length;if (ringCount > 0){for (let i=0;i < ringCount;i++){const r=this.rings[i];const progress=1 - Math.max(0,Math.min(1,r.life / r.maxLife));const s=r.startScale + (r.endScale - r.startScale) * progress;const alpha=r.baseAlpha * (1 - progress);const o=i * 4;this.ringPoseData[o]=r.x;this.ringPoseData[o + 1]=r.y;this.ringPoseData[o + 2]=r.z;this.ringPoseData[o + 3]=s;this.ringColorData[o]=r.r;this.ringColorData[o + 1]=r.g;this.ringColorData[o + 2]=r.b;this.ringColorData[o + 3]=alpha;}
+this.ringGeom.instanceCount=ringCount;this.ringMesh.visible=true;this.ringPoseAttr.clearUpdateRanges();this.ringPoseAttr.addUpdateRange(0,ringCount * 4);this.ringPoseAttr.needsUpdate=true;this.ringColorAttr.clearUpdateRanges();this.ringColorAttr.addUpdateRange(0,ringCount * 4);this.ringColorAttr.needsUpdate=true;} else if (this.ringMesh.visible){this.ringGeom.instanceCount=0;this.ringMesh.visible=false;}}
+public dispose():void{this.scene.remove(this.puffMesh,this.ringMesh);this.puffs.length=0;this.rings.length=0;this.puffGeom.dispose();this.puffMat.dispose();this.ringGeom.dispose();this.ringMat.dispose();this.softPuffTex.dispose();this.softRingTex.dispose();}}
 ```
-### `client_v2/web/src/engine/vfx/scentFx.ts` | 10562B | 2026-12-04 23:09:25
+### `web/src/engine/vfx/scentFx.ts` | 12748B | 2026-12-07 16:06:10
 ```typescript
-import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import{bloodTrailsMutable,foodsMutable,localEngineMutable,} from "../../store/mutableCache";import type{IWorldMathEngine} from "../wasmBridge";import{floatingOrigin} from "../floatingOrigin";const SCENT_DURATION=6.5;const MAX_BEACONS=64;const MAX_WATER_BEACONS=3;const WATER_SCAN_RADII=[18,36,60,90,125,165];const WATER_SCAN_ANGLES=16;const WATER_MIN_SEP_SQ=35 * 35;function createBeaconInstanced(geom:THREE.BufferGeometry,mat:THREE.Material,capacity=MAX_BEACONS,):THREE.InstancedMesh{const inst=new THREE.InstancedMesh(geom,mat,capacity);inst.count=0;inst.frustumCulled=false;inst.visible=false;inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);return inst;}
+import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import{bloodTrailsMutable,foodsMutable,localEngineMutable,migrationZoneMutable,nestsMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{IWorldMathEngine} from "../wasmBridge";import{floatingOrigin} from "../floatingOrigin";const SCENT_DURATION=6.5;const MAX_BEACONS=64;const MAX_WATER_BEACONS=3;const WATER_SCAN_RADII=[18,36,60,90,125,165];const WATER_SCAN_ANGLES=16;const WATER_MIN_SEP_SQ=35 * 35;function createBeaconInstanced(geom:THREE.BufferGeometry,mat:THREE.Material,capacity=MAX_BEACONS,):THREE.InstancedMesh{const inst=new THREE.InstancedMesh(geom,mat,capacity);inst.count=0;inst.frustumCulled=false;inst.visible=false;inst.instanceMatrix.setUsage(THREE.DynamicDrawUsage);return inst;}
 function commitRange(inst:THREE.InstancedMesh,count:number):void{inst.count=count;inst.visible=count > 0;if (count > 0){inst.instanceMatrix.clearUpdateRanges();inst.instanceMatrix.addUpdateRange(0,count * 16);inst.instanceMatrix.needsUpdate=true;}}
-export class ScentFxManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly pulseRing:THREE.Mesh;private readonly waterGroup=new THREE.Group();private readonly oasisMesh:THREE.Mesh;private readonly highlandMesh:THREE.Mesh;private readonly ringGeom=new THREE.RingGeometry(0.92,1.0,48);private readonly ringMat=new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.52,side:THREE.DoubleSide,depthWrite:false,});private readonly waterGeom=new THREE.CylinderGeometry(1.2,1.2,48,12);private readonly waterMat=new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.42,depthWrite:false,});private readonly foodGeom=new THREE.CylinderGeometry(0.55,0.55,32,10);private readonly meatMat=new THREE.MeshBasicMaterial({color:0xf04545,transparent:true,opacity:0.46,depthWrite:false,});private readonly plantMat=new THREE.MeshBasicMaterial({color:0x4ade80,transparent:true,opacity:0.44,depthWrite:false,});private readonly bloodGeom=new THREE.CylinderGeometry(0.25,0.25,6.8,8);private readonly bloodMat=new THREE.MeshBasicMaterial({color:0xf02e2e,transparent:true,opacity:0.52,depthWrite:false,});private readonly meatInst:THREE.InstancedMesh;private readonly plantInst:THREE.InstancedMesh;private readonly bloodInst:THREE.InstancedMesh;private readonly infiniteWaterInst:THREE.InstancedMesh;private readonly infiniteWaterPoints:Array<{x:number;z:number}>=[];private readonly foodGroundY=new Map<string,number>();private readonly bloodGroundY=new Map<string,number>();private readonly mat4=new THREE.Matrix4();private wasActive=false;private lastFoodsVer=-1;private lastBloodVer=-1;private lastWaterScanX=99999;private lastWaterScanZ=99999;private waterOriginDirty=true;constructor(scene:THREE.Scene,math:IWorldMathEngine){this.scene=scene;this.math=math;this.pulseRing=new THREE.Mesh(this.ringGeom,this.ringMat);this.pulseRing.rotation.x=-Math.PI / 2;this.pulseRing.visible=false;this.scene.add(this.pulseRing);this.oasisMesh=new THREE.Mesh(this.waterGeom,this.waterMat);this.highlandMesh=new THREE.Mesh(this.waterGeom,this.waterMat);this.waterGroup.add(this.oasisMesh,this.highlandMesh);this.waterGroup.visible=false;this.scene.add(this.waterGroup);this.syncWaterGroupPositions();this.meatInst=createBeaconInstanced(this.foodGeom,this.meatMat);this.plantInst=createBeaconInstanced(this.foodGeom,this.plantMat);this.bloodInst=createBeaconInstanced(this.bloodGeom,this.bloodMat);this.infiniteWaterInst=createBeaconInstanced(this.waterGeom,this.waterMat,MAX_WATER_BEACONS,);this.scene.add(this.meatInst,this.plantInst,this.bloodInst,this.infiniteWaterInst,);}
+export class ScentFxManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly pulseRing:THREE.Mesh;private readonly waterGroup=new THREE.Group();private readonly oasisMesh:THREE.Mesh;private readonly highlandMesh:THREE.Mesh;private readonly ringGeom=new THREE.RingGeometry(0.92,1.0,48);private readonly ringMat=new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.52,side:THREE.DoubleSide,depthWrite:false,});private readonly waterGeom=new THREE.CylinderGeometry(1.2,1.2,48,12);private readonly waterMat=new THREE.MeshBasicMaterial({color:0x38bdf8,transparent:true,opacity:0.42,depthWrite:false,});private readonly foodGeom=new THREE.CylinderGeometry(0.55,0.55,32,10);private readonly meatMat=new THREE.MeshBasicMaterial({color:0xf04545,transparent:true,opacity:0.46,depthWrite:false,});private readonly plantMat=new THREE.MeshBasicMaterial({color:0x4ade80,transparent:true,opacity:0.44,depthWrite:false,});private readonly bloodGeom=new THREE.CylinderGeometry(0.25,0.25,6.8,8);private readonly bloodMat=new THREE.MeshBasicMaterial({color:0xf02e2e,transparent:true,opacity:0.52,depthWrite:false,});private readonly nestMat=new THREE.MeshBasicMaterial({color:0xfb923c,transparent:true,opacity:0.38,depthWrite:false,});private readonly migMat=new THREE.MeshBasicMaterial({color:0xfacc15,transparent:true,opacity:0.32,depthWrite:false,});private readonly migrationMesh:THREE.Mesh;private readonly meatInst:THREE.InstancedMesh;private readonly plantInst:THREE.InstancedMesh;private readonly bloodInst:THREE.InstancedMesh;private readonly nestInst:THREE.InstancedMesh;private readonly infiniteWaterInst:THREE.InstancedMesh;private readonly infiniteWaterPoints:Array<{x:number;z:number}>=[];private readonly foodGroundY=new Map<string,number>();private readonly bloodGroundY=new Map<string,number>();private readonly mat4=new THREE.Matrix4();private wasActive=false;private lastFoodsVer=-1;private lastBloodVer=-1;private lastNestsVer=-1;private lastWaterScanX=99999;private lastWaterScanZ=99999;private waterOriginDirty=true;constructor(scene:THREE.Scene,math:IWorldMathEngine){this.scene=scene;this.math=math;this.pulseRing=new THREE.Mesh(this.ringGeom,this.ringMat);this.pulseRing.rotation.x=-Math.PI / 2;this.pulseRing.visible=false;this.scene.add(this.pulseRing);this.oasisMesh=new THREE.Mesh(this.waterGeom,this.waterMat);this.highlandMesh=new THREE.Mesh(this.waterGeom,this.waterMat);this.waterGroup.add(this.oasisMesh,this.highlandMesh);this.waterGroup.visible=false;this.scene.add(this.waterGroup);this.syncWaterGroupPositions();this.meatInst=createBeaconInstanced(this.foodGeom,this.meatMat);this.plantInst=createBeaconInstanced(this.foodGeom,this.plantMat);this.bloodInst=createBeaconInstanced(this.bloodGeom,this.bloodMat);this.nestInst=createBeaconInstanced(this.foodGeom,this.nestMat,32);this.migrationMesh=new THREE.Mesh(this.waterGeom,this.migMat);this.migrationMesh.visible=false;this.infiniteWaterInst=createBeaconInstanced(this.waterGeom,this.waterMat,MAX_WATER_BEACONS,);this.scene.add(this.meatInst,this.plantInst,this.bloodInst,this.nestInst,this.migrationMesh,this.infiniteWaterInst,);}
 private syncWaterGroupPositions():void{this.oasisMesh.position.set(WORLD_CONFIG.oasisX - floatingOrigin.originX,24,WORLD_CONFIG.oasisZ - floatingOrigin.originZ,);this.highlandMesh.position.set(WORLD_CONFIG.highlandLakeX - floatingOrigin.originX,24,WORLD_CONFIG.highlandLakeZ - floatingOrigin.originZ,);}
-public invalidateOrigin():void{this.lastFoodsVer=-1;this.lastBloodVer=-1;this.waterOriginDirty=true;this.syncWaterGroupPositions();}
+public invalidateOrigin():void{this.lastFoodsVer=-1;this.lastBloodVer=-1;this.lastNestsVer=-1;this.waterOriginDirty=true;this.syncWaterGroupPositions();}
 private scanInfiniteWater(px:number,pz:number):void{this.infiniteWaterPoints.length=0;this.lastWaterScanX=px;this.lastWaterScanZ=pz;for (let rIdx=0;rIdx < WATER_SCAN_RADII.length;rIdx++){const r=WATER_SCAN_RADII[rIdx];const angleOffset=(rIdx % 2) * (Math.PI / WATER_SCAN_ANGLES);for (let a=0;a < WATER_SCAN_ANGLES;a++){const ang=(a / WATER_SCAN_ANGLES) * Math.PI * 2 + angleOffset;const wx=px + Math.cos(ang) * r;const wz=pz + Math.sin(ang) * r;if (!this.math.is_under_water(wx,wz)) continue;let tooClose=false;for (const existing of this.infiniteWaterPoints){const dx=wx - existing.x;const dz=wz - existing.z;if (dx * dx + dz * dz < WATER_MIN_SEP_SQ){tooClose=true;break;}}
 if (tooClose) continue;this.infiniteWaterPoints.push({x:wx,z:wz});if (this.infiniteWaterPoints.length>=MAX_WATER_BEACONS) return;}}}
-public update(_dt:number,playerPos:THREE.Vector3,scentRemaining:number,):void{const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const active=scentRemaining > 0;this.pulseRing.visible=active;this.waterGroup.visible=active&&!WORLD_CONFIG.infiniteWorld;if (!active){if (this.wasActive){this.meatInst.visible=false;this.plantInst.visible=false;this.bloodInst.visible=false;this.infiniteWaterInst.visible=false;this.wasActive=false;}
+public update(_dt:number,playerPos:THREE.Vector3,scentRemaining:number,):void{const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const active=scentRemaining > 0;this.pulseRing.visible=active;this.waterGroup.visible=active&&!WORLD_CONFIG.infiniteWorld;if (!active){if (this.wasActive){this.meatInst.visible=false;this.plantInst.visible=false;this.bloodInst.visible=false;this.nestInst.visible=false;this.migrationMesh.visible=false;this.infiniteWaterInst.visible=false;this.wasActive=false;}
 return;}
 const progress=Math.max(0,Math.min(1,1 - scentRemaining / SCENT_DURATION),);const radius=3 + ((progress * 2.5) % 1) * 75;this.pulseRing.position.set(playerPos.x - ox,playerPos.y + 0.35,playerPos.z - oz);this.pulseRing.scale.set(radius,radius,1);const justActivated=!this.wasActive;this.wasActive=true;if (WORLD_CONFIG.infiniteWorld){const movedFar=Math.hypot(playerPos.x - this.lastWaterScanX,playerPos.z - this.lastWaterScanZ,) > 24;if (justActivated||movedFar){this.scanInfiniteWater(playerPos.x,playerPos.z);this.waterOriginDirty=true;}
 if (this.waterOriginDirty){this.waterOriginDirty=false;for (let i=0;i < this.infiniteWaterPoints.length;i++){const p=this.infiniteWaterPoints[i];this.mat4.makeTranslation(p.x - ox,24,p.z - oz);this.infiniteWaterInst.setMatrixAt(i,this.mat4);}
@@ -819,10 +887,13 @@ commitRange(this.meatInst,meatCount);commitRange(this.plantInst,plantCount);} el
 if (localEngineMutable.bloodVersion!==this.lastBloodVer){this.lastBloodVer=localEngineMutable.bloodVersion;if (this.bloodGroundY.size > MAX_BEACONS * 2){this.bloodGroundY.clear();}
 let bloodCount=0;for (let i=0;i < bloodTrailsMutable.length&&bloodCount < MAX_BEACONS;i++){const bt=bloodTrailsMutable[i];let y=this.bloodGroundY.get(bt.id);if (y===undefined){y=this.math.get_mesh_terrain_height(bt.x,bt.z);this.bloodGroundY.set(bt.id,y);}
 this.mat4.makeTranslation(bt.x - ox,y + 3.4,bt.z - oz);this.bloodInst.setMatrixAt(bloodCount++,this.mat4);}
-commitRange(this.bloodInst,bloodCount);} else if (justActivated){this.bloodInst.visible=this.bloodInst.count > 0;}}
-public dispose():void{this.scene.remove(this.pulseRing,this.waterGroup,this.meatInst,this.plantInst,this.bloodInst,this.infiniteWaterInst,);this.ringGeom.dispose();this.ringMat.dispose();this.waterGeom.dispose();this.waterMat.dispose();this.foodGeom.dispose();this.meatMat.dispose();this.plantMat.dispose();this.bloodGeom.dispose();this.bloodMat.dispose();}}
+commitRange(this.bloodInst,bloodCount);} else if (justActivated){this.bloodInst.visible=this.bloodInst.count > 0;}
+if (localEngineMutable.nestsVersion!==this.lastNestsVer){this.lastNestsVer=localEngineMutable.nestsVersion;const myId=useGameStore.getState().myId;let nestCount=0;for (const id in nestsMutable){if (nestCount>=32) break;const n=nestsMutable[id];if (!n||n.ownerId===myId||!n.eggs||n.eggs.length===0) continue;const y=this.math.get_mesh_terrain_height(n.x,n.z);this.mat4.makeTranslation(n.x - ox,y + 16,n.z - oz);this.nestInst.setMatrixAt(nestCount++,this.mat4);}
+commitRange(this.nestInst,nestCount);} else if (justActivated){this.nestInst.visible=this.nestInst.count > 0;}
+const mz=migrationZoneMutable.value;if (mz&&mz.active){const dxM=mz.x - playerPos.x;const dzM=mz.z - playerPos.z;if (dxM * dxM + dzM * dzM<=450 * 450){this.migrationMesh.visible=true;this.migrationMesh.position.set(mz.x - ox,24,mz.z - oz);} else{this.migrationMesh.visible=false;}} else{this.migrationMesh.visible=false;}}
+public dispose():void{this.scene.remove(this.pulseRing,this.waterGroup,this.meatInst,this.plantInst,this.bloodInst,this.nestInst,this.migrationMesh,this.infiniteWaterInst,);this.ringGeom.dispose();this.ringMat.dispose();this.waterGeom.dispose();this.waterMat.dispose();this.foodGeom.dispose();this.meatMat.dispose();this.plantMat.dispose();this.bloodGeom.dispose();this.bloodMat.dispose();this.nestMat.dispose();this.migMat.dispose();}}
 ```
-### `client_v2/web/src/engine/vfx/weatherFx.ts` | 4193B | 2026-11-30 18:56:06
+### `web/src/engine/vfx/weatherFx.ts` | 4193B | 2026-11-30 18:56:06
 ```typescript
 import * as THREE from "three";import{attribute,float,mod,positionLocal,select,uniform,vec3} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import type{GraphicsQuality,WeatherType} from "../../types";const MAX_RAIN_DROPS=840;const RAIN_AREA=64;const RAIN_HEIGHT=30;const HALF_W=0.035;function hash01(v:number):number{return Math.abs((Math.sin(v) * 43758.545) % 1);}
 export class WeatherFxManager{private readonly scene:THREE.Scene;private readonly mesh:THREE.Mesh;private readonly geom:THREE.BufferGeometry;private readonly mat:MeshBasicNodeMaterial;private readonly uTime=uniform(0);private readonly uPlayerPos=uniform(new THREE.Vector3());private readonly uWindX=uniform(1.6);private readonly uFallMult=uniform(1.0);private readonly uStreakLen=uniform(1.0);private readonly uOpacity=uniform(0.3);constructor(scene:THREE.Scene){this.scene=scene;const positions=new Float32Array(MAX_RAIN_DROPS * 9);const seeds=new Float32Array(MAX_RAIN_DROPS * 12);for (let i=0;i < MAX_RAIN_DROPS;i++){const pi=i * 9;positions[pi]=0;positions[pi + 1]=0;positions[pi + 2]=0;positions[pi + 3]=-HALF_W;positions[pi + 4]=1;positions[pi + 5]=0;positions[pi + 6]=HALF_W;positions[pi + 7]=1;positions[pi + 8]=HALF_W;const bx=(hash01(i * 12.9898 + 1) - 0.5) * RAIN_AREA;const by=hash01(i * 78.233 + 2) * RAIN_HEIGHT;const bz=(hash01(i * 37.719 + 3) - 0.5) * RAIN_AREA;const spd=26 + hash01(i * 93.989 + 4) * 14;const si=i * 12;for (let v=0;v < 3;v++){const vo=si + v * 4;seeds[vo]=bx;seeds[vo + 1]=by;seeds[vo + 2]=bz;seeds[vo + 3]=spd;}}
@@ -831,20 +902,20 @@ public update(_dt:number,elapsed:number,playerPos:THREE.Vector3,weather:WeatherT
 this.mesh.visible=true;const activeDrops=quality==="low" ? isStorm ? 420 :290 :quality==="medium" ? isStorm ? 600 :420 :isStorm ? 840 :580;this.uTime.value=elapsed;this.uPlayerPos.value.copy(playerPos);this.uWindX.value=isStorm ? 5.2 :1.6;this.uFallMult.value=isStorm ? 1.35 :1.0;this.uStreakLen.value=isStorm ? 1.45 :1.0;this.uOpacity.value=isStorm ? 0.44 :0.3;this.geom.setDrawRange(0,activeDrops * 3);}
 public dispose():void{this.scene.remove(this.mesh);this.geom.dispose();this.mat.dispose();}}
 ```
-### `client_v2/web/src/engine/workers/wasmTaskWorker.ts` | 9973B | 2026-12-04 21:12:50
+### `web/src/engine/workers/wasmTaskWorker.ts` | 10643B | 2026-12-11 22:54:00
 ```typescript
-import{WORLD_CONFIG} from "../../config/world";interface RawWorkerRust{set_world_seed?:(seed:bigint | number)=>void;get_terrain_height?:(x:number,z:number)=>number;build_infinite_terrain_chunk?:(cx:number,cz:number,segs:number,skirtDepth:number,)=>number;take_terrain_positions?:()=>Float32Array;take_terrain_normals?:()=>Float32Array;take_terrain_uvs?:()=>Float32Array;take_terrain_colors?:()=>Float32Array;take_terrain_biome_weights?:()=>Float32Array;take_terrain_indices?:()=>Uint32Array;build_chunk_props?:(cx:number,cz:number)=>void;take_chunk_layer_matrices?:(layerId:number)=>Float32Array;has_chunk_local_coords?:()=>boolean;simplify_env_mesh?:(pos:Float32Array,norm:Float32Array,uv:Float32Array,idx:Uint32Array,targetTris:number,alphaMask:boolean,)=>number;take_opt_positions?:()=>Float32Array;take_opt_normals?:()=>Float32Array;take_opt_uvs?:()=>Float32Array;take_opt_indices?:()=>Uint32Array;build_minimap_rgba?:(pxSize:number)=>Uint8Array;build_minimap_region_rgba?:(centerX:number,centerZ:number,span:number,pxSize:number,)=>Uint8Array;}
+import{WORLD_CONFIG} from "../../config/world";import{generateBroadleafTreesForChunk} from "../world/broadleafTreeGen";interface RawWorkerRust{set_world_seed?:(seed:bigint | number)=>void;get_world_seed?:()=>bigint | number;get_terrain_height?:(x:number,z:number)=>number;sample_biome_id?:(x:number,z:number)=>number;build_infinite_terrain_chunk?:(cx:number,cz:number,segs:number,skirtDepth:number,)=>number;take_terrain_positions?:()=>Float32Array;take_terrain_normals?:()=>Float32Array;take_terrain_uvs?:()=>Float32Array;take_terrain_colors?:()=>Float32Array;take_terrain_biome_weights?:()=>Float32Array;take_terrain_indices?:()=>Uint32Array;build_chunk_props?:(cx:number,cz:number)=>void;take_chunk_layer_matrices?:(layerId:number)=>Float32Array;has_chunk_local_coords?:()=>boolean;simplify_env_mesh?:(pos:Float32Array,norm:Float32Array,uv:Float32Array,idx:Uint32Array,targetTris:number,alphaMask:boolean,)=>number;take_opt_positions?:()=>Float32Array;take_opt_normals?:()=>Float32Array;take_opt_uvs?:()=>Float32Array;take_opt_indices?:()=>Uint32Array;build_minimap_rgba?:(pxSize:number)=>Uint8Array;build_minimap_region_rgba?:(centerX:number,centerZ:number,span:number,pxSize:number,)=>Uint8Array;}
 interface WasmPkgShape{default:()=>Promise<unknown>;WorldEngine:new ()=>RawWorkerRust;}
 type WorkerRequest=|{id:number;type:"setSeed";worldSeed:number | string | bigint}
 |{id:number;type:"buildChunk";cx:number;cz:number;segs:number;skirtDepth:number;includeProps:boolean;}
 |{id:number;type:"buildProps";cx:number;cz:number}
 |{id:number;type:"minimapRegion";centerX:number;centerZ:number;span:number;pxSize:number;}
 |{id:number;type:"simplify";positions:Float32Array;normals:Float32Array;uvs:Float32Array;indices:Uint32Array;targetTris:number;alphaMask:boolean;}
-|{id:number;type:"minimap";pxSize:number};const LAYER_COUNT=6;const WATER_SEGS=16;const WATER_ROW=WATER_SEGS + 1;const WATER_VERTS=WATER_ROW * WATER_ROW;const wasmLoaders=import.meta.glob("../../wasm-pkg/dino_wasm_core.js");let enginePromise:Promise<RawWorkerRust | null> | null=null;let pendingWorldSeed:number | string | bigint | null=null;function applySeedToEngine(eng:RawWorkerRust,seed:number | string | bigint,):boolean{if (typeof eng.set_world_seed!=="function") return false;try{const big=typeof seed==="bigint" ? seed :typeof seed==="string" ? BigInt(seed) :BigInt(Math.trunc(seed));eng.set_world_seed(big);return true;} catch{try{eng.set_world_seed(Number(seed));return true;} catch{return false;}}}
+|{id:number;type:"minimap";pxSize:number};const WASM_LAYER_COUNT=6;const WATER_SEGS=16;const WATER_ROW=WATER_SEGS + 1;const WATER_VERTS=WATER_ROW * WATER_ROW;const wasmLoaders=import.meta.glob("../../wasm-pkg/dino_wasm_core.js");let enginePromise:Promise<RawWorkerRust | null> | null=null;let pendingWorldSeed:number | string | bigint | null=null;function applySeedToEngine(eng:RawWorkerRust,seed:number | string | bigint,):boolean{if (typeof eng.set_world_seed!=="function") return false;try{const big=typeof seed==="bigint" ? seed :typeof seed==="string" ? BigInt(seed) :BigInt(Math.trunc(seed));eng.set_world_seed(big);return true;} catch{try{eng.set_world_seed(Number(seed));return true;} catch{return false;}}}
 function collectTransfers(arrays:ArrayBufferView[]):Transferable[]{const seen=new Set<ArrayBuffer>();const out:Transferable[]=[];for (const view of arrays){const buf=view.buffer;if (view.byteLength > 0&&buf instanceof ArrayBuffer&&!seen.has(buf)){seen.add(buf);out.push(buf);}}
 return out;}
-function takeChunkProps(eng:RawWorkerRust,cx:number,cz:number,):Float32Array[]{if (!eng.build_chunk_props||!eng.take_chunk_layer_matrices) return [];eng.build_chunk_props(cx,cz);const layers:Float32Array[]=[];for (let i=0;i < LAYER_COUNT;i++){layers.push(eng.take_chunk_layer_matrices(i));}
-return layers;}
+function takeChunkProps(eng:RawWorkerRust,cx:number,cz:number,isChunkLocal:boolean,):Float32Array[]{if (!eng.build_chunk_props||!eng.take_chunk_layer_matrices) return [];eng.build_chunk_props(cx,cz);const layers:Float32Array[]=[];for (let i=0;i < WASM_LAYER_COUNT;i++){layers.push(eng.take_chunk_layer_matrices(i));}
+const seedNum=typeof eng.get_world_seed==="function" ? Number(eng.get_world_seed()) :Number(pendingWorldSeed??WORLD_CONFIG.worldSeed??20261130);const getH=(x:number,z:number)=>eng.get_terrain_height?.(x,z)??0;const getB=(x:number,z:number)=>eng.sample_biome_id?.(x,z)??0;layers.push(generateBroadleafTreesForChunk(cx,cz,seedNum,isChunkLocal,getH,getB).matrices);return layers;}
 function getWorkerEngine():Promise<RawWorkerRust | null>{if (!enginePromise){enginePromise=(async ()=>{const loader=wasmLoaders["../../wasm-pkg/dino_wasm_core.js"];if (!loader) return null;try{const mod=(await loader()) as WasmPkgShape;await mod.default();const eng=new mod.WorldEngine();if (pendingWorldSeed!==null){applySeedToEngine(eng,pendingWorldSeed);}
 return eng;} catch{return null;}})();}
 return enginePromise;}
@@ -854,9 +925,9 @@ try{if (req.type==="setSeed"){const ok=applySeedToEngine(eng,req.worldSeed);self
 if (req.type==="buildChunk"){if (!eng.build_infinite_terrain_chunk||!eng.take_terrain_positions||!eng.take_terrain_normals||!eng.take_terrain_uvs||!eng.take_terrain_colors||!eng.take_terrain_indices){self.postMessage({id:req.id,ok:false});return;}
 const minHeight=eng.build_infinite_terrain_chunk(req.cx,req.cz,req.segs,req.skirtDepth,);const positions=eng.take_terrain_positions();const normals=eng.take_terrain_normals();const uvs=eng.take_terrain_uvs();const colors=eng.take_terrain_colors();const biomeWeights=eng.take_terrain_biome_weights?.()??new Float32Array(0);const indices=eng.take_terrain_indices();if (positions.length===0||indices.length===0){self.postMessage({id:req.id,ok:false});return;}
 const isChunkLocal=typeof eng.has_chunk_local_coords==="function"&&Boolean(eng.has_chunk_local_coords());let waterDepths:Float32Array | undefined;if (minHeight < WORLD_CONFIG.waterLevel + 0.15&&typeof eng.get_terrain_height==="function"){waterDepths=new Float32Array(WATER_VERTS);const chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;const step=chunkSize / WATER_SEGS;const originX=req.cx * chunkSize;const originZ=req.cz * chunkSize;const wl=WORLD_CONFIG.waterLevel;let vi=0;for (let iz=0;iz<=WATER_SEGS;iz++){const wz=originZ + iz * step;for (let ix=0;ix<=WATER_SEGS;ix++){const wx=originX + ix * step;waterDepths[vi++]=wl - eng.get_terrain_height(wx,wz);}}}
-const propLayers=req.includeProps ? takeChunkProps(eng,req.cx,req.cz) :undefined;const transfers=collectTransfers([positions,normals,uvs,colors,biomeWeights,indices,...(waterDepths ? [waterDepths] :[]),...(propLayers??[]),]);self.postMessage({id:req.id,ok:true,positions,normals,uvs,colors,biomeWeights,indices,minHeight,waterDepths,propLayers,isChunkLocal,},{transfer:transfers},);return;}
+const propLayers=req.includeProps ? takeChunkProps(eng,req.cx,req.cz,isChunkLocal) :undefined;const transfers=collectTransfers([positions,normals,uvs,colors,biomeWeights,indices,...(waterDepths ? [waterDepths] :[]),...(propLayers??[]),]);self.postMessage({id:req.id,ok:true,positions,normals,uvs,colors,biomeWeights,indices,minHeight,waterDepths,propLayers,isChunkLocal,},{transfer:transfers},);return;}
 if (req.type==="buildProps"){if (!eng.build_chunk_props||!eng.take_chunk_layer_matrices){self.postMessage({id:req.id,ok:false});return;}
-const isChunkLocal=typeof eng.has_chunk_local_coords==="function"&&Boolean(eng.has_chunk_local_coords());const propLayers=takeChunkProps(eng,req.cx,req.cz);const transfers=collectTransfers(propLayers);self.postMessage({id:req.id,ok:true,propLayers,isChunkLocal},{transfer:transfers},);return;}
+const isChunkLocal=typeof eng.has_chunk_local_coords==="function"&&Boolean(eng.has_chunk_local_coords());const propLayers=takeChunkProps(eng,req.cx,req.cz,isChunkLocal);const transfers=collectTransfers(propLayers);self.postMessage({id:req.id,ok:true,propLayers,isChunkLocal},{transfer:transfers},);return;}
 if (req.type==="minimapRegion"){const rgba=eng.build_minimap_region_rgba?.(req.centerX,req.centerZ,req.span,req.pxSize,);if (!rgba||rgba.length===0){self.postMessage({id:req.id,ok:false});return;}
 self.postMessage({id:req.id,ok:true,rgba},{transfer:[rgba.buffer]},);return;}
 if (req.type==="simplify"){if (!eng.simplify_env_mesh){self.postMessage({id:req.id,ok:false});return;}
@@ -865,20 +936,20 @@ const positions=eng.take_opt_positions?.()??new Float32Array(0);const normals=en
 if (req.type==="minimap"){const rgba=eng.build_minimap_rgba?.(req.pxSize);if (!rgba||rgba.length===0){self.postMessage({id:req.id,ok:false});return;}
 self.postMessage({id:req.id,ok:true,rgba},{transfer:[rgba.buffer]},);}} catch{self.postMessage({id:req.id,ok:false});}};
 ```
-### `client_v2/web/src/engine/workers/wasmWorkerClient.ts` | 8945B | 2026-12-04 21:12:50
+### `web/src/engine/workers/wasmWorkerClient.ts` | 9433B | 2026-12-11 22:54:00
 ```typescript
-import{getLoadedWorldMathEngine,loadWorldMathEngine,} from "../wasmBridge";import{buildFallbackInfiniteChunk,buildFallbackMinimapRegionRgba,} from "../wasmFallback";export interface SimplifiedBuffersResult{positions:Float32Array;normals:Float32Array;uvs:Float32Array;indices:Uint32Array;}
+import{getLoadedWorldMathEngine,loadWorldMathEngine,} from "../wasmBridge";import{buildFallbackInfiniteChunk,buildFallbackMinimapRegionRgba,} from "../wasmFallback";import{generateBroadleafTreesForChunk} from "../world/broadleafTreeGen";export interface SimplifiedBuffersResult{positions:Float32Array;normals:Float32Array;uvs:Float32Array;indices:Uint32Array;}
 export interface BuildInfiniteChunkRequest{cx:number;cz:number;segs:number;skirtDepth:number;includeProps:boolean;}
 export interface InfiniteChunkBuildResult{positions:Float32Array;normals:Float32Array;uvs:Float32Array;colors:Float32Array;biomeWeights:Float32Array;indices:Uint32Array;minHeight:number;waterDepths?:Float32Array;propLayers?:Float32Array[];isChunkLocal:boolean;}
 export interface ChunkPropsBuildResult{layers:Float32Array[];isChunkLocal:boolean;}
 interface WorkerResponse{id:number;ok:boolean;positions?:Float32Array;normals?:Float32Array;uvs?:Float32Array;colors?:Float32Array;biomeWeights?:Float32Array;indices?:Uint32Array;minHeight?:number;waterDepths?:Float32Array;propLayers?:Float32Array[];isChunkLocal?:boolean;rgba?:Uint8Array;}
-const LAYER_COUNT=6;let worker:Worker | null=null;let workerDisabled=false;let nextId=1;let desiredWorldSeed:number | null=null;const pending=new Map<number,(res:WorkerResponse | null)=>void>();function ensureWorker(syncInitialSeed=true):Worker | null{if (workerDisabled||typeof Worker==="undefined") return null;if (worker) return worker;try{const w=new Worker(new URL("./wasmTaskWorker.ts",import.meta.url),{type:"module",});w.onmessage=(event:MessageEvent<WorkerResponse>)=>{const res=event.data;const resolver=pending.get(res.id);if (resolver){pending.delete(res.id);resolver(res);}};w.onerror=()=>{workerDisabled=true;for (const resolve of pending.values()) resolve(null);pending.clear();w.terminate();worker=null;};worker=w;if (syncInitialSeed&&desiredWorldSeed!==null){w.postMessage({id:0,type:"setSeed",worldSeed:desiredWorldSeed});}
+const LAYER_COUNT=7;let worker:Worker | null=null;let workerDisabled=false;let nextId=1;let desiredWorldSeed:number | null=null;const pending=new Map<number,(res:WorkerResponse | null)=>void>();function ensureWorker(syncInitialSeed=true):Worker | null{if (workerDisabled||typeof Worker==="undefined") return null;if (worker) return worker;try{const w=new Worker(new URL("./wasmTaskWorker.ts",import.meta.url),{type:"module",});w.onmessage=(event:MessageEvent<WorkerResponse>)=>{const res=event.data;const resolver=pending.get(res.id);if (resolver){pending.delete(res.id);resolver(res);}};w.onerror=()=>{workerDisabled=true;for (const resolve of pending.values()) resolve(null);pending.clear();w.terminate();worker=null;};worker=w;if (syncInitialSeed&&desiredWorldSeed!==null){w.postMessage({id:0,type:"setSeed",worldSeed:desiredWorldSeed});}
 return w;} catch{workerDisabled=true;return null;}}
 function sendTask(payload:Record<string,unknown>,transfers:Transferable[],):Promise<WorkerResponse | null>{const w=ensureWorker(payload.type!=="setSeed");if (!w) return Promise.resolve(null);const id=nextId++;return new Promise((resolve)=>{pending.set(id,resolve);try{w.postMessage({...payload,id},transfers);} catch{pending.delete(id);resolve(null);}});}
 async function getMathWithSyncedSeed(){const math=getLoadedWorldMathEngine()??(await loadWorldMathEngine());if (desiredWorldSeed!==null&&math.get_world_seed()!==desiredWorldSeed){math.set_world_seed(desiredWorldSeed);}
 return math;}
-function collectMainThreadProps(math:{build_chunk_props:(cx:number,cz:number)=>void;take_chunk_layer_matrices:(id:number)=>Float32Array},cx:number,cz:number,):Float32Array[]{math.build_chunk_props(cx,cz);const layers:Float32Array[]=[];for (let i=0;i < LAYER_COUNT;i++){layers.push(math.take_chunk_layer_matrices(i));}
-return layers;}
+function collectMainThreadProps(math:{build_chunk_props:(cx:number,cz:number)=>void;take_chunk_layer_matrices:(id:number)=>Float32Array;get_world_seed:()=>number;hasChunkLocalCoords:boolean;get_terrain_height:(x:number,z:number)=>number;sample_biome_id:(x:number,z:number)=>number;},cx:number,cz:number,):Float32Array[]{math.build_chunk_props(cx,cz);const layers:Float32Array[]=[];for (let i=0;i < 6;i++){layers.push(math.take_chunk_layer_matrices(i));}
+layers.push(generateBroadleafTreesForChunk(cx,cz,math.get_world_seed(),math.hasChunkLocalCoords,math.get_terrain_height,math.sample_biome_id,).matrices,);return layers;}
 /** Đồng bộ worldSeed cho Web Worker (tự lưu để áp lại nếu Worker khởi tạo sau). */
 export async function setWorkerWorldSeed(seed:number):Promise<boolean>{if (!Number.isFinite(seed)) return false;desiredWorldSeed=seed;const res=await sendTask({type:"setSeed",worldSeed:seed},[]);return Boolean(res?.ok);}
 /** Sinh địa hình + props 1 chunk vô hạn trong Web Worker (Zero-Copy Transferables), tự fallback về Main Thread. */
@@ -899,29 +970,48 @@ export async function buildMinimapRegionInWorker(centerX:number,centerZ:number,s
 const math=await getMathWithSyncedSeed();const wasmRgba=math.build_minimap_region_rgba(centerX,centerZ,span,pxSize);if (wasmRgba&&wasmRgba.length > 0){return wasmRgba;}
 return buildFallbackMinimapRegionRgba(centerX,centerZ,span,pxSize);}
 ```
-### `client_v2/web/src/engine/world/atmosphereSystem.ts` | 11948B | 2026-12-04 15:18:28
+### `web/src/engine/world/atmosphereSystem.ts` | 13084B | 2026-12-12 15:55:49
 ```typescript
-import * as THREE from "three";import{clamp,float,max,mix,positionLocal,pow,uniform} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import{getDinoSpec} from "../../config/species";import type{GraphicsQuality,WeatherType} from "../../types";import type{GameRenderer} from "../rendererFactory";import type{ShadowCascadeSystem} from "./shadowCascades";function lerp3(a:[number,number,number],b:[number,number,number],t:number,):[number,number,number]{return [a[0] + (b[0] - a[0]) * t,a[1] + (b[1] - a[1]) * t,a[2] + (b[2] - a[2]) * t,];}
+import * as THREE from "three";import{clamp,float,max,mix,positionLocal,pow,uniform} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import{getDinoSpec} from "../../config/species";import{getPlayerModifiers} from "../../config/genetics";import{playersMutable,worldEventsMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{GraphicsQuality,WeatherType} from "../../types";import type{GameRenderer} from "../rendererFactory";import type{ShadowCascadeSystem} from "./shadowCascades";function lerp3(a:[number,number,number],b:[number,number,number],t:number,):[number,number,number]{return [a[0] + (b[0] - a[0]) * t,a[1] + (b[1] - a[1]) * t,a[2] + (b[2] - a[2]) * t,];}
 export class AtmosphereSystem{private readonly scene:THREE.Scene;private readonly fog:THREE.Fog;private readonly hemiLight:THREE.HemisphereLight;private readonly nvLight:THREE.PointLight;private readonly skyDome:THREE.Mesh;private readonly skyMat:MeshBasicNodeMaterial;private readonly uSkyHorizon=uniform(new THREE.Color(0.45,0.61,0.7));private readonly uSkyZenith=uniform(new THREE.Color(0.18,0.42,0.72));private readonly sunOrb:THREE.Group;private readonly moonOrb:THREE.Mesh;private readonly starField:THREE.Points;private readonly starMat:THREE.PointsMaterial;private readonly lightDirVec=new THREE.Vector3();private fogBlend=0;private lightningFlash=0;private nextLightningSec=8;public effectiveFogEnd=340;public dayFactor=1;public stormBlend=0;public nvStrength=0;public readonly impostorLightTint=new THREE.Color(1,1,1);public readonly skyHorizonColor=new THREE.Color(0x739cb3);public readonly skyZenithColor=new THREE.Color(0x2e6bb8);public readonly sunLightColor=new THREE.Color(0xfff0db);public readonly sunDirection=new THREE.Vector3(0.4,0.85,0.3);constructor(scene:THREE.Scene){this.scene=scene;this.fog=new THREE.Fog(0x739cb3,75,220);scene.fog=this.fog;scene.background=new THREE.Color(0x739cb3);this.hemiLight=new THREE.HemisphereLight(0xdceeff,0x3b4d38,0.95);scene.add(this.hemiLight);this.nvLight=new THREE.PointLight(0xa6f5d1,0,55,1.4);this.nvLight.visible=false;scene.add(this.nvLight);const{mesh:skyMesh,mat:skyMat}=this.createSkyDome();this.skyDome=skyMesh;this.skyMat=skyMat;scene.add(this.skyDome);this.sunOrb=new THREE.Group();const sunCore=new THREE.Mesh(new THREE.SphereGeometry(15,12,10),new THREE.MeshBasicMaterial({color:0xfff5d1,fog:false}),);const sunHalo=new THREE.Mesh(new THREE.SphereGeometry(27,12,10),new THREE.MeshBasicMaterial({color:0xffdb8f,transparent:true,opacity:0.24,fog:false,depthWrite:false,}),);this.sunOrb.add(sunCore,sunHalo);scene.add(this.sunOrb);this.moonOrb=new THREE.Mesh(new THREE.SphereGeometry(14,12,10),new THREE.MeshBasicMaterial({color:0xf2faff,fog:false}),);this.moonOrb.visible=false;scene.add(this.moonOrb);const{points,mat}=this.createStarfield();this.starField=points;this.starMat=mat;scene.add(this.starField);}
 private createSkyDome():{mesh:THREE.Mesh;mat:MeshBasicNodeMaterial}{const geom=new THREE.SphereGeometry(580,20,12);const h=clamp(positionLocal.y.div(490.0),0.0,1.0);const g=pow(max(h,float(0.0001)),float(0.65));const mat=new MeshBasicNodeMaterial({side:THREE.BackSide,fog:false,depthWrite:false,toneMapped:true,});mat.colorNode=mix(this.uSkyHorizon,this.uSkyZenith,g);const mesh=new THREE.Mesh(geom,mat);mesh.renderOrder=-10;return{mesh,mat};}
 private createStarfield():{points:THREE.Points;mat:THREE.PointsMaterial;}{const count=72;const positions=new Float32Array(count * 3);for (let i=0;i < count;i++){const h1=Math.abs(Math.sin(i * 12.9898 + 1.7) * 43758.545) % 1;const h2=Math.abs(Math.sin(i * 78.233 + 3.1) * 29731.123) % 1;const theta=h1 * Math.PI * 2;const phi=0.16 + h2 * 1.25;positions[i * 3]=Math.cos(phi) * Math.cos(theta) * 550;positions[i * 3 + 1]=Math.sin(phi) * 550;positions[i * 3 + 2]=Math.cos(phi) * Math.sin(theta) * 550;}
 const geom=new THREE.BufferGeometry();geom.setAttribute("position",new THREE.BufferAttribute(positions,3));const mat=new THREE.PointsMaterial({color:0xeef6ff,size:2.5,transparent:true,opacity:0,fog:false,depthWrite:false,});const points=new THREE.Points(geom,mat);points.visible=false;return{points,mat};}
 public update(dt:number,elapsed:number,focusPos:THREE.Vector3,camera:THREE.PerspectiveCamera,shadows:ShadowCascadeSystem,worldTime:number,weather:WeatherType,quality:GraphicsQuality,brightness:number,nightVision:boolean,myModel:string,renderer:GameRenderer,):void{const targetFog=weather==="fog" ? 1 :weather==="storm" ? 0.85 :weather==="rain" ? 0.55 :0;const targetStorm=weather==="storm" ? 1 :weather==="rain" ? 0.55 :weather==="fog" ? 0.15 :0;const blend=Math.min(1,dt * 0.7);this.fogBlend+=(targetFog - this.fogBlend) * blend;this.stormBlend+=(targetStorm - this.stormBlend) * blend;if (weather==="storm"){this.nextLightningSec-=dt;if (this.nextLightningSec<=0){this.lightningFlash=1.0;this.nextLightningSec=8 + Math.abs(Math.sin(elapsed * 17.31)) * 11;}}
 if (this.lightningFlash > 0){this.lightningFlash=Math.max(0,this.lightningFlash - dt * 2.8);}
-const sunAngle=(worldTime - 0.25) * Math.PI * 2;const sunH=Math.sin(sunAngle);const sunDirX=Math.cos(sunAngle) * 140;const sunDirY=sunH * 140;const day=Math.max(0,Math.min(1,(sunH + 0.1) / 0.48));const night=1 - day;const twilight=1 - Math.min(1,Math.abs(sunH) / 0.28);const nv=nightVision ? Math.max(0,Math.min(1,(night - 0.12) / 0.45)) :0;this.dayFactor=day;this.nvStrength=nv;const nvRadius=getDinoSpec(myModel).diet==="carnivore" ? 55 :42;const flash=this.lightningFlash;const storm=this.stormBlend;let horizon=lerp3([0.045,0.09,0.18],[0.56,0.72,0.8],day);let zenith=lerp3([0.015,0.035,0.09],[0.18,0.42,0.72],day);if (twilight > 0.08){horizon=lerp3(horizon,[0.85,0.46,0.29],twilight * 0.56);zenith=lerp3(zenith,[0.24,0.22,0.44],twilight * 0.4);}
+const sunAngle=(worldTime - 0.25) * Math.PI * 2;const sunH=Math.sin(sunAngle);const sunDirX=Math.cos(sunAngle) * 140;const sunDirY=sunH * 140;const day=Math.max(0,Math.min(1,(sunH + 0.1) / 0.48));const night=1 - day;const twilight=1 - Math.min(1,Math.abs(sunH) / 0.28);const nv=nightVision ? Math.max(0,Math.min(1,(night - 0.12) / 0.45)) :0;this.dayFactor=day;this.nvStrength=nv;const myId=useGameStore.getState().myId;const me=myId ? playersMutable[myId] :undefined;const baseNvRadius=getDinoSpec(myModel).diet==="carnivore" ? 55 :42;const nvRadius=Math.round(baseNvRadius * (1 + getPlayerModifiers(me).nightVisionBonus));const flash=this.lightningFlash;const storm=this.stormBlend;let horizon=lerp3([0.045,0.09,0.18],[0.56,0.72,0.8],day);let zenith=lerp3([0.015,0.035,0.09],[0.18,0.42,0.72],day);if (twilight > 0.08){horizon=lerp3(horizon,[0.85,0.46,0.29],twilight * 0.56);zenith=lerp3(zenith,[0.24,0.22,0.44],twilight * 0.4);}
 if (storm > 0.01){horizon=lerp3(horizon,[0.34,0.4,0.47],storm * (0.45 + day * 0.35));zenith=lerp3(zenith,[0.2,0.26,0.34],storm * (0.45 + day * 0.35));}
 if (nv > 0.01){horizon=lerp3(horizon,[0.02,0.08,0.05],nv * 0.85);zenith=lerp3(zenith,[0.01,0.04,0.03],nv * 0.85);}
 if (flash > 0.01){horizon=lerp3(horizon,[0.88,0.94,1.0],flash * 0.55);zenith=lerp3(zenith,[0.75,0.86,1.0],flash * 0.45);}
+const bloodMoon=worldEventsMutable.bloodMoonActive&&night > 0.05;if (bloodMoon){horizon=lerp3(horizon,[0.32,0.07,0.09],night * 0.52);horizon[0]=Math.max(horizon[0],0.11);horizon[1]=Math.max(horizon[1],0.035);horizon[2]=Math.max(horizon[2],0.045);zenith=lerp3(zenith,[0.16,0.03,0.05],night * 0.5);}
 this.fog.color.setRGB(horizon[0],horizon[1],horizon[2]);this.skyHorizonColor.setRGB(horizon[0],horizon[1],horizon[2]);this.skyZenithColor.setRGB(zenith[0],zenith[1],zenith[2]);if (this.scene.background instanceof THREE.Color){this.scene.background.setRGB(horizon[0],horizon[1],horizon[2]);}
-const fogCap=quality==="low" ? 340 :quality==="medium" ? 410 :490;const normalStart=(45 + 65 * day) * (1 - this.fogBlend * 0.55);const normalEnd=Math.min(fogCap,(195 + 225 * day) * (1 - this.fogBlend * 0.5));this.fog.near=Math.max(12,normalStart + (nvRadius * 0.45 - normalStart) * nv);this.fog.far=Math.max(55,normalEnd + (nvRadius * 1.15 - normalEnd) * nv);this.effectiveFogEnd=this.fog.far;renderer.toneMappingExposure=Math.max(0.65,Math.min(2.4,brightness * (1 + nv * 0.25 + flash * 0.55)),);let sunCol:[number,number,number];let sunInt:number;if (day>=0.22){this.lightDirVec.set(-sunDirX * 0.5,-Math.max(36,sunDirY),-30).normalize();sunInt=(1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;sunCol=flash > 0.2 ? [0.88,0.95,1.0] :twilight > 0.18 ? lerp3([1.0,0.94,0.85],[1.0,0.72,0.48],twilight * 0.7) :[1.0,0.94,0.85];} else{this.lightDirVec.set(sunDirX * 0.5,-Math.max(42,Math.abs(sunDirY)),27.5).normalize();sunInt=0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;sunCol=[0.72,0.83,1.0];}
-this.sunLightColor.setRGB(sunCol[0],sunCol[1],sunCol[2]);this.sunDirection.copy(this.lightDirVec).negate();shadows.update(dt,camera,quality,this.lightDirVec,sunCol[0],sunCol[1],sunCol[2],sunInt,);const hemiInt=(0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7;this.hemiLight.intensity=hemiInt;const hc:[number,number,number]=nv > 0.25 ? [0.65,0.95,0.82] :lerp3([0.32,0.45,0.68],[0.88,0.93,0.98],day);this.hemiLight.color.setRGB(hc[0],hc[1],hc[2]);const sunW=sunInt * 0.36;const hemiW=hemiInt * 0.58;this.impostorLightTint.setRGB(Math.min(1.5,sunCol[0] * sunW + hc[0] * hemiW),Math.min(1.5,sunCol[1] * sunW + hc[1] * hemiW),Math.min(1.5,sunCol[2] * sunW + hc[2] * hemiW),);this.nvLight.visible=nv > 0.02;if (this.nvLight.visible){this.nvLight.position.set(focusPos.x,focusPos.y + 8.5,focusPos.z);this.nvLight.distance=nvRadius;this.nvLight.intensity=65 * nv;}
+const fogCap=quality==="low" ? 340 :quality==="medium" ? 410 :490;const normalStart=(45 + 65 * day) * (1 - this.fogBlend * 0.55);const normalEnd=Math.min(fogCap,(195 + 225 * day) * (1 - this.fogBlend * 0.5));this.fog.near=Math.max(12,normalStart + (nvRadius * 0.45 - normalStart) * nv);this.fog.far=Math.max(55,normalEnd + (nvRadius * 1.15 - normalEnd) * nv);this.effectiveFogEnd=this.fog.far;renderer.toneMappingExposure=Math.max(0.65,Math.min(2.4,brightness * (1 + nv * 0.25 + flash * 0.55)),);let sunCol:[number,number,number];let sunInt:number;if (day>=0.22){this.lightDirVec.set(-sunDirX * 0.5,-Math.max(36,sunDirY),-30).normalize();sunInt=(1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;sunCol=flash > 0.2 ? [0.88,0.95,1.0] :twilight > 0.18 ? lerp3([1.0,0.94,0.85],[1.0,0.72,0.48],twilight * 0.7) :[1.0,0.94,0.85];} else{this.lightDirVec.set(sunDirX * 0.5,-Math.max(42,Math.abs(sunDirY)),27.5).normalize();sunInt=0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;if (bloodMoon){sunInt=Math.max(0.48,sunInt);}
+sunCol=bloodMoon ? lerp3([0.72,0.83,1.0],[0.98,0.32,0.32],night * 0.68) :[0.72,0.83,1.0];}
+this.sunLightColor.setRGB(sunCol[0],sunCol[1],sunCol[2]);this.sunDirection.copy(this.lightDirVec).negate();shadows.update(dt,camera,quality,this.lightDirVec,sunCol[0],sunCol[1],sunCol[2],sunInt,);const hemiInt=Math.max(bloodMoon ? 0.48 :0,(0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7,);this.hemiLight.intensity=hemiInt;const hc:[number,number,number]=nv > 0.25 ? [0.65,0.95,0.82] :lerp3([0.32,0.45,0.68],[0.88,0.93,0.98],day);this.hemiLight.color.setRGB(hc[0],hc[1],hc[2]);const sunW=sunInt * 0.36;const hemiW=hemiInt * 0.58;this.impostorLightTint.setRGB(Math.min(1.5,sunCol[0] * sunW + hc[0] * hemiW),Math.min(1.5,sunCol[1] * sunW + hc[1] * hemiW),Math.min(1.5,sunCol[2] * sunW + hc[2] * hemiW),);this.nvLight.visible=nv > 0.02;if (this.nvLight.visible){this.nvLight.position.set(focusPos.x,focusPos.y + 8.5,focusPos.z);this.nvLight.distance=nvRadius;this.nvLight.intensity=65 * nv;}
 this.skyDome.position.set(focusPos.x,0,focusPos.z);this.uSkyHorizon.value.setRGB(horizon[0],horizon[1],horizon[2]);this.uSkyZenith.value.setRGB(zenith[0],zenith[1],zenith[2]);this.sunOrb.visible=sunDirY > -20&&storm < 0.7;if (this.sunOrb.visible){this.sunOrb.position.set(focusPos.x + sunDirX * 2.5,Math.max(12,sunDirY * 2.5),focusPos.z + 150,);}
-this.moonOrb.visible=-sunDirY > -18&&storm < 0.65;if (this.moonOrb.visible){this.moonOrb.position.set(focusPos.x - sunDirX * 2.5,Math.max(36,-sunDirY * 2.5),focusPos.z - 137.5,);}
+this.moonOrb.visible=-sunDirY > -18&&storm < 0.65;if (this.moonOrb.visible){(this.moonOrb.material as THREE.MeshBasicMaterial).color.setHex(worldEventsMutable.bloodMoonActive ? 0xdc2626 :0xf2faff,);this.moonOrb.position.set(focusPos.x - sunDirX * 2.5,Math.max(36,-sunDirY * 2.5),focusPos.z - 137.5,);}
 const starAlpha=Math.max(0,Math.min(0.85,night * 0.85 * (1 - storm * 0.9)));this.starField.visible=starAlpha > 0.05;if (this.starField.visible){this.starField.position.set(focusPos.x,0,focusPos.z);this.starMat.opacity=starAlpha;}}
 public dispose():void{this.scene.remove(this.hemiLight,this.nvLight,this.skyDome,this.sunOrb,this.moonOrb,this.starField,);this.skyDome.geometry.dispose();this.skyMat.dispose();for (const child of this.sunOrb.children){if (child instanceof THREE.Mesh){child.geometry.dispose();(child.material as THREE.Material).dispose();}}
 this.moonOrb.geometry.dispose();(this.moonOrb.material as THREE.Material).dispose();this.starField.geometry.dispose();this.starMat.dispose();}}
 ```
-### `client_v2/web/src/engine/world/chunkPropPool.ts` | 12895B | 2026-12-04 22:57:52
+### `web/src/engine/world/broadleafTreeGen.ts` | 4979B | 2026-12-11 22:54:00
+```typescript
+import{WORLD_CONFIG} from "../../config/world";const MASK_64=0xffffffffffffffffn;const INV_TWO_POW_53=1.0 / 9007199254740992.0;const CHUNK_SUB_GRID=8;const BROADLEAF_SCALES=[3.2,4.6,6.2,8.2] as const;function splitMix64(zIn:bigint):bigint{let z=zIn & MASK_64;z=((z ^ (z > > 30n)) * 0xbf58476d1ce4e5b9n) & MASK_64;z=((z ^ (z > > 27n)) * 0x94d049bb133111ebn) & MASK_64;return (z ^ (z > > 31n)) & MASK_64;}
+function hash2D(ix:number,iz:number,seed:bigint):bigint{let h=(seed ^ 0x9e3779b97f4a7c15n) & MASK_64;h=splitMix64(h ^ ((BigInt.asUintN(64,BigInt(Math.trunc(ix))) * 0x9e3779b97f4a7c15n) & MASK_64));h=splitMix64(h ^ ((BigInt.asUintN(64,BigInt(Math.trunc(iz))) * 0xc2b2ae3d27d4eb4fn) & MASK_64));return splitMix64(h);}
+function hashToFloat01(h:bigint):number{return Number((h > > 11n) & 0x1fffffffffffffn) * INV_TWO_POW_53;}
+function biomeBaseAndBroadleafProb(biomeId:number):[number,number]{switch (biomeId){case 1: // PineForest
+return [0.07 + 0.16 + 0.12,0.05];case 2: // Swamp
+return [0.03 + 0.04 + 0.06,0.035];case 3: // Desert
+return [0.17 + 0.0 + 0.008,0.0];case 4: // Highlands
+return [0.21 + 0.05 + 0.03,0.025];default: // Plains
+return [0.05 + 0.03 + 0.02,0.06];}}
+export interface BroadleafChunkOutput{matrices:Float32Array;trunks:Float64Array; // [x, z, radius, ...]
+}
+export function generateBroadleafTreesForChunk(cx:number,cz:number,worldSeedNum:number,isChunkLocal:boolean,getTerrainHeight:(x:number,z:number)=>number,sampleBiomeId:(x:number,z:number)=>number,):BroadleafChunkOutput{const chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;const waterLevel=WORLD_CONFIG.waterLevel;const cellSize=chunkSize / CHUNK_SUB_GRID;const originX=cx * chunkSize;const originZ=cz * chunkSize;const seed=BigInt.asUintN(64,BigInt(Math.trunc(worldSeedNum||20261130)));const chunkSeed=hash2D(cx,cz,seed);const mats:number[]=[];const trunks:number[]=[];for (let gz=0;gz < CHUNK_SUB_GRID;gz++){for (let gx=0;gx < CHUNK_SUB_GRID;gx++){const cellSeed=hash2D(gx,gz,chunkSeed);const jx=hashToFloat01(splitMix64(cellSeed ^ 0x1111111111111111n));const jz=hashToFloat01(splitMix64(cellSeed ^ 0x2222222222222222n));const x=originX + (gx + 0.12 + jx * 0.76) * cellSize;const z=originZ + (gz + 0.12 + jz * 0.76) * cellSize;if (x * x + z * z < 16 * 16) continue;const biomeId=sampleBiomeId(x,z);const [usedProb,broadleafProb]=biomeBaseAndBroadleafProb(biomeId);if (broadleafProb<=0) continue;const roleRoll=hashToFloat01(splitMix64(cellSeed ^ 0x3333333333333333n));if (roleRoll < usedProb||roleRoll>=usedProb + broadleafProb) continue;const r1=splitMix64(cellSeed ^ 0x4444444444444444n);const r2=splitMix64(cellSeed ^ 0x5555555555555555n);const r3=splitMix64(cellSeed ^ 0x6666666666666666n);const r4=splitMix64(cellSeed ^ 0x7777777777777777n);const scale=BROADLEAF_SCALES[Number(r1 % 4n)];const isSwamp=biomeId===2;const minClearance=isSwamp ? waterLevel + 0.1 :waterLevel + 0.28;const maxY=biomeId===4 ? 17.5 :22.0;const h0=getTerrainHeight(x,z);const h1=getTerrainHeight(x - 1.2,z);const h2=getTerrainHeight(x + 1.2,z);const h3=getTerrainHeight(x,z - 1.2);const h4=getTerrainHeight(x,z + 1.2);const hMin=Math.min(h0,h1,h2,h3,h4);const hMax=Math.max(h0,h1,h2,h3,h4);if (hMin < minClearance||h0 > maxY||hMax - hMin > 1.45) continue;const yaw=hashToFloat01(r2) * Math.PI * 2;const pitch=(Number(r3 % 5n) - 2) * 0.01;const roll=(Number(r4 % 3n) - 1) * 0.01;const sY=Math.sin(yaw);const cY=Math.cos(yaw);const sX=Math.sin(pitch);const cX=Math.cos(pitch);const sZ=Math.sin(roll);const cZ=Math.cos(roll);// Column-major Y * X * Z * scale matrix matching Three.js Matrix4
+mats.push((cY * cZ + sY * sX * sZ) * scale,(cX * sZ) * scale,(-sY * cZ + cY * sX * sZ) * scale,0,(-cY * sZ + sY * sX * cZ) * scale,(cX * cZ) * scale,(sY * sZ + cY * sX * cZ) * scale,0,(sY * cX) * scale,-sX * scale,(cY * cX) * scale,0,x - (isChunkLocal ? originX :0),hMin - 0.08,z - (isChunkLocal ? originZ :0),1,);trunks.push(x,z,Math.max(0.28,0.095 * scale));}}
+return{matrices:new Float32Array(mats),trunks:new Float64Array(trunks),};}
+```
+### `web/src/engine/world/chunkPropPool.ts` | 13366B | 2026-12-11 22:54:00
 ```typescript
 import * as THREE from "three";import type{PreparedLayerAssets} from "./propLayerBuilder";import type{BakedTreeImpostor} from "./treeImpostorBaker";const INITIAL_BATCH_CAP=512;interface InstancedBatch{layerId:number;subMeshIdx:number;lodKind:"near" | "far";geometry:THREE.BufferGeometry;material:THREE.Material;mesh:THREE.InstancedMesh;capacity:number;count:number;}
 interface ImpostorBatch{layerId:number;impostor:BakedTreeImpostor;mesh:THREE.Mesh;geom:THREE.InstancedBufferGeometry;posAttr:THREE.InstancedBufferAttribute;fwdAttr:THREE.InstancedBufferAttribute;capacity:number;count:number;}
@@ -931,7 +1021,7 @@ export class ChunkPropPool{private readonly scene:THREE.Scene;private readonly l
 private createInstancedMesh(geometry:THREE.BufferGeometry,material:THREE.Material,capacity:number,castShadow:boolean,receiveShadow:boolean,renderOrder:number,):THREE.InstancedMesh{const mesh=new THREE.InstancedMesh(geometry,material,capacity);mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);mesh.frustumCulled=false;mesh.matrixAutoUpdate=false;mesh.position.set(0,0,0);mesh.updateMatrix();mesh.castShadow=castShadow;mesh.receiveShadow=receiveShadow;mesh.renderOrder=renderOrder;mesh.count=0;mesh.visible=false;this.scene.add(mesh);return mesh;}
 private createImpostorMesh(impostor:BakedTreeImpostor,capacity:number,):Omit<ImpostorBatch,"layerId" | "impostor" | "count">{const geom=new THREE.InstancedBufferGeometry();geom.index=impostor.baseQuad.index;geom.setAttribute("position",impostor.baseQuad.getAttribute("position"));geom.setAttribute("uv",impostor.baseQuad.getAttribute("uv"));const posAttr=new THREE.InstancedBufferAttribute(new Float32Array(capacity * 4),4,);posAttr.setUsage(THREE.DynamicDrawUsage);const fwdAttr=new THREE.InstancedBufferAttribute(new Float32Array(capacity * 3),3,);fwdAttr.setUsage(THREE.DynamicDrawUsage);geom.setAttribute("aInstPosScale",posAttr);geom.setAttribute("aInstFwdScaleY",fwdAttr);geom.instanceCount=0;const mesh=new THREE.Mesh(geom,impostor.material);mesh.frustumCulled=false;mesh.castShadow=false;mesh.receiveShadow=false;mesh.matrixAutoUpdate=false;mesh.position.set(0,0,0);mesh.updateMatrix();mesh.renderOrder=3;mesh.visible=false;this.scene.add(mesh);return{mesh,geom,posAttr,fwdAttr,capacity};}
 public registerLayer(layerId:number,assets:PreparedLayerAssets,allowShadow:boolean,):void{const prev=this.layers.get(layerId);if (prev){this.disposeGroup(prev);}
-const isRock=layerId===0||layerId===1;const isDetail=layerId>=4;const castShadow=allowShadow&&!isDetail;const receiveShadow=allowShadow&&isRock;const renderOrder=isRock ? 1 :3;const near:InstancedBatch[]=[];const far:InstancedBatch[]=[];for (let i=0;i < assets.subMeshes.length;i++){const sub=assets.subMeshes[i];near.push({layerId,subMeshIdx:i,lodKind:"near",geometry:sub.nearGeom,material:sub.material,mesh:this.createInstancedMesh(sub.nearGeom,sub.material,INITIAL_BATCH_CAP,castShadow,receiveShadow,renderOrder,),capacity:INITIAL_BATCH_CAP,count:0,});if (!assets.impostor&&sub.farGeom){const farMat=sub.farMaterial??sub.material;far.push({layerId,subMeshIdx:i,lodKind:"far",geometry:sub.farGeom,material:farMat,mesh:this.createInstancedMesh(sub.farGeom,farMat,INITIAL_BATCH_CAP,false,false,renderOrder,),capacity:INITIAL_BATCH_CAP,count:0,});}}
+const isRock=layerId===0||layerId===1;const isDetail=layerId===4||layerId===5;const castShadow=allowShadow&&!isDetail;const receiveShadow=allowShadow&&isRock;const renderOrder=isRock ? 1 :3;const near:InstancedBatch[]=[];const far:InstancedBatch[]=[];for (let i=0;i < assets.subMeshes.length;i++){const sub=assets.subMeshes[i];near.push({layerId,subMeshIdx:i,lodKind:"near",geometry:sub.nearGeom,material:sub.material,mesh:this.createInstancedMesh(sub.nearGeom,sub.material,INITIAL_BATCH_CAP,castShadow,receiveShadow,renderOrder,),capacity:INITIAL_BATCH_CAP,count:0,});if (!assets.impostor&&sub.farGeom){const farMat=sub.farMaterial??sub.material;far.push({layerId,subMeshIdx:i,lodKind:"far",geometry:sub.farGeom,material:farMat,mesh:this.createInstancedMesh(sub.farGeom,farMat,INITIAL_BATCH_CAP,false,false,renderOrder,),capacity:INITIAL_BATCH_CAP,count:0,});}}
 const impostor:ImpostorBatch | null=assets.impostor ?{layerId,impostor:assets.impostor,count:0,...this.createImpostorMesh(assets.impostor,INITIAL_BATCH_CAP),} :null;this.layers.set(layerId,{layerId,near,far,impostor});}
 private ensureInstancedCapacity(batch:InstancedBatch,needed:number):void{if (needed<=batch.capacity) return;const nextCap=Math.max(needed,batch.capacity * 2);const oldMesh=batch.mesh;const nextMesh=this.createInstancedMesh(batch.geometry,batch.material,nextCap,oldMesh.castShadow,oldMesh.receiveShadow,oldMesh.renderOrder,);if (batch.count > 0){const oldArr=oldMesh.instanceMatrix.array as Float32Array;const nextArr=nextMesh.instanceMatrix.array as Float32Array;nextArr.set(oldArr.subarray(0,batch.count * 16));}
 this.scene.remove(oldMesh);oldMesh.dispose();batch.mesh=nextMesh;batch.capacity=nextCap;}
@@ -946,7 +1036,7 @@ public pushChunkLayer(layerId:number,lodKind:"near" | "far",matrices:Float32Arra
 imp.count=needed;return;}
 const targets=lodKind==="near" ? group.near :group.far;for (const batch of targets){const start=batch.count;const needed=start + instCount;this.ensureInstancedCapacity(batch,needed);const dst=batch.mesh.instanceMatrix.array as Float32Array;dst.set(matrices.subarray(0,instCount * 16),start * 16);for (let i=0;i < instCount;i++){const o=(start + i) * 16;dst[o + 12]+=offsetX;dst[o + 14]+=offsetZ;}
 batch.count=needed;}}
-public commitBatches(allowShadow:boolean,qualityChanged:boolean):void{for (const group of this.layers.values()){const isRock=group.layerId===0||group.layerId===1;const isDetail=group.layerId>=4;for (const b of group.near){if (qualityChanged){b.mesh.castShadow=allowShadow&&!isDetail;b.mesh.receiveShadow=allowShadow&&isRock;}
+public commitBatches(allowShadow:boolean,qualityChanged:boolean):void{for (const group of this.layers.values()){const isRock=group.layerId===0||group.layerId===1;const isDetail=group.layerId===4||group.layerId===5;for (const b of group.near){if (qualityChanged){b.mesh.castShadow=allowShadow&&!isDetail;b.mesh.receiveShadow=allowShadow&&isRock;}
 b.mesh.count=b.count;b.mesh.visible=b.count > 0;if (b.count > 0){b.mesh.instanceMatrix.clearUpdateRanges();b.mesh.instanceMatrix.addUpdateRange(0,b.count * 16);b.mesh.instanceMatrix.needsUpdate=true;}}
 for (const b of group.far){b.mesh.count=b.count;b.mesh.visible=b.count > 0;if (b.count > 0){b.mesh.instanceMatrix.clearUpdateRanges();b.mesh.instanceMatrix.addUpdateRange(0,b.count * 16);b.mesh.instanceMatrix.needsUpdate=true;}}
 if (group.impostor){const imp=group.impostor;imp.geom.instanceCount=imp.count;imp.mesh.visible=imp.count > 0;if (imp.count > 0){imp.posAttr.clearUpdateRanges();imp.posAttr.addUpdateRange(0,imp.count * 4);imp.posAttr.needsUpdate=true;imp.fwdAttr.clearUpdateRanges();imp.fwdAttr.addUpdateRange(0,imp.count * 3);imp.fwdAttr.needsUpdate=true;}}}}
@@ -956,7 +1046,7 @@ if (group.impostor){this.scene.remove(group.impostor.mesh);group.impostor.posAtt
 public dispose():void{for (const group of this.layers.values()){this.disposeGroup(group);}
 this.layers.clear();}}
 ```
-### `client_v2/web/src/engine/world/cloudShadows.ts` | 2929B | 2026-12-04 15:09:10
+### `web/src/engine/world/cloudShadows.ts` | 2929B | 2026-12-04 15:09:10
 ```typescript
 import * as THREE from "three";import{clamp,cos,float,mix,sin,smoothstep,uniform} from "three/tsl";import type{Node} from "three/webgpu";import type{WeatherType} from "../../types";import{floatingOrigin} from "../floatingOrigin";export function createCloudShadowUniforms(){return{uTime:uniform(0),uWindDir:uniform(new THREE.Vector2(0.82,0.57).normalize()),uCloudCover:uniform(0.22),uDayFactor:uniform(1),uOriginOffset:floatingOrigin.uOriginOffset,};}
 export type CloudShadowUniforms=ReturnType<typeof createCloudShadowUniforms>;function weatherCloudCover(weather:WeatherType):number{switch (weather){case "storm":return 0.62;case "rain":return 0.45;case "fog":return 0.30;default:return 0.22;}}
@@ -965,7 +1055,7 @@ export function updateCloudShadows(uniforms:CloudShadowUniforms,elapsed:number,w
 /** * Sinh hệ số ánh sáng bóng mây hữu cơ trong khoảng [1 - strength, 1] từ worldXZ (m), * đồng bộ cho cả địa hình và cỏ tương tác mà không gây lặp lưới cứng. */
 export function computeCloudShadowFactor(worldXZ:Node<"vec2">,uniforms:CloudShadowUniforms,):Node<"float">{const macroPos=worldXZ.sub(uniforms.uWindDir.mul(uniforms.uTime.mul(2.4)));const a1=macroPos.x.mul(0.045).add(macroPos.y.mul(0.021));const b1=macroPos.x.mul(-0.019).add(macroPos.y.mul(0.043));const c1=macroPos.x.mul(0.032).sub(macroPos.y.mul(0.031)).add(1.7);const macroWave=sin(a1).mul(cos(b1)).add(sin(c1).mul(0.55)).div(1.55).mul(0.5).add(0.5);const detailPos=worldXZ.sub(uniforms.uWindDir.mul(uniforms.uTime.mul(3.6)));const a2=detailPos.x.mul(0.094).sub(detailPos.y.mul(0.037)).add(2.4);const b2=detailPos.x.mul(0.041).add(detailPos.y.mul(0.088)).sub(0.9);const detailWave=sin(a2).mul(0.5).add(cos(b2).mul(0.5)).mul(0.5).add(0.5);const density=macroWave.mul(0.66).add(detailWave.mul(0.34));const edgeLo=float(0.36).sub(uniforms.uCloudCover.mul(0.24));const edgeHi=float(0.76).sub(uniforms.uCloudCover.mul(0.16));const cloudMask=smoothstep(edgeLo,edgeHi,density);const strength=clamp(uniforms.uCloudCover.mul(uniforms.uDayFactor).mul(0.48),0.0,0.48,);return mix(float(1.0),float(1.0).sub(strength),cloudMask);}
 ```
-### `client_v2/web/src/engine/world/gpuPropCuller.ts` | 14220B | 2026-12-03 22:50:55
+### `web/src/engine/world/gpuPropCuller.ts` | 14220B | 2026-12-03 22:50:55
 ```typescript
 import * as THREE from "three";import{atomicAdd,atomicLoad,atomicStore,dot,float,Fn,If,instanceIndex,length,mix,storage,uint,uniform,vec2,} from "three/tsl";import{IndirectStorageBufferAttribute,StorageBufferAttribute,} from "three/webgpu";import type{GraphicsQuality} from "../../types";import type{GameRenderer} from "../rendererFactory";import type{IWorldMathEngine} from "../wasmBridge";import{createGpuImpostorMaterial,createGpuPropLambertMaterial,} from "./gpuPropMaterials";import{GpuTerrainHeightfield} from "./gpuTerrainHeightfield";import type{PreparedLayerAssets} from "./propLayerBuilder";import{QUALITY_LOD_SETTINGS} from "./propLayerConfig";import type{BakedTreeImpostor} from "./treeImpostorBaker";interface IndirectMeshRecord{mesh:THREE.Mesh;geometry:THREE.BufferGeometry;material:THREE.Material;indirectAttr:IndirectStorageBufferAttribute;}
 type GpuComputeTask=Parameters<GameRenderer["compute"]>[0];interface GpuLayerRecord{layerId:number;capacity:number;nearMeshes:IndirectMeshRecord[];farMeshes:IndirectMeshRecord[];uNearDist:{value:number};uFarDist:{value:number};impostorTint:{value:THREE.Color} | null;impostorAsset:BakedTreeImpostor | null;sourceAssets:PreparedLayerAssets;resetCompute:GpuComputeTask;cullCompute:GpuComputeTask;syncExtraCompute:GpuComputeTask | null;}
@@ -993,7 +1083,7 @@ const mats=new Set<THREE.Material>();for (const sub of layer.sourceAssets.subMes
 if (layer.impostorAsset){layer.impostorAsset.baseQuad.dispose();layer.impostorAsset.material.dispose();layer.impostorAsset.renderTarget.dispose();}}
 this.layers.length=0;}}
 ```
-### `client_v2/web/src/engine/world/gpuPropMaterials.ts` | 5015B | 2026-12-04 15:17:43
+### `web/src/engine/world/gpuPropMaterials.ts` | 5015B | 2026-12-04 15:17:43
 ```typescript
 import * as THREE from "three";import{atan,cameraPosition,clamp,dot,float,floor,fract,instanceIndex,length,max,normalLocal,positionLocal,select,storage,texture,transformNormalToView,uint,uniform,uv,varying,vec2,vec3,mod,} from "three/tsl";import{MeshBasicNodeMaterial,MeshLambertNodeMaterial,type StorageBufferAttribute,} from "three/webgpu";import type{BakedTreeImpostor,PropMaterialSource} from "./treeImpostorBaker";/** Tạo MeshLambertNodeMaterial cho vật thể GPU-Driven (Near đá/cây/bụi, Far đá). */
 export function createGpuPropLambertMaterial(srcMat:PropMaterialSource,matricesAttr:StorageBufferAttribute,matrixVec4Count:number,visibleIndicesAttr:StorageBufferAttribute,capacity:number,):MeshLambertNodeMaterial{const matStore=storage(matricesAttr,"vec4",matrixVec4Count).toReadOnly();const idxStore=storage(visibleIndicesAttr,"uint",capacity).toReadOnly();const srcIdx=idxStore.element(instanceIndex);const base=srcIdx.mul(uint(4));const c0=matStore.element(base);const c1=matStore.element(base.add(uint(1)));const c2=matStore.element(base.add(uint(2)));const c3=matStore.element(base.add(uint(3)));const worldPos=c0.xyz.mul(positionLocal.x).add(c1.xyz.mul(positionLocal.y)).add(c2.xyz.mul(positionLocal.z)).add(c3.xyz);// Nghịch đảo chuyển vị cho pháp tuyến khi đá bị co giãn không đồng đều (rx != ry != rz)
@@ -1002,7 +1092,7 @@ export interface GpuImpostorMaterialBundle{readonly material:MeshBasicNodeMateri
 /** Tạo vật liệu TSL Tree Impostor 8 góc nhìn đọc trực tiếp từ StorageBuffer đã lọc trên GPU. */
 export function createGpuImpostorMaterial(impostor:BakedTreeImpostor,matricesAttr:StorageBufferAttribute,matrixVec4Count:number,visibleIndicesAttr:StorageBufferAttribute,capacity:number,):GpuImpostorMaterialBundle{const matStore=storage(matricesAttr,"vec4",matrixVec4Count).toReadOnly();const idxStore=storage(visibleIndicesAttr,"uint",capacity).toReadOnly();const uLightTint=uniform(new THREE.Color(1,1,1));const srcIdx=idxStore.element(instanceIndex);const base=srcIdx.mul(uint(4));const c0=matStore.element(base);const c1=matStore.element(base.add(uint(1)));const c2=matStore.element(base.add(uint(2)));const c3=matStore.element(base.add(uint(3)));const instPos=c3.xyz;const scaleX=max(length(c0.xyz),float(0.001));const scaleY=max(length(c1.xyz),float(0.001));const fwdRaw=vec2(c2.x,c2.z);const instFwd=fwdRaw.div(max(length(fwdRaw),float(0.001)));const toCamRaw=vec2(cameraPosition.x.sub(instPos.x),cameraPosition.z.sub(instPos.z),);const toCam=toCamRaw.div(max(length(toCamRaw),float(0.001)));const billRight=vec3(toCam.y,float(0.0),toCam.x.negate());const instRight=vec2(instFwd.y,instFwd.x.negate());const angle=atan(dot(toCam,instRight),dot(toCam,instFwd));const normA=fract(angle.div(6.2831853).add(1.0625));const slice=floor(normA.mul(8.0));const col=mod(slice,4.0);const row=floor(slice.mul(0.25));const baseUv=uv();const safeU=clamp(baseUv.x,0.004,0.996);const safeV=clamp(baseUv.y,0.004,0.996);const atlasV=float(1.0).sub(row.add(safeV).mul(0.5));const vAtlasUv=varying(vec2(col.add(safeU).mul(0.25),atlasV));const texSample=texture(impostor.renderTarget.texture,vAtlasUv);const maxRgb=max(texSample.r,max(texSample.g,texSample.b));const maskAlpha=select(maxRgb.greaterThan(0.015),texSample.a,float(0.0));const material=new MeshBasicNodeMaterial({side:THREE.DoubleSide,alphaTest:0.42,fog:true,toneMapped:true,});material.positionNode=instPos.add(billRight.mul(positionLocal.x.mul(scaleX))).add(vec3(float(0.0),positionLocal.y.mul(scaleY),float(0.0)));material.colorNode=texSample.rgb.mul(uLightTint);material.opacityNode=maskAlpha;return{material,lightTintUniform:uLightTint};}
 ```
-### `client_v2/web/src/engine/world/gpuTerrainHeightfield.ts` | 2280B | 2026-12-03 22:52:13
+### `web/src/engine/world/gpuTerrainHeightfield.ts` | 2280B | 2026-12-03 22:52:13
 ```typescript
 import{clamp,float,floor,storage,uint} from "three/tsl";import{type Node,StorageBufferAttribute} from "three/webgpu";import{WORLD_CONFIG} from "../../config/world";import type{IWorldMathEngine} from "../wasmBridge";function createReadOnlyFloatStorage(attr:StorageBufferAttribute,count:number,){return storage(attr,"float",count).toReadOnly();}
 type ReadOnlyFloatStorage=ReturnType<typeof createReadOnlyFloatStorage>;/** * Đưa bộ đệm độ cao 129×129 (66 KB) từ Rust WASM lên GPU StorageBuffer chỉ đọc * để WebGPU Compute Shader thực hiện Terrain Horizon Occlusion (ẩn rừng/đá sau lưng núi). */
@@ -1011,7 +1101,7 @@ this.valid=true;this.half=WORLD_CONFIG.terrainSize * 0.5;this.invCell=segs / Mat
 /** Tra cứu độ cao địa hình O(1) ngay trong Compute Shader WGSL. */
 public sampleHeight(wx:Node<"float">,wz:Node<"float">):Node<"float">{if (!this.heightsStore) return float(-999.0);const gx=uint(clamp(floor(wx.add(this.half).mul(this.invCell)),0.0,this.segsF),);const gz=uint(clamp(floor(wz.add(this.half).mul(this.invCell)),0.0,this.segsF),);return this.heightsStore.element(gz.mul(uint(this.rowStride)).add(gx),) as unknown as Node<"float">;}}
 ```
-### `client_v2/web/src/engine/world/grassMaterial.ts` | 11683B | 2026-12-04 22:13:41
+### `web/src/engine/world/grassMaterial.ts` | 11683B | 2026-12-04 22:13:41
 ```typescript
 import * as THREE from "three";import{attribute,clamp,cos,float,length,max,mix,positionLocal,sin,smoothstep,uniform,uv,varying,vec2,vec3,} from "three/tsl";import{MeshBasicNodeMaterial,type Node} from "three/webgpu";import{type CloudShadowUniforms,computeCloudShadowFactor,createCloudShadowUniforms,} from "./cloudShadows";export const MAX_GRASS_TRAMPLERS=5;export interface GrassMaterialBundle{readonly material:MeshBasicNodeMaterial;readonly uTime:{value:number};readonly uWindStrength:{value:number};readonly uWindSpeed:{value:number};readonly uFocusPos:{value:THREE.Vector3};readonly uLightTint:{value:THREE.Color};readonly uTramplers:ReadonlyArray<{value:THREE.Vector4}>;}
 /** Tạo cụm cỏ 2 lá bắt chéo (6 tam giác/cụm, không cần alphaTest -> 0% alpha overdraw). */
@@ -1035,7 +1125,7 @@ const geom=new THREE.BufferGeometry();geom.setAttribute("position",new THREE.Flo
 /** Tạo NodeMaterial TSL cho vành cỏ xa: bỏ vòng lặp uTramplers, hỗ trợ 2 đầu smoothstep fade & hòa màu mặt đất. */
 export function createFarGrassMaterial(cloudUniforms:CloudShadowUniforms=createCloudShadowUniforms(),):FarGrassMaterialBundle{const uTime=uniform(0);const uWindStrength=uniform(0.24);const uWindSpeed=uniform(2.1);const uFocusPos=uniform(new THREE.Vector3());const uOuterCenter=uniform(new THREE.Vector3());const uInnerFadeStart=uniform(19.0);const uInnerFadeEnd=uniform(27.0);const uOuterFadeStart=uniform(38.0);const uOuterFadeEnd=uniform(58.0);const uLightTint=uniform(new THREE.Color(1,1,1));const aPos=attribute("aGrassPos","vec4");const aMeta=attribute("aGrassMeta","vec3");const instPos=aPos.xyz;const h=uv().y;const bend=h.mul(h);const distToFocus=length(vec2(instPos.x.sub(uFocusPos.x),instPos.z.sub(uFocusPos.z)),);const distToOuterCenter=length(vec2(instPos.x.sub(uOuterCenter.x),instPos.z.sub(uOuterCenter.z)),);const innerFade=smoothstep(uInnerFadeStart,uInnerFadeEnd,distToFocus);const outerFade=float(1.0).sub(smoothstep(uOuterFadeStart,uOuterFadeEnd,distToOuterCenter),);const finalScale=aPos.w.mul(aMeta.z).mul(innerFade).mul(outerFade);const cosY=cos(aMeta.x);const sinY=sin(aMeta.x);const rotX=positionLocal.x.mul(cosY).sub(positionLocal.z.mul(sinY));const rotZ=positionLocal.x.mul(sinY).add(positionLocal.z.mul(cosY));const worldXZ=vec2(instPos.x,instPos.z).add(cloudUniforms.uOriginOffset);const windPhase=uTime.mul(uWindSpeed).add(worldXZ.x.mul(0.22)).add(worldXZ.y.mul(0.18)).add(aMeta.y.mul(6.283));const windWave=sin(windPhase);const windX=windWave.mul(uWindStrength).mul(bend);const windZ=windWave.mul(uWindStrength.mul(0.45)).mul(bend);const worldPos=instPos.add(vec3(rotX.mul(finalScale).add(windX),positionLocal.y.mul(finalScale),rotZ.mul(finalScale).add(windZ),),);const elevT=smoothstep(2.0,14.0,instPos.y);const rootColor=mix(vec3(0.09,0.19,0.08),vec3(0.14,0.22,0.10),elevT,);const tipLow=mix(vec3(0.26,0.46,0.17),vec3(0.36,0.52,0.20),aMeta.y);const tipHigh=mix(vec3(0.36,0.49,0.18),vec3(0.49,0.57,0.23),aMeta.y);const tipColor=mix(tipLow,tipHigh,elevT);const baseGrassColor=mix(rootColor,tipColor,h);const terrainGrassTint=vec3(0.36,0.54,0.25);const farBlendT=smoothstep(float(45.0),float(110.0),distToFocus).mul(0.75);const blendedColor=mix(baseGrassColor,terrainGrassTint,farBlendT);const cloudShadow=varying(computeCloudShadowFactor(worldXZ,cloudUniforms));const material=new MeshBasicNodeMaterial({side:THREE.DoubleSide,fog:true,toneMapped:true,});material.positionNode=worldPos;material.colorNode=blendedColor.mul(uLightTint).mul(cloudShadow);return{material,uTime,uWindStrength,uWindSpeed,uFocusPos,uOuterCenter,uInnerFadeStart,uInnerFadeEnd,uOuterFadeStart,uOuterFadeEnd,uLightTint,};}
 ```
-### `client_v2/web/src/engine/world/grassSystem.ts` | 14017B | 2026-12-04 22:18:16
+### `web/src/engine/world/grassSystem.ts` | 14486B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import{playersMutable} from "../../store/mutableCache";import type{GraphicsQuality,WeatherType} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import type{CloudShadowUniforms} from "./cloudShadows";import{createFarGrassMaterial,createFarGrassTuftGeometry,createGrassTuftGeometry,createInteractiveGrassMaterial,type FarGrassMaterialBundle,type GrassMaterialBundle,MAX_GRASS_TRAMPLERS,} from "./grassMaterial";const INNER_SPAN=64;const INNER_HALF_SPAN=INNER_SPAN * 0.5;const MAX_INNER_TUFTS=4200;const INNER_COUNTS:Record<GraphicsQuality,number>={low:1400,medium:2600,high:MAX_INNER_TUFTS,};const OUTER_CONFIGS:Record<GraphicsQuality,{span:number;count:number}>={low:{span:120,count:1600},medium:{span:160,count:2800},high:{span:200,count:4400},};const MAX_OUTER_TUFTS=4400;const R2_A1=0.7548776662466927;const R2_A2=0.5698402909980532;interface GrassRingBuffers{readonly baseX:Float32Array;readonly baseZ:Float32Array;readonly worldX:Float64Array | null;readonly worldY:Float32Array | null;readonly worldZ:Float64Array | null;readonly posScale:Float32Array;readonly meta:Float32Array;readonly posAttr:THREE.InstancedBufferAttribute;readonly metaAttr:THREE.InstancedBufferAttribute;readonly geom:THREE.InstancedBufferGeometry;readonly mesh:THREE.Mesh;}
 function createGrassRing(scene:THREE.Scene,baseTuft:THREE.BufferGeometry,material:THREE.Material,maxTufts:number,initialCount:number,initialSpan:number,scaleBase:number,scaleVar:number,hasWasmWrap:boolean,):GrassRingBuffers{const baseX=new Float32Array(maxTufts);const baseZ=new Float32Array(maxTufts);const worldX=hasWasmWrap ? null :new Float64Array(maxTufts);const worldY=hasWasmWrap ? null :new Float32Array(maxTufts);const worldZ=hasWasmWrap ? null :new Float64Array(maxTufts);const posScale=new Float32Array(maxTufts * 4);const meta=new Float32Array(maxTufts * 3);for (let i=0;i < maxTufts;i++){const u=(0.5 + i * R2_A1) % 1;const v=(0.5 + i * R2_A2) % 1;baseX[i]=(u - 0.5) * initialSpan;baseZ[i]=(v - 0.5) * initialSpan;const scale=scaleBase + ((i * 37) % 100) * scaleVar;if (worldX&&worldY&&worldZ){worldX[i]=Number.NaN;worldY[i]=0;worldZ[i]=Number.NaN;}
@@ -1067,30 +1157,36 @@ const isStorm=weather==="storm";const isRain=weather==="rain";const windStrength
 public dispose():void{for (const ring of [this.innerRing,this.outerRing]){this.scene.remove(ring.mesh);ring.posAttr.dispose?.();ring.metaAttr.dispose?.();ring.geom.dispose();}
 this.bundle.material.dispose();this.farBundle.material.dispose();}}
 ```
-### `client_v2/web/src/engine/world/infinitePropStreamer.ts` | 10985B | 2026-12-04 23:09:05
+### `web/src/engine/world/infinitePropStreamer.ts` | 16575B | 2026-12-11 23:18:13
 ```typescript
-import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import type{GraphicsQuality} from "../../types";import{floatingOrigin} from "../floatingOrigin";import{buildChunkPropsInWorker} from "../workers/wasmWorkerClient";import{ChunkPropPool} from "./chunkPropPool";import{disposePreparedLayerAssets,type PreparedLayerAssets,} from "./propLayerBuilder";import{QUALITY_LOD_SETTINGS} from "./propLayerConfig";const MAX_CONCURRENT_PROP_WORKERS=3;const FRUSTUM_PAD_M=36;interface InfinitePropChunkRecord{cx:number;cz:number;minX:number;maxX:number;minZ:number;maxZ:number;layers:Float32Array[];isChunkLocal:boolean;}
+import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import{localEngineMutable} from "../../store/mutableCache";import type{GraphicsQuality} from "../../types";import{floatingOrigin} from "../floatingOrigin";import{buildChunkPropsInWorker} from "../workers/wasmWorkerClient";import{ChunkPropPool} from "./chunkPropPool";import{disposePreparedLayerAssets,type PreparedLayerAssets,} from "./propLayerBuilder";import{QUALITY_LOD_SETTINGS} from "./propLayerConfig";const MAX_CONCURRENT_PROP_WORKERS=3;const FRUSTUM_PAD_M=36;interface InfinitePropChunkRecord{cx:number;cz:number;minX:number;maxX:number;minZ:number;maxZ:number;layers:Float32Array[];isChunkLocal:boolean;}
 /** * Bộ stream & phân tầng LOD prop vô hạn theo từng chunk, * gom toàn bộ chunk đang hiển thị về Global Per-Layer Instancing qua ChunkPropPool. */
-export class InfinitePropStreamer{private readonly pool:ChunkPropPool;private readonly chunkSize:number;private readonly loadedLayers=new Map<number,PreparedLayerAssets>();private readonly chunkRecords=new Map<string,InfinitePropChunkRecord>();private readonly inFlightChunks=new Set<string>();private readonly missingQueue:Array<{cx:number;cz:number;distSq:number}>=[];private readonly hasActiveTerrainChunk?:(cx:number,cz:number)=>boolean;private readonly frustum=new THREE.Frustum();private readonly projScreenMat=new THREE.Matrix4();private readonly testBox=new THREE.Box3();private readonly camDirBuf=new THREE.Vector3();private readonly lastCamPos=new THREE.Vector3(99999,0,99999);private readonly lastCamDir=new THREE.Vector3(0,0,1);private epoch=0;private disposed=false;private originDirty=true;private lastPcx=0;private lastPcz=0;private lastEvictRadius=6;private lastFogEnd=-9999;public dirty=true;constructor(scene:THREE.Scene,hasActiveTerrainChunk?:(cx:number,cz:number)=>boolean,){this.pool=new ChunkPropPool(scene);this.chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;this.hasActiveTerrainChunk=hasActiveTerrainChunk;}
+export class InfinitePropStreamer{private readonly pool:ChunkPropPool;private readonly chunkSize:number;private readonly loadedLayers=new Map<number,PreparedLayerAssets>();private readonly chunkRecords=new Map<string,InfinitePropChunkRecord>();private readonly inFlightChunks=new Set<string>();private readonly missingQueue:Array<{cx:number;cz:number;distSq:number}>=[];private readonly hasActiveTerrainChunk?:(cx:number,cz:number)=>boolean;private readonly frustum=new THREE.Frustum();private readonly projScreenMat=new THREE.Matrix4();private readonly testBox=new THREE.Box3();private readonly camDirBuf=new THREE.Vector3();private readonly lastCamPos=new THREE.Vector3(99999,0,99999);private readonly lastCamDir=new THREE.Vector3(0,0,1);private readonly knockedTrees=new Map< string,{ax:number;az:number;progress:number;age:number}>();private readonly knockMatBuf=new Float32Array(16);private readonly tmpMatA=new THREE.Matrix4();private readonly tmpMatB=new THREE.Matrix4();private readonly tmpAxis=new THREE.Vector3();private lastKnockMs=0;private lastKnockScanX=99999;private lastKnockScanZ=99999;private epoch=0;private disposed=false;private originDirty=true;private lastPcx=0;private lastPcz=0;private lastEvictRadius=6;private lastFogEnd=-9999;private lastRebuildMs=0;public dirty=true;constructor(scene:THREE.Scene,hasActiveTerrainChunk?:(cx:number,cz:number)=>boolean,){this.pool=new ChunkPropPool(scene);this.chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;this.hasActiveTerrainChunk=hasActiveTerrainChunk;}
 public hasChunkProps(cx:number,cz:number):boolean{return this.chunkRecords.has(`${cx},${cz}`);}
 public getPropRadius(quality:GraphicsQuality):number{const qs=QUALITY_LOD_SETTINGS[quality];return Math.ceil(Math.max(qs.treeFar,qs.rockFar) / this.chunkSize);}
 public registerLayer(layerId:number,assets:PreparedLayerAssets,allowShadow:boolean,):void{this.loadedLayers.set(layerId,assets);this.pool.registerLayer(layerId,assets,allowShadow);this.dirty=true;}
 public ingestChunkProps(cx:number,cz:number,layers:Float32Array[],_allowShadow:boolean,isChunkLocal:boolean,):void{if (this.disposed) return;const key=`${cx},${cz}`;const minX=cx * this.chunkSize;const minZ=cz * this.chunkSize;this.chunkRecords.set(key,{cx,cz,minX,maxX:minX + this.chunkSize,minZ,maxZ:minZ + this.chunkSize,layers,isChunkLocal,});this.dirty=true;}
 public updateOriginOffset():void{this.originDirty=true;this.dirty=true;}
-public resetForSeed():void{this.epoch++;this.inFlightChunks.clear();this.chunkRecords.clear();this.pool.beginBatch();this.pool.commitBatches(true,false);this.dirty=true;}
+public resetForSeed():void{this.epoch++;this.inFlightChunks.clear();this.chunkRecords.clear();this.knockedTrees.clear();this.pool.beginBatch();this.pool.commitBatches(true,false);this.dirty=true;}
 public syncImpostorLighting(lightTint:THREE.Color):void{for (const assets of this.loadedLayers.values()){assets.impostor?.lightTintUniform.value.copy(lightTint);}}
-public update(camera:THREE.PerspectiveCamera,focusPos:THREE.Vector3,quality:GraphicsQuality,effectiveFogEnd:number,qualityChanged:boolean,):void{this.lastPcx=Math.floor(focusPos.x / this.chunkSize);this.lastPcz=Math.floor(focusPos.z / this.chunkSize);this.lastEvictRadius=this.getPropRadius(quality) + 2;this.evictAndFill(focusPos,quality);camera.getWorldDirection(this.camDirBuf);const camMovedSq=camera.position.distanceToSquared(this.lastCamPos);const camRotated=this.camDirBuf.dot(this.lastCamDir) < 0.998;const fogChanged=Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;if (!this.dirty&&!this.originDirty&&!qualityChanged&&!fogChanged&&camMovedSq<=9&&!camRotated){return;}
-this.dirty=false;this.originDirty=false;this.lastFogEnd=effectiveFogEnd;this.lastCamPos.copy(camera.position);this.lastCamDir.copy(this.camDirBuf);this.rebuildGlobalBatches(camera,quality,effectiveFogEnd,qualityChanged);}
+public update(camera:THREE.PerspectiveCamera,focusPos:THREE.Vector3,quality:GraphicsQuality,effectiveFogEnd:number,qualityChanged:boolean,):void{this.lastPcx=Math.floor(focusPos.x / this.chunkSize);this.lastPcz=Math.floor(focusPos.z / this.chunkSize);this.lastEvictRadius=this.getPropRadius(quality) + 2;this.evictAndFill(focusPos,quality);this.updateKnockedTrees(focusPos);camera.getWorldDirection(this.camDirBuf);const forceRebuild=this.dirty||this.originDirty||qualityChanged;const camMovedSq=camera.position.distanceToSquared(this.lastCamPos);const camRotated=this.camDirBuf.dot(this.lastCamDir) < 0.994;const fogChanged=Math.abs(effectiveFogEnd - this.lastFogEnd) > 10;if (!forceRebuild&&!fogChanged&&camMovedSq<=16&&!camRotated){return;}
+const nowMs=performance.now();if (!forceRebuild&&nowMs - this.lastRebuildMs < 85){return;}
+this.lastRebuildMs=nowMs;this.dirty=false;this.originDirty=false;this.lastFogEnd=effectiveFogEnd;this.lastCamPos.copy(camera.position);this.lastCamDir.copy(this.camDirBuf);this.rebuildGlobalBatches(camera,quality,effectiveFogEnd,qualityChanged);}
+private updateKnockedTrees(focusPos:THREE.Vector3):void{const nowMs=performance.now();const dt=this.lastKnockMs > 0 ? Math.min(0.1,Math.max(0.001,(nowMs - this.lastKnockMs) / 1000)) :0.016;this.lastKnockMs=nowMs;for (const [k,st] of this.knockedTrees){st.age+=dt;if (st.progress < 1){st.progress=Math.min(1,st.progress + dt * 2.5);this.dirty=true;}
+if (st.age>=28){this.knockedTrees.delete(k);this.dirty=true;}}
+const playerRadius=localEngineMutable.playerRadius;if (playerRadius<=0.1) return;const px=focusPos.x;const pz=focusPos.z;const moveDx=px - this.lastKnockScanX;const moveDz=pz - this.lastKnockScanZ;if (moveDx * moveDx + moveDz * moveDz < 0.09) return;this.lastKnockScanX=px;this.lastKnockScanZ=pz;const pcx=Math.floor(px / this.chunkSize);const pcz=Math.floor(pz / this.chunkSize);for (let dz=-1;dz<=1;dz++){for (let dx=-1;dx<=1;dx++){const rec=this.chunkRecords.get(`${pcx + dx},${pcz + dz}`);if (!rec) continue;if (px < rec.minX - 5||px > rec.maxX + 5||pz < rec.minZ - 5||pz > rec.maxZ + 5){continue;}
+const baseX=rec.isChunkLocal ? rec.minX :0;const baseZ=rec.isChunkLocal ? rec.minZ :0;for (const layerId of [2,3,6] as const){const mats=rec.layers[layerId];if (!mats||mats.length < 16) continue;const count=Math.floor(mats.length / 16);for (let i=0;i < count;i++){const o=i * 16;const tx=mats[o + 12] + baseX;const tz=mats[o + 14] + baseZ;const ddx=tx - px;const ddz=tz - pz;if (Math.abs(ddx) > 4||Math.abs(ddz) > 4) continue;const scale=Math.hypot(mats[o],mats[o + 1],mats[o + 2]);const trunkR=layerId===2 ? scale * 0.38 :layerId===3 ? Math.max(0.22,scale * 0.08) :Math.max(0.28,scale * 0.095);if (trunkR > 0.55||trunkR>=playerRadius * 0.55) continue;const hitR=playerRadius + trunkR + 0.35;const distSq=ddx * ddx + ddz * ddz;if (distSq > hitR * hitR) continue;const key=`${layerId}:${rec.cx},${rec.cz}:${i}`;if (this.knockedTrees.has(key)) continue;const len=Math.sqrt(distSq);const dirX=len > 1e-4 ? ddx / len :0;const dirZ=len > 1e-4 ? ddz / len :1;// Trục quay ngang vuông góc với hướng đổ (+Y cross dir = (dirZ, 0, -dirX))
+this.knockedTrees.set(key,{ax:dirZ,az:-dirX,progress:0.02,age:0,});this.dirty=true;}}}}}
 private evictAndFill(focusPos:THREE.Vector3,quality:GraphicsQuality):void{const pcx=Math.floor(focusPos.x / this.chunkSize);const pcz=Math.floor(focusPos.z / this.chunkSize);const propRadius=this.getPropRadius(quality);const evictRadius=propRadius + 2;for (const [key,rec] of this.chunkRecords){const dist=Math.max(Math.abs(rec.cx - pcx),Math.abs(rec.cz - pcz));if (dist > evictRadius){this.chunkRecords.delete(key);this.dirty=true;}}
 if (!this.hasActiveTerrainChunk) return;if (this.inFlightChunks.size>=MAX_CONCURRENT_PROP_WORKERS) return;this.missingQueue.length=0;for (let dz=-propRadius;dz<=propRadius;dz++){for (let dx=-propRadius;dx<=propRadius;dx++){const cx=pcx + dx;const cz=pcz + dz;const key=`${cx},${cz}`;if (this.chunkRecords.has(key)||this.inFlightChunks.has(key)) continue;if (!this.hasActiveTerrainChunk(cx,cz)) continue;this.missingQueue.push({cx,cz,distSq:dx * dx + dz * dz});}}
 if (this.missingQueue.length===0) return;this.missingQueue.sort((a,b)=>a.distSq - b.distSq);for (let i=0;i < this.missingQueue.length;i++){if (this.inFlightChunks.size>=MAX_CONCURRENT_PROP_WORKERS) break;const{cx,cz}=this.missingQueue[i];const key=`${cx},${cz}`;const taskEpoch=this.epoch;this.inFlightChunks.add(key);void buildChunkPropsInWorker(cx,cz).then((res)=>{if (this.disposed||taskEpoch!==this.epoch) return;this.inFlightChunks.delete(key);if (!res) return;const dist=Math.max(Math.abs(cx - this.lastPcx),Math.abs(cz - this.lastPcz),);if (dist > this.lastEvictRadius) return;this.ingestChunkProps(cx,cz,res.layers,quality!=="low",res.isChunkLocal,);});}}
-private rebuildGlobalBatches(camera:THREE.PerspectiveCamera,quality:GraphicsQuality,effectiveFogEnd:number,qualityChanged:boolean,):void{camera.updateMatrixWorld();this.projScreenMat.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse,);this.frustum.setFromProjectionMatrix(this.projScreenMat);const qs=QUALITY_LOD_SETTINGS[quality];const fogCap=Math.max(70,effectiveFogEnd + 22);const treeFar=Math.min(qs.treeFar,fogCap);const rockFar=Math.min(qs.rockFar,fogCap);const treeNear=Math.min(qs.treeNear,treeFar);const rockNear=Math.min(qs.rockNear,rockFar);const detailDist=qs.detailDist > 0 ? Math.min(qs.detailDist,fogCap * 0.8) :0;const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const camRx=camera.position.x;const camRz=camera.position.z;const planes=this.frustum.planes;const p0=planes[0];const p1=planes[1];const p2=planes[2];const p3=planes[3];const p4=planes[4];const p5=planes[5];this.pool.beginBatch();for (const rec of this.chunkRecords.values()){this.testBox.min.set(rec.minX - ox - FRUSTUM_PAD_M,-60,rec.minZ - oz - FRUSTUM_PAD_M,);this.testBox.max.set(rec.maxX - ox + FRUSTUM_PAD_M,120,rec.maxZ - oz + FRUSTUM_PAD_M,);if (!this.frustum.intersectsBox(this.testBox)) continue;const offsetX=(rec.isChunkLocal ? rec.minX :0) - ox;const offsetZ=(rec.isChunkLocal ? rec.minZ :0) - oz;for (const layerId of this.loadedLayers.keys()){const matrices=rec.layers[layerId];if (!matrices||matrices.length < 16) continue;const count=Math.floor(matrices.length / 16);const isRock=layerId===0||layerId===1;const isTree=layerId===2||layerId===3;const isDetail=layerId>=4;const nearDist=isDetail ? detailDist :isRock ? rockNear :treeNear;const farDist=isDetail ? detailDist :isRock ? rockFar :treeFar;const nearDistSq=nearDist * nearDist;const farDistSq=farDist * farDist;const hasFar=this.pool.hasFarLod(layerId);const margin=isTree ? 24 :isRock ? 7 :4;for (let i=0;i < count;i++){const o=i * 16;const rx=matrices[o + 12] + offsetX;const ry=matrices[o + 13];const rz=matrices[o + 14] + offsetZ;const testY=isTree ? ry + 6 :ry;if (p0.normal.x * rx + p0.normal.y * testY + p0.normal.z * rz + p0.constant < -margin||p1.normal.x * rx + p1.normal.y * testY + p1.normal.z * rz + p1.constant < -margin||p2.normal.x * rx + p2.normal.y * testY + p2.normal.z * rz + p2.constant < -margin||p3.normal.x * rx + p3.normal.y * testY + p3.normal.z * rz + p3.constant < -margin||p4.normal.x * rx + p4.normal.y * testY + p4.normal.z * rz + p4.constant < -margin||p5.normal.x * rx + p5.normal.y * testY + p5.normal.z * rz + p5.constant < -margin){continue;}
-const dxInst=rx - camRx;const dzInst=rz - camRz;const dSq=dxInst * dxInst + dzInst * dzInst;if (dSq > farDistSq) continue;const lodKind=dSq<=nearDistSq||!hasFar ? "near" :"far";this.pool.pushSingleInstance(layerId,lodKind,matrices,i,offsetX,offsetZ,);}}}
+private rebuildGlobalBatches(camera:THREE.PerspectiveCamera,quality:GraphicsQuality,effectiveFogEnd:number,qualityChanged:boolean,):void{camera.updateMatrixWorld();this.projScreenMat.multiplyMatrices(camera.projectionMatrix,camera.matrixWorldInverse,);this.frustum.setFromProjectionMatrix(this.projScreenMat);const qs=QUALITY_LOD_SETTINGS[quality];const fogCap=Math.max(70,effectiveFogEnd + 22);const treeFar=Math.min(qs.treeFar,fogCap);const rockFar=Math.min(qs.rockFar,fogCap);const treeNear=Math.min(qs.treeNear,treeFar);const rockNear=Math.min(qs.rockNear,rockFar);const detailDist=qs.detailDist > 0 ? Math.min(qs.detailDist,fogCap * 0.8) :0;const ox=floatingOrigin.originX;const oz=floatingOrigin.originZ;const camRx=camera.position.x;const camRz=camera.position.z;const planes=this.frustum.planes;const p0=planes[0];const p1=planes[1];const p2=planes[2];const p3=planes[3];const p4=planes[4];const p5=planes[5];this.pool.beginBatch();for (const rec of this.chunkRecords.values()){this.testBox.min.set(rec.minX - ox - FRUSTUM_PAD_M,-60,rec.minZ - oz - FRUSTUM_PAD_M,);this.testBox.max.set(rec.maxX - ox + FRUSTUM_PAD_M,120,rec.maxZ - oz + FRUSTUM_PAD_M,);if (!this.frustum.intersectsBox(this.testBox)) continue;const offsetX=(rec.isChunkLocal ? rec.minX :0) - ox;const offsetZ=(rec.isChunkLocal ? rec.minZ :0) - oz;for (const layerId of this.loadedLayers.keys()){const matrices=rec.layers[layerId];if (!matrices||matrices.length < 16) continue;const count=Math.floor(matrices.length / 16);const isRock=layerId===0||layerId===1;const isTree=layerId===2||layerId===3||layerId===6;const isDetail=layerId===4||layerId===5;const nearDist=isDetail ? detailDist :isRock ? rockNear :treeNear;const farDist=isDetail ? detailDist :isRock ? rockFar :treeFar;const nearDistSq=nearDist * nearDist;const farDistSq=farDist * farDist;const hasFar=this.pool.hasFarLod(layerId);const margin=isTree ? 24 :isRock ? 7 :4;for (let i=0;i < count;i++){const o=i * 16;const rx=matrices[o + 12] + offsetX;const ry=matrices[o + 13];const rz=matrices[o + 14] + offsetZ;const testY=isTree ? ry + 6 :ry;if (p0.normal.x * rx + p0.normal.y * testY + p0.normal.z * rz + p0.constant < -margin||p1.normal.x * rx + p1.normal.y * testY + p1.normal.z * rz + p1.constant < -margin||p2.normal.x * rx + p2.normal.y * testY + p2.normal.z * rz + p2.constant < -margin||p3.normal.x * rx + p3.normal.y * testY + p3.normal.z * rz + p3.constant < -margin||p4.normal.x * rx + p4.normal.y * testY + p4.normal.z * rz + p4.constant < -margin||p5.normal.x * rx + p5.normal.y * testY + p5.normal.z * rz + p5.constant < -margin){continue;}
+const dxInst=rx - camRx;const dzInst=rz - camRz;const dSq=dxInst * dxInst + dzInst * dzInst;if (dSq > farDistSq) continue;const lodKind=dSq<=nearDistSq||!hasFar ? "near" :"far";const knocked=isTree ? this.knockedTrees.get(`${layerId}:${rec.cx},${rec.cz}:${i}`) :undefined;if (knocked){const ease=1 - (1 - knocked.progress) * (1 - knocked.progress);const angle=ease * 1.44;this.tmpMatA.fromArray(matrices,o);const tx=this.tmpMatA.elements[12];const ty=this.tmpMatA.elements[13];const tz=this.tmpMatA.elements[14];this.tmpMatA.elements[12]=0;this.tmpMatA.elements[13]=0;this.tmpMatA.elements[14]=0;this.tmpAxis.set(knocked.ax,0,knocked.az).normalize();this.tmpMatB.makeRotationAxis(this.tmpAxis,angle);this.tmpMatA.premultiply(this.tmpMatB);this.tmpMatA.elements[12]=tx;this.tmpMatA.elements[13]=ty;this.tmpMatA.elements[14]=tz;this.tmpMatA.toArray(this.knockMatBuf,0);this.pool.pushSingleInstance(layerId,lodKind,this.knockMatBuf,0,offsetX,offsetZ,);} else{this.pool.pushSingleInstance(layerId,lodKind,matrices,i,offsetX,offsetZ,);}}}}
 this.pool.commitBatches(quality!=="low",qualityChanged);}
 public dispose():void{this.disposed=true;this.epoch++;this.pool.dispose();for (const assets of this.loadedLayers.values()){disposePreparedLayerAssets(assets);}
 this.loadedLayers.clear();this.chunkRecords.clear();this.inFlightChunks.clear();}}
 ```
-### `client_v2/web/src/engine/world/legacyPropGrid.ts` | 7854B | 2026-12-04 13:27:01
+### `web/src/engine/world/legacyPropGrid.ts` | 7854B | 2026-12-04 13:27:01
 ```typescript
 import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import type{GraphicsQuality} from "../../types";import type{IWorldMathEngine} from "../wasmBridge";import{createStaticChunkMesh,disposePreparedLayerAssets,type PreparedLayerAssets,} from "./propLayerBuilder";import{type LayerConfig,QUALITY_LOD_SETTINGS} from "./propLayerConfig";import{type BakedTreeImpostor,createImpostorChunkMesh,} from "./treeImpostorBaker";interface ChunkLayerEntry{layerId:number;near:THREE.InstancedMesh[];far:THREE.Mesh[];}
 interface StaticChunkCell{cx:number;cz:number;minX:number;maxX:number;minZ:number;maxZ:number;layers:ChunkLayerEntry[];}
@@ -1114,7 +1210,7 @@ cell.layers.length=0;}
 for (const imp of this.impostors){imp.baseQuad.dispose();imp.renderTarget.dispose();}
 this.impostors.length=0;this.cells.length=0;}}
 ```
-### `client_v2/web/src/engine/world/meshCacheDb.ts` | 4034B | 2026-11-30 00:25:52
+### `web/src/engine/world/meshCacheDb.ts` | 4034B | 2026-11-30 00:25:52
 ```typescript
 import * as THREE from "three";const DB_NAME="dino-isle-mesh-cache-v1";const DB_VERSION=1;const STORE_NAME="geometries";interface CachedGeometryRecord{positions:Float32Array;normals:Float32Array;uvs:Float32Array;indices:Uint32Array;}
 let dbPromise:Promise<IDBDatabase | null> | null=null;function openMeshDb():Promise<IDBDatabase | null>{if (dbPromise) return dbPromise;dbPromise=new Promise((resolve)=>{try{if (typeof indexedDB==="undefined"){resolve(null);return;}
@@ -1127,7 +1223,7 @@ if (rec.uvs instanceof Float32Array&&rec.uvs.length > 0){geom.setAttribute("uv",
 geom.setIndex(new THREE.BufferAttribute(rec.indices,1));geom.computeBoundingSphere();geom.computeBoundingBox();return geom;} catch{return null;}}
 export async function saveCachedSimplifiedGeometry(cacheKey:string,geom:THREE.BufferGeometry,):Promise<void>{try{const db=await openMeshDb();if (!db) return;const positions=toFloat32(geom.getAttribute("position"),3);const idxAttr=geom.getIndex();if (positions.length===0||!idxAttr||idxAttr.count===0) return;const rawIdx=idxAttr.array;const record:CachedGeometryRecord={positions,normals:toFloat32(geom.getAttribute("normal"),3),uvs:toFloat32(geom.getAttribute("uv"),2),indices:rawIdx instanceof Uint32Array ? rawIdx :new Uint32Array(rawIdx),};await new Promise<void>((resolve)=>{try{const tx=db.transaction(STORE_NAME,"readwrite");tx.objectStore(STORE_NAME).put(record,cacheKey);tx.oncomplete=()=>resolve();tx.onerror=()=>resolve();tx.onabort=()=>resolve();} catch{resolve();}});} catch{/* Bỏ qua nếu trình duyệt chặn IndexedDB */}}
 ```
-### `client_v2/web/src/engine/world/meshSimplify.ts` | 6457B | 2026-12-05 08:22:00
+### `web/src/engine/world/meshSimplify.ts` | 6457B | 2026-12-05 08:22:00
 ```typescript
 import * as THREE from "three";import type{IWorldMathEngine} from "../wasmBridge";import{simplifyMeshInWorker} from "../workers/wasmWorkerClient";import{getCachedSimplifiedGeometry,saveCachedSimplifiedGeometry,} from "./meshCacheDb";export function disposeUnusedStandardMaps(mat:THREE.Material | THREE.Material[],):void{const list=Array.isArray(mat) ? mat :[mat];for (const m of list){if (!(m instanceof THREE.MeshStandardMaterial)) continue;const baseMap=m.map;if (m.normalMap&&m.normalMap!==baseMap) m.normalMap.dispose();if (m.roughnessMap&&m.roughnessMap!==baseMap) m.roughnessMap.dispose();if (m.metalnessMap&&m.metalnessMap!==baseMap) m.metalnessMap.dispose();if (m.aoMap&&m.aoMap!==baseMap) m.aoMap.dispose();if (m.bumpMap&&m.bumpMap!==baseMap) m.bumpMap.dispose();m.dispose();}}
 export function getGeometryTriangleCount(geom:THREE.BufferGeometry):number{const pos=geom.getAttribute("position");if (!pos) return 0;return geom.index ? Math.floor(geom.index.count / 3) :Math.floor(pos.count / 3);}
@@ -1152,7 +1248,7 @@ if (!simplified){simplified=simplifyGeometryWithWasm(math,srcGeom,targetTris,alp
 if (simplified!==srcGeom){void saveCachedSimplifiedGeometry(cacheKey,simplified);}
 return simplified;}
 ```
-### `client_v2/web/src/engine/world/nightFireflies.ts` | 8375B | 2026-12-04 21:12:01
+### `web/src/engine/world/nightFireflies.ts` | 8375B | 2026-12-04 21:12:01
 ```typescript
 import * as THREE from "three";import{attribute,clamp,cos,float,length,mix,positionLocal,pow,sin,uniform,uv,vec2,vec3,} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import{WORLD_CONFIG} from "../../config/world";import type{GraphicsQuality} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";const FIELD_SPAN=56;const MAX_FIREFLIES=150;const QUALITY_COUNTS:Record<GraphicsQuality,number>={low:55,medium:95,high:MAX_FIREFLIES,};const R2_A1=0.7548776662466927;const R2_A2=0.5698402909980532;/** * Hệ thống đom đóm & bào tử phát sáng sinh học ban đêm (1 Draw Call, 0% CPU ban ngày). * Chạy 100% trên GPU bằng NodeMaterial TSL + AdditiveBlending. */
 export class NightFirefliesSystem{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly geom:THREE.InstancedBufferGeometry;private readonly mat:MeshBasicNodeMaterial;private readonly mesh:THREE.Mesh;private readonly uTime=uniform(0);private readonly uNightAlpha=uniform(0);private readonly uCamRight=uniform(new THREE.Vector3(1,0,0));private readonly uCamUp=uniform(new THREE.Vector3(0,1,0));private readonly baseX=new Float32Array(MAX_FIREFLIES);private readonly baseZ=new Float32Array(MAX_FIREFLIES);private readonly worldX=new Float64Array(MAX_FIREFLIES);private readonly worldY=new Float32Array(MAX_FIREFLIES);private readonly worldZ=new Float64Array(MAX_FIREFLIES);private readonly posSize=new Float32Array(MAX_FIREFLIES * 4);private readonly posAttr:THREE.InstancedBufferAttribute;private lastWrapX=99999;private lastWrapZ=99999;private lastQuality:GraphicsQuality | null=null;private forceInvalidate=false;constructor(scene:THREE.Scene,math:IWorldMathEngine){this.scene=scene;this.math=math;const quad=new THREE.PlaneGeometry(1,1);this.geom=new THREE.InstancedBufferGeometry();this.geom.index=quad.index;this.geom.setAttribute("position",quad.getAttribute("position"));this.geom.setAttribute("uv",quad.getAttribute("uv"));this.geom.instanceCount=QUALITY_COUNTS.low;const meta=new Float32Array(MAX_FIREFLIES * 3);for (let i=0;i < MAX_FIREFLIES;i++){const u=(0.5 + i * R2_A1) % 1;const v=(0.5 + i * R2_A2) % 1;this.baseX[i]=(u - 0.5) * FIELD_SPAN;this.baseZ[i]=(v - 0.5) * FIELD_SPAN;const size=0.24 + ((i * 29) % 100) * 0.0026; // kích thước 0.24m..0.50m
@@ -1176,7 +1272,7 @@ const dx=focusPos.x - this.lastWrapX;const dz=focusPos.z - this.lastWrapZ;const 
 const e=camera.matrixWorld.elements;this.uCamRight.value.set(e[0],e[1],e[2]);this.uCamUp.value.set(e[4],e[5],e[6]);this.uTime.value=elapsed;this.uNightAlpha.value=nightAlpha;}
 public dispose():void{this.scene.remove(this.mesh);this.geom.dispose();this.mat.dispose();}}
 ```
-### `client_v2/web/src/engine/world/proceduralIbl.ts` | 5104B | 2026-12-04 21:01:52
+### `web/src/engine/world/proceduralIbl.ts` | 5252B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import{clamp,float,max,mix,positionLocal,pow,uniform} from "three/tsl";import{MeshBasicNodeMaterial,PMREMGenerator} from "three/webgpu";import type{GraphicsQuality} from "../../types";import type{GameRenderer} from "../rendererFactory";type PmremTarget=ReturnType<PMREMGenerator["fromScene"]>;/** * Nướng bản đồ môi trường PMREM thủ tục từ bầu trời & mặt trời/trăng cho ánh sáng PBR da khủng long. * Tự động tắt trên `low`, throttle tối thiểu 2.5s ở `medium`/`high` và tái sử dụng RenderTarget sạch sẽ. */
 export class ProceduralSkyIbl{private readonly scene:THREE.Scene;private readonly renderer:GameRenderer;private readonly pmrem:PMREMGenerator;private readonly iblScene:THREE.Scene;private readonly domeGeom:THREE.SphereGeometry;private readonly domeMat:MeshBasicNodeMaterial;private readonly discGeom:THREE.SphereGeometry;private readonly discMat:THREE.MeshBasicMaterial;private readonly celestialDisc:THREE.Mesh;private readonly uSkyHorizon=uniform(new THREE.Color(0.56,0.72,0.8));private readonly uSkyZenith=uniform(new THREE.Color(0.18,0.42,0.72));private readonly uGroundBounce=uniform(new THREE.Color(0.14,0.18,0.13));private target:PmremTarget | null=null;private lastBakeAt=-999;private lastDay=-1;private lastStorm=-1;private lastNv=false;private disposed=false;constructor(scene:THREE.Scene,renderer:GameRenderer){this.scene=scene;this.renderer=renderer;this.pmrem=new PMREMGenerator(renderer);this.iblScene=new THREE.Scene();this.domeGeom=new THREE.SphereGeometry(12,16,10);const yNorm=positionLocal.y.div(12.0);const upperT=pow(max(clamp(yNorm,0.0,1.0),float(0.0001)),float(0.65));const groundT=clamp(yNorm.negate().mul(2.4),0.0,1.0);const skyGrad=mix(this.uSkyHorizon,this.uSkyZenith,upperT);this.domeMat=new MeshBasicNodeMaterial({side:THREE.BackSide,fog:false,depthWrite:false,toneMapped:false,});this.domeMat.colorNode=mix(skyGrad,this.uGroundBounce,groundT);this.iblScene.add(new THREE.Mesh(this.domeGeom,this.domeMat));this.discGeom=new THREE.SphereGeometry(1.15,8,6);this.discMat=new THREE.MeshBasicMaterial({color:0xfff5d1,fog:false,toneMapped:false,});this.celestialDisc=new THREE.Mesh(this.discGeom,this.discMat);this.iblScene.add(this.celestialDisc);}
@@ -1190,7 +1286,7 @@ this.target=nextTarget;this.scene.environment=nextTarget.texture;this.lastBakeAt
 public dispose():void{this.disposed=true;if (this.target&&this.scene.environment===this.target.texture){this.scene.environment=null;}
 this.target?.dispose();this.target=null;this.pmrem.dispose();this.domeGeom.dispose();this.domeMat.dispose();this.discGeom.dispose();this.discMat.dispose();}}
 ```
-### `client_v2/web/src/engine/world/propInstancer.ts` | 7448B | 2026-12-04 23:43:54
+### `web/src/engine/world/propInstancer.ts` | 7448B | 2026-12-04 23:43:54
 ```typescript
 import * as THREE from "three";import type{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import{WORLD_CONFIG} from "../../config/world";import type{GraphicsQuality} from "../../types";import type{GameRenderer} from "../rendererFactory";import type{IWorldMathEngine} from "../wasmBridge";import{GpuPropCuller} from "./gpuPropCuller";import{InfinitePropStreamer} from "./infinitePropStreamer";import{LegacyStaticPropGrid} from "./legacyPropGrid";import{disposePreparedLayerAssets,type PreparedLayerAssets,prepareLayerSubMeshes,} from "./propLayerBuilder";import{type LayerConfig,PROP_LAYER_CONFIGS} from "./propLayerConfig";export class PropInstancer{private readonly math:IWorldMathEngine;private readonly loader:GLTFLoader;private readonly renderer:GameRenderer;private readonly gpuCuller:GpuPropCuller | null=null;private readonly legacyGrid:LegacyStaticPropGrid | null=null;private readonly infiniteStreamer:InfinitePropStreamer | null=null;private readonly timers:number[]=[];private disposed=false;private layersStarted=false;private canLoadLayers=false;private dirty=true;private lastQuality:GraphicsQuality;private lastFogEnd=-9999;private readonly lastCamPos=new THREE.Vector3(99999,0,99999);private readonly lastFocusPos=new THREE.Vector3(99999,0,99999);private lastFocusCx=Number.NaN;private lastFocusCz=Number.NaN;private readonly chunkSize:number;constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,renderer:GameRenderer,initialQuality:GraphicsQuality,hasActiveTerrainChunk?:(cx:number,cz:number)=>boolean,){this.math=math;this.loader=loader;this.renderer=renderer;this.lastQuality=initialQuality;this.chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;if (WORLD_CONFIG.infiniteWorld){this.infiniteStreamer=new InfinitePropStreamer(scene,hasActiveTerrainChunk);this.canLoadLayers=true;return;}
 const isWebGpu=(renderer as unknown as{backend?:{isWebGPUBackend?:boolean}}).backend?.isWebGPUBackend===true;if (isWebGpu&&math.hasGpuExports){this.gpuCuller=new GpuPropCuller(scene,math,renderer,initialQuality);console.log("[Props] Bật GPU-Driven Compute Culling + Terrain Horizon Occlusion (WebGPU).");this.canLoadLayers=true;return;}
@@ -1216,7 +1312,7 @@ const pcx=Math.floor(focusPos.x / this.chunkSize);const pcz=Math.floor(focusPos.
 this.dirty=false;this.lastFogEnd=effectiveFogEnd;this.lastCamPos.copy(camera.position);this.lastFocusPos.copy(focusPos);this.lastFocusCx=pcx;this.lastFocusCz=pcz;if (this.legacyGrid?.hasCells){this.legacyGrid.updateLod(camera,quality,effectiveFogEnd,qualityChanged);}}
 public dispose():void{this.disposed=true;for (const id of this.timers) window.clearTimeout(id);this.timers.length=0;this.gpuCuller?.dispose();this.legacyGrid?.dispose();this.infiniteStreamer?.dispose();}}
 ```
-### `client_v2/web/src/engine/world/propLayerBuilder.ts` | 10183B | 2026-12-05 08:22:01
+### `web/src/engine/world/propLayerBuilder.ts` | 10549B | 2026-12-11 22:54:00
 ```typescript
 import * as THREE from "three";import{float,mix,modelWorldMatrix,normalLocal,texture,transformNormalToView,uniform,varying,vec3,} from "three/tsl";import{MeshLambertNodeMaterial} from "three/webgpu";import type{GameRenderer} from "../rendererFactory";import type{IWorldMathEngine} from "../wasmBridge";import{cloneAsFloat32Geometry,disposeUnusedStandardMaps,getGeometryTriangleCount,simplifyGeometryCached,} from "./meshSimplify";import type{LayerConfig} from "./propLayerConfig";import{bindShadowMaterial} from "./shadowCascades";import{type BakedTreeImpostor,bakeTreeImpostor,type PropMaterialSource,} from "./treeImpostorBaker";export type PropRenderMaterial=| THREE.MeshLambertMaterial
 | MeshLambertNodeMaterial;export interface PreparedSubMesh{nearGeom:THREE.BufferGeometry;farGeom:THREE.BufferGeometry | null;material:PropRenderMaterial;farMaterial:PropRenderMaterial | null;}
@@ -1237,36 +1333,36 @@ export async function prepareLayerSubMeshes(gltfScene:THREE.Group,cfg:LayerConfi
 keptMeshes.push(obj);});const anchorBox=new THREE.Box3();const trunkBox=new THREE.Box3();let hasTrunkBox=false;for (const obj of keptMeshes){const box=new THREE.Box3().setFromObject(obj);anchorBox.union(box);if (cfg.layerId===2&&obj.name.toLowerCase().includes("tree")){trunkBox.union(box);hasTrunkBox=true;}}
 let offsetX=0;let offsetY=0;let offsetZ=0;// Giữ nguyên gốc X/Z = 0 cho spruce_tree.glb để thân cây chính khớp 100% tâm va chạm; vẫn căn đáy Y=0 nếu min.y > 0.001
 if (cfg.layerId===2&&!anchorBox.isEmpty()){if (anchorBox.min.y > 0.001){offsetY=-anchorBox.min.y;}} else if (cfg.layerId!==2&&!anchorBox.isEmpty()){const refBox=hasTrunkBox ? trunkBox :anchorBox;offsetX=- (refBox.min.x + refBox.max.x) * 0.5;offsetZ=- (refBox.min.z + refBox.max.z) * 0.5;offsetY=-refBox.min.y;}
-const isRockLayer=cfg.layerId===0||cfg.layerId===1;const isTreeLayer=cfg.layerId===2||cfg.layerId===3;const subMeshes:PreparedSubMesh[]=[];for (let meshIdx=0;meshIdx < keptMeshes.length;meshIdx++){const obj=keptMeshes[meshIdx];const srcMat=Array.isArray(obj.material) ? obj.material[0] :obj.material;const std=srcMat as THREE.MeshStandardMaterial;const baseGeom=cloneAsFloat32Geometry(obj.geometry);baseGeom.applyMatrix4(obj.matrixWorld);if (offsetX!==0||offsetY!==0||offsetZ!==0){baseGeom.translate(offsetX,offsetY,offsetZ);}
+const isRockLayer=cfg.layerId===0||cfg.layerId===1;const isTreeLayer=cfg.layerId===2||cfg.layerId===3||cfg.layerId===6;const subMeshes:PreparedSubMesh[]=[];for (let meshIdx=0;meshIdx < keptMeshes.length;meshIdx++){const obj=keptMeshes[meshIdx];const srcMat=Array.isArray(obj.material) ? obj.material[0] :obj.material;const std=srcMat as THREE.MeshStandardMaterial;const baseGeom=cloneAsFloat32Geometry(obj.geometry);baseGeom.applyMatrix4(obj.matrixWorld);if (offsetX!==0||offsetY!==0||offsetZ!==0){baseGeom.translate(offsetX,offsetY,offsetZ);}
 baseGeom.deleteAttribute("tangent");baseGeom.computeBoundingBox();if (isRockLayer&&baseGeom.boundingBox){const b=baseGeom.boundingBox;const halfX=Math.max(0.01,(b.max.x - b.min.x) * 0.5);const halfZ=Math.max(0.01,(b.max.z - b.min.z) * 0.5);const heightY=Math.max(0.01,b.max.y - b.min.y);baseGeom.scale(1 / halfX,1 / heightY,1 / halfZ);baseGeom.computeBoundingBox();}
 const map=std.map??null;if (map) map.anisotropy=1;const baseColor=std.color ? std.color.clone() :new THREE.Color(0xffffff);const side=(cfg.alphaMask&&(std.alphaTest > 0||std.transparent))||isRockLayer ? THREE.DoubleSide :THREE.FrontSide;const useLeafMask=cfg.alphaMask&&(std.alphaTest > 0||std.transparent);const effectiveCutoff=useLeafMask&&std.alphaTest > 0 ? Math.max(0.18,Math.min(cfg.alphaCutoff,std.alphaTest + 0.06)) :cfg.alphaCutoff;const nearGeom=await simplifyGeometryCached(math,baseGeom,`${cfg.url}:${meshIdx}:${cfg.nearTargetTris}:v6`,cfg.nearTargetTris,useLeafMask,);let farGeom:THREE.BufferGeometry | null=null;if (!isDisposed()&&!isTreeLayer&&cfg.farTargetTris > 0){const candidate=await simplifyGeometryCached(math,baseGeom,`${cfg.url}:${meshIdx}:${cfg.farTargetTris}:v6`,cfg.farTargetTris,useLeafMask,);if (candidate!==nearGeom&&getGeometryTriangleCount(candidate) < getGeometryTriangleCount(nearGeom)){farGeom=candidate;} else if (candidate!==nearGeom&&candidate!==baseGeom){candidate.dispose();}}
-if (nearGeom!==baseGeom&&farGeom!==baseGeom) baseGeom.dispose();disposeUnusedStandardMaps(obj.material);obj.geometry.dispose();const softFoliageShading=!isRockLayer&&(useLeafMask||cfg.layerId>=4);const material=createPropMaterial(baseColor,map,side,effectiveCutoff,useLeafMask,softFoliageShading,);const farMaterial:PropRenderMaterial | null=!isTreeLayer&&farGeom ? material :null;if (isDisposed()){nearGeom.dispose();farGeom?.dispose();material.dispose();map?.dispose();disposePreparedLayerAssets({subMeshes,impostor:null,});return{subMeshes:[],impostor:null};}
+if (nearGeom!==baseGeom&&farGeom!==baseGeom) baseGeom.dispose();disposeUnusedStandardMaps(obj.material);obj.geometry.dispose();const softFoliageShading=!isRockLayer&&(useLeafMask||cfg.layerId===4||cfg.layerId===5);const material=createPropMaterial(baseColor,map,side,effectiveCutoff,useLeafMask,softFoliageShading,);const farMaterial:PropRenderMaterial | null=!isTreeLayer&&farGeom ? material :null;if (isDisposed()){nearGeom.dispose();farGeom?.dispose();material.dispose();map?.dispose();disposePreparedLayerAssets({subMeshes,impostor:null,});return{subMeshes:[],impostor:null};}
 subMeshes.push({nearGeom,farGeom,material,farMaterial});}
 let impostor:BakedTreeImpostor | null=null;if (isTreeLayer&&subMeshes.length > 0&&!isDisposed()){const parts=subMeshes.map((s)=>({geometry:s.nearGeom,material:s.material as unknown as PropMaterialSource,}));impostor=bakeTreeImpostor(renderer,parts);}
 return{subMeshes,impostor};}
 ```
-### `client_v2/web/src/engine/world/propLayerConfig.ts` | 2050B | 2026-11-30 01:16:03
+### `web/src/engine/world/propLayerConfig.ts` | 2347B | 2026-12-12 15:55:49
 ```typescript
 import envManifest from "../../../../shared/env_manifest.json";import type{GraphicsQuality} from "../../types";export interface LayerConfig{layerId:number;url:string;alphaMask:boolean;alphaCutoff:number;stageDelayMs:number;nearTargetTris:number;farTargetTris:number;maxSubMeshes?:number;}
 export interface QualityLodConfig{treeNear:number;treeFar:number;rockNear:number;rockFar:number;detailDist:number;}
-export const PROP_LAYER_CONFIGS:LayerConfig[]=[{layerId:0,url:`/${envManifest.rockMossSet}`,alphaMask:false,alphaCutoff:0,stageDelayMs:30,nearTargetTris:1600,farTargetTris:500,maxSubMeshes:1,},{layerId:1,url:`/${envManifest.rockPittedMossy}`,alphaMask:false,alphaCutoff:0,stageDelayMs:90,nearTargetTris:1600,farTargetTris:500,maxSubMeshes:1,},{layerId:2,url:`/${envManifest.spruceTree}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:180,nearTargetTris:4600,farTargetTris:1600,},{layerId:3,url:`/${envManifest.pineSapling}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:300,nearTargetTris:5200,farTargetTris:1800,},{layerId:4,url:`/${envManifest.fern}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:450,nearTargetTris:1500,farTargetTris:0,},{layerId:5,url:`/${envManifest.weed}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:600,nearTargetTris:1600,farTargetTris:0,},];export const QUALITY_LOD_SETTINGS:Record<GraphicsQuality,QualityLodConfig>={low:{treeNear:85,treeFar:230,rockNear:75,rockFar:210,detailDist:75,},medium:{treeNear:135,treeFar:310,rockNear:110,rockFar:270,detailDist:120,},high:{treeNear:195,treeFar:400,rockNear:160,rockFar:350,detailDist:175,},};
+export const PROP_LAYER_CONFIGS:LayerConfig[]=[{layerId:0,url:`/${envManifest.rockMossSet}`,alphaMask:false,alphaCutoff:0,stageDelayMs:30,nearTargetTris:1600,farTargetTris:500,maxSubMeshes:1,},{layerId:1,url:`/${envManifest.rockPittedMossy}`,alphaMask:false,alphaCutoff:0,stageDelayMs:90,nearTargetTris:1600,farTargetTris:500,maxSubMeshes:1,},{layerId:2,url:`/${envManifest.spruceTree}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:180,nearTargetTris:4600,farTargetTris:1600,},{layerId:3,url:`/${envManifest.pineSapling}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:300,nearTargetTris:5200,farTargetTris:1800,},{layerId:4,url:`/${envManifest.fern}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:450,nearTargetTris:1500,farTargetTris:0,},{layerId:5,url:`/${envManifest.weed}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:600,nearTargetTris:1600,farTargetTris:0,},{layerId:6,url:`/${envManifest.broadleafTree}`,alphaMask:true,alphaCutoff:0.42,stageDelayMs:520,nearTargetTris:4600,farTargetTris:1400,},];export const QUALITY_LOD_SETTINGS:Record<GraphicsQuality,QualityLodConfig>={low:{treeNear:85,treeFar:230,rockNear:75,rockFar:210,detailDist:75,},medium:{treeNear:135,treeFar:310,rockNear:110,rockFar:270,detailDist:120,},high:{treeNear:195,treeFar:400,rockNear:160,rockFar:350,detailDist:175,},};
 ```
-### `client_v2/web/src/engine/world/shadowCascades.ts` | 5394B | 2026-12-04 23:09:05
+### `web/src/engine/world/shadowCascades.ts` | 5471B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import{CSMShadowNode} from "three/examples/jsm/csm/CSMShadowNode.js";import type{GraphicsQuality} from "../../types";/** * Giữ lại để tương thích ngược với các module cũ: * Với WebGPURenderer + CSMShadowNode, mọi vật liệu nhận sáng tự động ăn bóng đa tầng không cần vá GLSL. */
 export function bindShadowMaterial(_mat:THREE.Material | THREE.Material[] | null | undefined,):void{// No-op trên kiến trúc NodeMaterial / CSMShadowNode
 }
 export function bindShadowObject(_root:THREE.Object3D):void{// No-op trên kiến trúc NodeMaterial / CSMShadowNode
 }
-function shadowConfigFor(quality:GraphicsQuality):{mapSize:number;maxFar:number;}{if (quality==="high") return{mapSize:1536,maxFar:195};if (quality==="medium") return{mapSize:1024,maxFar:150};return{mapSize:512,maxFar:65};}
-export class ShadowCascadeSystem{private readonly scene:THREE.Scene;private readonly sunLight:THREE.DirectionalLight;private readonly csm:CSMShadowNode;private appliedQuality:GraphicsQuality;private lastFov=0;private lastAspect=0;private shadowAccum=0;constructor(scene:THREE.Scene,camera:THREE.PerspectiveCamera,initialQuality:GraphicsQuality,){this.scene=scene;this.appliedQuality=initialQuality;const cfg=shadowConfigFor(initialQuality);this.sunLight=new THREE.DirectionalLight(0xfff0db,2.0);this.sunLight.position.set(50,100,35);this.sunLight.castShadow=true;this.sunLight.shadow.mapSize.set(cfg.mapSize,cfg.mapSize);this.sunLight.shadow.camera.near=1;this.sunLight.shadow.camera.far=260;this.sunLight.shadow.bias=-0.0004;this.sunLight.shadow.normalBias=0.04;this.sunLight.shadow.autoUpdate=false;this.sunLight.shadow.needsUpdate=true;this.csm=new CSMShadowNode(this.sunLight,{cascades:2,maxFar:cfg.maxFar,mode:"practical",lightMargin:45,});this.csm.fade=true;(this.sunLight.shadow as unknown as{shadowNode?:CSMShadowNode}).shadowNode=this.csm;if (initialQuality==="low"&&this.csm.lights.length > 1){this.csm.lights[1].castShadow=false;if (this.csm.lights[1].shadow){this.csm.lights[1].shadow.needsUpdate=false;}}
+function shadowConfigFor(quality:GraphicsQuality):{mapSize:number;maxFar:number;bias:number;}{if (quality==="high") return{mapSize:2048,maxFar:195,bias:-0.0004};if (quality==="medium") return{mapSize:1024,maxFar:150,bias:-0.0005};return{mapSize:512,maxFar:65,bias:-0.0005};}
+export class ShadowCascadeSystem{private readonly scene:THREE.Scene;private readonly sunLight:THREE.DirectionalLight;private readonly csm:CSMShadowNode;private appliedQuality:GraphicsQuality;private lastFov=0;private lastAspect=0;private shadowAccum=0;constructor(scene:THREE.Scene,camera:THREE.PerspectiveCamera,initialQuality:GraphicsQuality,){this.scene=scene;this.appliedQuality=initialQuality;const cfg=shadowConfigFor(initialQuality);this.sunLight=new THREE.DirectionalLight(0xfff0db,2.0);this.sunLight.position.set(50,100,35);this.sunLight.castShadow=initialQuality!=="low";this.sunLight.shadow.mapSize.set(cfg.mapSize,cfg.mapSize);this.sunLight.shadow.camera.near=1;this.sunLight.shadow.camera.far=260;this.sunLight.shadow.bias=cfg.bias;this.sunLight.shadow.normalBias=0.04;this.sunLight.shadow.autoUpdate=false;this.sunLight.shadow.needsUpdate=initialQuality!=="low";this.csm=new CSMShadowNode(this.sunLight,{cascades:2,maxFar:cfg.maxFar,mode:"practical",lightMargin:45,});this.csm.fade=true;(this.sunLight.shadow as unknown as{shadowNode?:CSMShadowNode}).shadowNode=this.csm;if (initialQuality==="low"){for (const light of this.csm.lights){light.castShadow=false;if (light.shadow) light.shadow.needsUpdate=false;}}
 this.scene.add(this.sunLight,this.sunLight.target);this.lastFov=camera.fov;this.lastAspect=camera.aspect;}
 public get maxFar():number{return this.csm.maxFar;}
 public onCameraProjectionChanged():void{if (this.csm.camera){this.csm.updateFrustums();}
 this.markDirty();}
 public markDirty():void{this.sunLight.shadow.needsUpdate=true;for (const light of this.csm.lights){const sh=light.shadow;if (!sh) continue;sh.autoUpdate=false;sh.needsUpdate=light.castShadow;}}
-public update(dt:number,camera:THREE.PerspectiveCamera,quality:GraphicsQuality,lightDir:THREE.Vector3,colorR:number,colorG:number,colorB:number,intensity:number,):void{let frustumDirty=false;if (quality!==this.appliedQuality){this.appliedQuality=quality;const cfg=shadowConfigFor(quality);this.csm.maxFar=cfg.maxFar;this.sunLight.shadow.mapSize.set(cfg.mapSize,cfg.mapSize);for (const light of this.csm.lights){const sh=light.shadow;if (!sh) continue;sh.mapSize.set(cfg.mapSize,cfg.mapSize);if (sh.map){sh.map.dispose();sh.map=null;}}
-if (this.csm.lights.length > 1){const second=this.csm.lights[1];second.castShadow=quality!=="low";if (quality==="low"&&second.shadow){second.shadow.needsUpdate=false;}}
+public update(dt:number,camera:THREE.PerspectiveCamera,quality:GraphicsQuality,lightDir:THREE.Vector3,colorR:number,colorG:number,colorB:number,intensity:number,):void{let frustumDirty=false;if (quality!==this.appliedQuality){this.appliedQuality=quality;const cfg=shadowConfigFor(quality);this.csm.maxFar=cfg.maxFar;this.sunLight.castShadow=quality!=="low";this.sunLight.shadow.bias=cfg.bias;this.sunLight.shadow.mapSize.set(cfg.mapSize,cfg.mapSize);for (const light of this.csm.lights){light.castShadow=quality!=="low";const sh=light.shadow;if (!sh) continue;sh.bias=cfg.bias;sh.mapSize.set(cfg.mapSize,cfg.mapSize);if (sh.map){sh.map.dispose();sh.map=null;}
+if (quality==="low"){sh.needsUpdate=false;}}
 frustumDirty=true;}
 if (Math.abs(camera.fov - this.lastFov) > 0.3||Math.abs(camera.aspect - this.lastAspect) > 0.005){this.lastFov=camera.fov;this.lastAspect=camera.aspect;frustumDirty=true;}
 if (frustumDirty&&this.csm.camera){this.csm.updateFrustums();this.markDirty();}
@@ -1275,7 +1371,7 @@ this.sunLight.position.set(-lightDir.x * 100,-lightDir.y * 100,-lightDir.z * 100
 const interval=quality==="low" ? 0.066 :quality==="medium" ? 0.05 :0.033;this.shadowAccum+=dt;if (this.shadowAccum>=interval){this.shadowAccum=0;this.markDirty();}}
 public dispose():void{this.csm.dispose();this.scene.remove(this.sunLight,this.sunLight.target);this.sunLight.dispose();}}
 ```
-### `client_v2/web/src/engine/world/terrainChunkPool.ts` | 5011B | 2026-12-04 22:18:15
+### `web/src/engine/world/terrainChunkPool.ts` | 5011B | 2026-12-04 22:18:15
 ```typescript
 import * as THREE from "three";import{floatingOrigin} from "../floatingOrigin";import type{InfiniteChunkBuildResult} from "../workers/wasmWorkerClient";interface TerrainBuffers{positions:Float32Array;normals:Float32Array;uvs:Float32Array;colors:Float32Array;biomeWeights:Float32Array;indices:Uint32Array;isChunkLocal:boolean;}
 function writeFloatAttribute(geom:THREE.BufferGeometry,name:string,src:Float32Array,itemSize:number,expectedLength:number,):void{const existing=geom.getAttribute(name);const safeSrc=src.length===expectedLength ? src :new Float32Array(expectedLength);if (src.length!==expectedLength&&src.length > 0){safeSrc.set(src.subarray(0,Math.min(src.length,expectedLength)));} else if (src.length===0&&name==="aBiomeWeights"){for (let i=0;i < expectedLength;i+=4) safeSrc[i]=1;}
@@ -1296,7 +1392,7 @@ writeFloatAttribute(geom,"normal",data.normals,3,vertCount * 3);writeFloatAttrib
 public dispose():void{for (const mesh of this.allMeshes){this.group.remove(mesh);mesh.geometry.dispose();}
 this.allMeshes.clear();this.pools.clear();}}
 ```
-### `client_v2/web/src/engine/world/terrainChunks.ts` | 14298B | 2026-12-04 22:14:03
+### `web/src/engine/world/terrainChunks.ts` | 14298B | 2026-12-12 15:55:49
 ```typescript
 import * as THREE from "three";import type{KTX2Loader} from "three/examples/jsm/loaders/KTX2Loader.js";import envManifest from "../../../../shared/env_manifest.json";import{WORLD_CONFIG} from "../../config/world";import type{GraphicsQuality} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import{buildInfiniteChunkInWorker,type InfiniteChunkBuildResult,} from "../workers/wasmWorkerClient";import type{CloudShadowUniforms} from "./cloudShadows";import{bindShadowMaterial} from "./shadowCascades";import{TerrainChunkPool} from "./terrainChunkPool";import{createTslTerrainMaterial,type TerrainMaterialBundle,} from "./terrainMaterial";const LEGACY_CHUNK_GRID=4;const MAX_CONCURRENT_WORKERS=4;const MAX_MOUNTS_PER_FRAME=4;export interface ActiveChunkMeta{cx:number;cz:number;segs:number;minHeight:number;waterDepths?:Float32Array;}
 export interface TerrainChunkCallbacks{shouldIncludeProps?:(cx:number,cz:number,chebDist:number)=>boolean;onChunkPropsReady?:(cx:number,cz:number,layers:Float32Array[],isChunkLocal:boolean,)=>void;onChunkMounted?:(cx:number,cz:number)=>void;}
@@ -1340,7 +1436,7 @@ mounted++;}}
 public dispose(scene:THREE.Scene):void{this.disposed=true;this.epoch++;this.pendingQueue.length=0;this.readyQueue.length=0;this.inFlight.clear();this.activeChunks.clear();scene.remove(this.group);this.pool.dispose();for (const g of this.legacyGeoms) g.dispose();this.legacyGeoms.length=0;if (this.tslMaterial){this.tslMaterial.dispose();} else{this.material.dispose();}
 this.texture?.dispose();this.texture=null;}}
 ```
-### `client_v2/web/src/engine/world/terrainMaterial.ts` | 5958B | 2026-12-04 22:13:41
+### `web/src/engine/world/terrainMaterial.ts` | 5958B | 2026-12-04 22:13:41
 ```typescript
 import * as THREE from "three";import{abs,attribute,clamp,cos,float,max,mix,normalWorld,positionWorld,sin,smoothstep,texture,varying,vec2,vec3,} from "three/tsl";import{MeshLambertNodeMaterial,type Node} from "three/webgpu";import{WORLD_CONFIG} from "../../config/world";import{type CloudShadowUniforms,computeCloudShadowFactor,createCloudShadowUniforms,} from "./cloudShadows";export interface TerrainMaterialBundle{readonly material:MeshLambertNodeMaterial;setTexture:(tex:THREE.Texture)=>void;dispose:()=>void;}
 /** * Tạo vật liệu TSL Multi-Biome Splatting + 2-Tap Stochastic Anti-Tiling UV + Cloud Shadows * cho địa hình vô hạn (tương thích WebGPU, WebGL2 và CSMShadowNode 2 tầng bóng). */
@@ -1355,9 +1451,9 @@ const peakT=smoothstep(22.0,30.0,positionWorld.y);const peakColor=vec3(0.84,0.88
 const cliffT=float(1.0).sub(smoothstep(0.54,0.86,normalWorld.y));const strataWave=sin(positionWorld.y.mul(1.85).add(sin(worldXZ.x.mul(0.09)).mul(1.2)),).mul(0.5).add(0.5);const streakWave=cos(worldXZ.x.mul(0.22).add(worldXZ.y.mul(0.19)),).mul(0.5).add(0.5);const cliffShade=mix(vec3(0.35,0.37,0.40),vec3(0.54,0.56,0.60),strataWave.mul(0.72).add(streakWave.mul(0.28)),).mul(mix(vec3(0.86),texDetail.mul(1.16),float(0.72)));surface=mix(surface,cliffShade,cliffT.mul(0.88));const cloudShadow=varying(computeCloudShadowFactor(worldXZ,cloudUniforms));// Tắt vertexColors tích hợp vì shader đã tự đọc attribute("color") để tránh nhân tối 2 lần
 const material=new MeshLambertNodeMaterial({color:0xffffff,vertexColors:false,fog:true,});material.colorNode=surface.mul(cloudShadow);return{material,setTexture:(tex:THREE.Texture)=>{texNode1.value=tex;texNode2.value=tex;material.needsUpdate=true;},dispose:()=>{material.dispose();fallbackTex.dispose();},};}
 ```
-### `client_v2/web/src/engine/world/treeCollision.ts` | 4530B | 2026-12-04 19:00:20
+### `web/src/engine/world/treeCollision.ts` | 7683B | 2026-12-11 22:54:00
 ```typescript
-import{WORLD_CONFIG} from "../../config/world";const MAX_CACHED_CHUNKS=128;// Khớp 100% với SPRUCE_TRUNKS & PINE_TRUNKS trong chunk_props.rs / chunk_props.go
+import{WORLD_CONFIG} from "../../config/world";import{generateBroadleafTreesForChunk} from "./broadleafTreeGen";const MAX_CACHED_CHUNKS=128;// Khớp 100% với SPRUCE_TRUNKS & PINE_TRUNKS trong chunk_props.rs / chunk_props.go
 const SPRUCE_TRUNKS:ReadonlyArray<readonly [number,number,number]>=[[0.0,0.0,0.38],[-0.48,3.145,0.3],[0.0,5.07,0.17],];const PINE_TRUNKS:ReadonlyArray<readonly [number,number,number]>=[[-0.956,-0.014,0.08],[0.044,-0.024,0.08],[1.039,-0.024,0.08],];function appendTrunksFromMatrices(out:number[],matrices:Float32Array,trunks:ReadonlyArray<readonly [number,number,number]>,originX:number,originZ:number,):void{const count=Math.floor(matrices.length / 16);for (let i=0;i < count;i++){const o=i * 16;const scale=Math.hypot(matrices[o],matrices[o + 1],matrices[o + 2]);if (!(scale > 0.01)) continue;const ix=originX + matrices[o + 12];const iz=originZ + matrices[o + 14];const m0=matrices[o];const m2=matrices[o + 2];const m8=matrices[o + 8];const m10=matrices[o + 10];for (let t=0;t < trunks.length;t++){const [lx,lz,lr]=trunks[t];out.push(ix + lx * m0 + lz * m8,iz + lx * m2 + lz * m10,Math.max(0.22,lr * scale),);}}}
 /** * Bộ giải va chạm thân cây đa trụ (spruce + pine) đồng bộ 100% với ma trận render từ WASM & Go Server. */
 export class ChunkTreeCollider{private readonly chunkSize:number;private readonly isChunkLocal:boolean;private readonly getSeed:()=>number;private readonly buildProps:(cx:number,cz:number)=>void;private readonly takeMatrices:(layerId:number)=>Float32Array;private readonly cache=new Map<string,Float64Array>();private lastSeed=Number.NaN;constructor(getSeed:()=>number,buildProps:(cx:number,cz:number)=>void,takeMatrices:(layerId:number)=>Float32Array,isChunkLocal:boolean,){this.chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;this.getSeed=getSeed;this.buildProps=buildProps;this.takeMatrices=takeMatrices;this.isChunkLocal=isChunkLocal;}
@@ -1367,10 +1463,17 @@ this.buildProps(cx,cz);const spruceMats=this.takeMatrices(2);const pineMats=this
 if (pineMats.length>=16){appendTrunksFromMatrices(flat,pineMats,PINE_TRUNKS,ox,oz);}
 const arr=new Float64Array(flat);if (this.cache.size>=MAX_CACHED_CHUNKS){const oldest=this.cache.keys().next().value;if (oldest!==undefined) this.cache.delete(oldest);}
 this.cache.set(key,arr);return arr;}
-public resolve(xIn:number,zIn:number,entityRadius:number,outXZ:Float64Array,):boolean{let x=xIn;let z=zIn;let pushedAny=false;const cx=Math.floor(x / this.chunkSize);const cz=Math.floor(z / this.chunkSize);for (let pass=0;pass < 3;pass++){for (let dz=-1;dz<=1;dz++){for (let dx=-1;dx<=1;dx++){const trunks=this.getChunkTrunks(cx + dx,cz + dz);for (let i=0;i < trunks.length;i+=3){const odx=x - trunks[i];const odz=z - trunks[i + 1];const minDist=trunks[i + 2] + entityRadius;const distSq=odx * odx + odz * odz;if (distSq < minDist * minDist){pushedAny=true;if (distSq < 1e-6){x+=minDist;} else{const dist=Math.sqrt(distSq);const push=minDist - dist;x+=(odx / dist) * push;z+=(odz / dist) * push;}}}}}}
+public resolve(xIn:number,zIn:number,entityRadius:number,outXZ:Float64Array,):boolean{let x=xIn;let z=zIn;let pushedAny=false;const cx=Math.floor(x / this.chunkSize);const cz=Math.floor(z / this.chunkSize);for (let pass=0;pass < 3;pass++){for (let dz=-1;dz<=1;dz++){for (let dx=-1;dx<=1;dx++){const trunks=this.getChunkTrunks(cx + dx,cz + dz);for (let i=0;i < trunks.length;i+=3){const tr=trunks[i + 2];if (tr<=0.55&&tr < entityRadius * 0.55) continue;const odx=x - trunks[i];const odz=z - trunks[i + 1];const minDist=tr + entityRadius;const distSq=odx * odx + odz * odz;if (distSq < minDist * minDist){pushedAny=true;if (distSq < 1e-6){x+=minDist;} else{const dist=Math.sqrt(distSq);const push=minDist - dist;x+=(odx / dist) * push;z+=(odz / dist) * push;}}}}}}
+outXZ[0]=x;outXZ[1]=z;return pushedAny;}}
+export class BroadleafTreeCollider{private readonly chunkSize:number;private readonly getSeed:()=>number;private readonly getTerrainHeight:(x:number,z:number)=>number;private readonly sampleBiomeId:(x:number,z:number)=>number;private readonly cache=new Map<string,Float64Array>();private lastSeed=Number.NaN;constructor(getSeed:()=>number,getTerrainHeight:(x:number,z:number)=>number,sampleBiomeId:(x:number,z:number)=>number,){this.chunkSize=WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize :64;this.getSeed=getSeed;this.getTerrainHeight=getTerrainHeight;this.sampleBiomeId=sampleBiomeId;}
+private getChunkTrunks(cx:number,cz:number):Float64Array{const seed=this.getSeed();if (seed!==this.lastSeed){this.cache.clear();this.lastSeed=seed;}
+const key=`${cx},${cz}`;const cached=this.cache.get(key);if (cached){this.cache.delete(key);this.cache.set(key,cached);return cached;}
+const{trunks}=generateBroadleafTreesForChunk(cx,cz,seed,true,this.getTerrainHeight,this.sampleBiomeId,);if (this.cache.size>=MAX_CACHED_CHUNKS){const oldest=this.cache.keys().next().value;if (oldest!==undefined) this.cache.delete(oldest);}
+this.cache.set(key,trunks);return trunks;}
+public resolve(xIn:number,zIn:number,entityRadius:number,outXZ:Float64Array,):boolean{let x=xIn;let z=zIn;let pushedAny=false;const cx=Math.floor(x / this.chunkSize);const cz=Math.floor(z / this.chunkSize);for (let pass=0;pass < 2;pass++){for (let dz=-1;dz<=1;dz++){for (let dx=-1;dx<=1;dx++){const trunks=this.getChunkTrunks(cx + dx,cz + dz);for (let i=0;i < trunks.length;i+=3){const tr=trunks[i + 2];if (tr<=0.55&&tr < entityRadius * 0.55) continue;const odx=x - trunks[i];const odz=z - trunks[i + 1];const minDist=tr + entityRadius;const distSq=odx * odx + odz * odz;if (distSq < minDist * minDist){pushedAny=true;if (distSq < 1e-6){x+=minDist;} else{const dist=Math.sqrt(distSq);const push=minDist - dist;x+=(odx / dist) * push;z+=(odz / dist) * push;}}}}}}
 outXZ[0]=x;outXZ[1]=z;return pushedAny;}}
 ```
-### `client_v2/web/src/engine/world/treeImpostorBaker.ts` | 9420B | 2026-12-04 22:13:41
+### `web/src/engine/world/treeImpostorBaker.ts` | 9420B | 2026-12-04 22:13:41
 ```typescript
 import * as THREE from "three";import{atan,attribute,cameraPosition,clamp,dot,float,floor,fract,length,max,mix,mod,modelPosition,normalWorld,positionLocal,select,texture,uniform,uv,varying,vec2,vec3,} from "three/tsl";import{MeshBasicNodeMaterial} from "three/webgpu";import type{GameRenderer} from "../rendererFactory";export interface PropMaterialSource{readonly color:THREE.Color;readonly map:THREE.Texture | null;readonly side:THREE.Side;readonly alphaTest:number;}
 export interface ImpostorSourcePart{geometry:THREE.BufferGeometry;material:PropMaterialSource;}
@@ -1388,7 +1491,7 @@ bakeScene.add(cellGroup);}
 const atlasW=ATLAS_COLS * CELL_SIZE;const atlasH=ATLAS_ROWS * CELL_SIZE;const rt=new THREE.RenderTarget(atlasW,atlasH,{minFilter:THREE.LinearFilter,magFilter:THREE.LinearFilter,format:THREE.RGBAFormat,generateMipmaps:false,depthBuffer:true,});rt.texture.colorSpace=THREE.LinearSRGBColorSpace;const halfW=ATLAS_COLS * cellW * 0.5;const halfH=ATLAS_ROWS * cellH * 0.5;const cam=new THREE.OrthographicCamera(-halfW,halfW,halfH,-halfH,0.1,radiusXZ * 10 + 10,);cam.position.set(0,0,radiusXZ * 4 + 2);cam.lookAt(0,0,0);cam.updateMatrixWorld();const prevTarget=renderer.getRenderTarget();const prevClearColor=new THREE.Color();renderer.getClearColor(prevClearColor);const prevClearAlpha=renderer.getClearAlpha();const prevShadow=renderer.shadowMap.enabled;const prevTone=renderer.toneMapping;const prevAutoClear=renderer.autoClear;renderer.shadowMap.enabled=false;renderer.toneMapping=THREE.NoToneMapping;renderer.autoClear=true;renderer.setRenderTarget(rt);renderer.setClearColor(0x000000,0);renderer.render(bakeScene,cam);renderer.setRenderTarget(prevTarget);renderer.setClearColor(prevClearColor,prevClearAlpha);renderer.shadowMap.enabled=prevShadow;renderer.toneMapping=prevTone;renderer.autoClear=prevAutoClear;for (const m of bakeMats) m.dispose();// Dựng vật liệu Billboard 8 góc nhìn bằng TSL (cắt sạch nền bằng cả alpha lẫn color-key)
 const uLightTint=uniform(new THREE.Color(1,1,1));const aPosScale=attribute("aInstPosScale","vec4");const aFwdScaleY=attribute("aInstFwdScaleY","vec3");const instPos=aPosScale.xyz;const scaleX=aPosScale.w;const instFwd=aFwdScaleY.xy;const scaleY=aFwdScaleY.z;const worldInstPos=modelPosition.add(instPos);const toCamRaw=vec2(cameraPosition.x.sub(worldInstPos.x),cameraPosition.z.sub(worldInstPos.z),);const distToCam=length(toCamRaw);const toCam=toCamRaw.div(max(distToCam,float(0.001)));const billRight=vec3(toCam.y,float(0.0),toCam.x.negate());const instRight=vec2(instFwd.y,instFwd.x.negate());const angle=atan(dot(toCam,instRight),dot(toCam,instFwd));const normA=fract(angle.div(6.2831853).add(1.0625));const slice=floor(normA.mul(8.0));const col=mod(slice,4.0);const row=floor(slice.mul(0.25));const baseUv=uv();const safeU=clamp(baseUv.x,0.004,0.996);const safeV=clamp(baseUv.y,0.004,0.996);const atlasV=float(1.0).sub(row.add(safeV).mul(0.5));const atlasUv=varying(vec2(col.add(safeU).mul(0.25),atlasV));const texSample=texture(rt.texture,atlasUv);const maxRgb=max(texSample.r,max(texSample.g,texSample.b));const hasTree=maxRgb.greaterThan(0.015);const maskAlpha=select(hasTree,texSample.a,float(0.0));const material=new MeshBasicNodeMaterial({side:THREE.DoubleSide,alphaTest:0.42,fog:true,toneMapped:true,});material.positionNode=instPos.add(billRight.mul(positionLocal.x.mul(scaleX))).add(vec3(float(0.0),positionLocal.y.mul(scaleY),float(0.0)));material.colorNode=texSample.rgb.mul(uLightTint);material.opacityNode=maskAlpha;const baseQuad=new THREE.PlaneGeometry(cellW,cellH);baseQuad.translate(0,centerY,0);return{width:cellW,height:cellH,centerY,material,lightTintUniform:uLightTint,renderTarget:rt,baseQuad};}
 ```
-### `client_v2/web/src/engine/world/waterMaterial.ts` | 8227B | 2026-12-04 15:19:19
+### `web/src/engine/world/waterMaterial.ts` | 8227B | 2026-12-04 15:19:19
 ```typescript
 import * as THREE from "three";import{attribute,cameraPosition,clamp,cos,dot,float,length,max,mix,positionLocal,positionWorld,pow,sin,smoothstep,uniform,uv,vec2,vec3,} from "three/tsl";import{MeshBasicNodeMaterial,type Node} from "three/webgpu";import{floatingOrigin} from "../floatingOrigin";export interface WaterMaterialBundle{readonly material:MeshBasicNodeMaterial;readonly uTime:{value:number};readonly uStorm:{value:number};readonly uDayFactor:{value:number};readonly uDeepColor:{value:THREE.Color};readonly uShallowColor:{value:THREE.Color};readonly uSkyColor:{value:THREE.Color};readonly uSunColor:{value:THREE.Color};readonly uSunDir:{value:THREE.Vector3};}
 /** Tạo đĩa mặt nước chia vòng đồng tâm nằm sẵn trên mặt phẳng XZ (cho map đảo cố định). */
@@ -1406,7 +1509,7 @@ export function createTslWaterMaterial():WaterMaterialBundle{return buildWaterMa
 /** * NodeMaterial TSL cho Water Chunk vô hạn: nối sóng liên tục qua biên chunk 64m bằng `uOriginOffset` * và vẽ sắc độ nông/sâu + bọt ven bờ động dựa trên attribute `aWaterDepth = waterLevel - terrainY`. */
 export function createInfiniteWaterMaterial(uOriginOffset:typeof floatingOrigin.uOriginOffset=floatingOrigin.uOriginOffset,):WaterMaterialBundle{return buildWaterMaterial(({uTime,uDeepColor,uShallowColor})=>{const worldX=positionWorld.x.add(uOriginOffset.x);const worldZ=positionWorld.z.add(uOriginOffset.y);const depth=max(attribute("aWaterDepth","float"),float(0.0));const shoreDamp=smoothstep(0.0,0.6,depth);const depthT=smoothstep(0.8,3.5,depth);const waterBase=mix(uShallowColor,uDeepColor,depthT);const foamIn=smoothstep(0.01,0.14,depth);const foamOut=float(1.0).sub(smoothstep(0.3,0.75,depth));const foamWave=sin(depth.mul(16.0).sub(uTime.mul(2.8)).add(worldX.mul(0.28)).add(worldZ.mul(0.22)),).mul(0.5).add(0.5);return{worldX,worldZ,shoreDamp,waterBase,foamMask:foamIn.mul(foamOut).mul(float(0.35).add(foamWave.mul(0.65))),edgeAlpha:smoothstep(0.02,0.55,depth),deepMinAlpha:0.86,deepMaxAlpha:0.95,};});}
 ```
-### `client_v2/web/src/engine/world/waterSystem.ts` | 10236B | 2026-12-04 22:18:16
+### `web/src/engine/world/waterSystem.ts` | 10236B | 2026-12-04 22:18:16
 ```typescript
 import * as THREE from "three";import{WORLD_CONFIG} from "../../config/world";import{floatingOrigin} from "../floatingOrigin";import type{IWorldMathEngine} from "../wasmBridge";import type{ActiveChunkMeta} from "./terrainChunks";import{createInfiniteWaterMaterial,createTslWaterMaterial,createWaterDiscGeometry,type WaterMaterialBundle,} from "./waterMaterial";const WATER_SEGS=16;const WATER_ROW=WATER_SEGS + 1;const WATER_VERTS=WATER_ROW * WATER_ROW;interface WaterChunkSlot{cx:number;cz:number;mesh:THREE.Mesh;depthAttr:THREE.BufferAttribute;}
 interface SharedChunkBuffers{posAttr:THREE.BufferAttribute;uvAttr:THREE.BufferAttribute;indexAttr:THREE.BufferAttribute;box:THREE.Box3;sphere:THREE.Sphere;}
@@ -1433,7 +1536,7 @@ const b=this.bundle;b.uTime.value=elapsed;b.uStorm.value=storm;b.uDayFactor.valu
 b.uDeepColor.value.setRGB(dR,dG,dB);b.uShallowColor.value.setRGB(sR,sG,sB);}
 public dispose(scene:THREE.Scene):void{scene.remove(this.group);this.activeChunks.clear();this.freePool.length=0;for (const g of this.geometries) g.dispose();this.geometries.length=0;this.bundle.material.dispose();}}
 ```
-### `client_v2/web/src/engine/world/worldManager.ts` | 7360B | 2026-12-04 23:43:56
+### `web/src/engine/world/worldManager.ts` | 7360B | 2026-12-04 23:43:56
 ```typescript
 import * as THREE from "three";import type{GLTFLoader} from "three/examples/jsm/loaders/GLTFLoader.js";import type{KTX2Loader} from "three/examples/jsm/loaders/KTX2Loader.js";import{localEngineMutable} from "../../store/mutableCache";import type{GraphicsQuality,WeatherType} from "../../types";import{floatingOrigin} from "../floatingOrigin";import type{GameRenderer} from "../rendererFactory";import type{IWorldMathEngine} from "../wasmBridge";import{setWorkerWorldSeed} from "../workers/wasmWorkerClient";import{AtmosphereSystem} from "./atmosphereSystem";import{type CloudShadowUniforms,createCloudShadowUniforms,updateCloudShadows,} from "./cloudShadows";import{InteractiveGrassSystem} from "./grassSystem";import{NightFirefliesSystem} from "./nightFireflies";import{ProceduralSkyIbl} from "./proceduralIbl";import{PropInstancer} from "./propInstancer";import{syncFoliageNightLift} from "./propLayerBuilder";import{ShadowCascadeSystem} from "./shadowCascades";import{TerrainChunkSystem} from "./terrainChunks";import{WaterSystem} from "./waterSystem";export class WorldManager{private readonly scene:THREE.Scene;private readonly math:IWorldMathEngine;private readonly shadows:ShadowCascadeSystem;private readonly terrain:TerrainChunkSystem;private readonly water:WaterSystem;private readonly atmosphere:AtmosphereSystem;private readonly props:PropInstancer;private readonly grass:InteractiveGrassSystem;private readonly fireflies:NightFirefliesSystem;private readonly ibl:ProceduralSkyIbl;private readonly cloudUniforms:CloudShadowUniforms;private readonly renderFocusBuf=new THREE.Vector3();private lastWorldSeed:number;private currentQuality:GraphicsQuality;constructor(scene:THREE.Scene,math:IWorldMathEngine,loader:GLTFLoader,ktx2Loader:KTX2Loader,camera:THREE.PerspectiveCamera,renderer:GameRenderer,initialQuality:GraphicsQuality,){this.scene=scene;this.math=math;this.currentQuality=initialQuality;this.lastWorldSeed=localEngineMutable.worldSeed;this.math.set_world_seed(this.lastWorldSeed);void setWorkerWorldSeed(this.lastWorldSeed);this.shadows=new ShadowCascadeSystem(scene,camera,initialQuality);this.cloudUniforms=createCloudShadowUniforms();this.props=new PropInstancer(scene,math,loader,renderer,initialQuality,(cx,cz)=>this.terrain.hasActiveChunk(cx,cz),);this.terrain=new TerrainChunkSystem(scene,math,ktx2Loader,initialQuality,{shouldIncludeProps:(cx,cz,dist)=>dist<=this.props.getPropRadius(this.currentQuality)&&!this.props.hasChunkProps(cx,cz),onChunkPropsReady:(cx,cz,layers,isChunkLocal)=>this.props.ingestChunkProps(cx,cz,layers,isChunkLocal),onChunkMounted:()=>this.props.markDirty(),},this.cloudUniforms,);this.water=new WaterSystem(scene,math);this.atmosphere=new AtmosphereSystem(scene);this.ibl=new ProceduralSkyIbl(scene,renderer);this.grass=new InteractiveGrassSystem(scene,math,this.cloudUniforms);this.fireflies=new NightFirefliesSystem(scene,math);}
 public startPropLoading():void{this.props.startLoadingLayers();}
@@ -1445,49 +1548,65 @@ this.math.set_world_seed(this.lastWorldSeed);void setWorkerWorldSeed(this.lastWo
 this.terrain.update(worldFocusPos,quality,this.shadows.maxFar);this.renderFocusBuf.set(worldFocusPos.x - floatingOrigin.originX,worldFocusPos.y,worldFocusPos.z - floatingOrigin.originZ,);this.atmosphere.update(dt,elapsed,this.renderFocusBuf,camera,this.shadows,worldTime,weather,quality,brightness,nightVision,myModel,renderer,);updateCloudShadows(this.cloudUniforms,elapsed,weather,this.atmosphere.dayFactor,dt,);this.water.update(elapsed,this.atmosphere.dayFactor,this.atmosphere.stormBlend,this.atmosphere.nvStrength,this.atmosphere.skyHorizonColor,this.atmosphere.sunLightColor,this.atmosphere.sunDirection,this.terrain.getActiveChunkMeta(),this.terrain.activeVersion,this.atmosphere.effectiveFogEnd,worldFocusPos,);this.ibl.update(quality,this.atmosphere.dayFactor,this.atmosphere.stormBlend,nightVision,this.atmosphere.skyHorizonColor,this.atmosphere.skyZenithColor,this.atmosphere.sunLightColor,this.atmosphere.sunDirection,elapsed,);this.props.syncImpostorLighting(this.atmosphere.impostorLightTint);syncFoliageNightLift(this.atmosphere.dayFactor,this.atmosphere.nvStrength,);this.props.update(camera,worldFocusPos,quality,this.atmosphere.effectiveFogEnd,);this.grass.update(elapsed,worldFocusPos,camera,weather,quality,this.atmosphere.impostorLightTint,);this.fireflies.update(elapsed,worldFocusPos,camera,this.atmosphere.dayFactor,this.atmosphere.stormBlend,quality,);}
 public dispose():void{this.terrain.dispose(this.scene);this.water.dispose(this.scene);this.ibl.dispose();this.atmosphere.dispose();this.props.dispose();this.grass.dispose();this.fireflies.dispose();this.shadows.dispose();}}
 ```
-### `client_v2/web/src/features/chat/ChatBox.tsx` | 4450B | 2026-11-29 23:00:24
+### `web/src/features/chat/ChatBox.tsx` | 4450B | 2026-11-29 23:00:24
 ```tsx
 import React,{useEffect,useRef,useState} from "react";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";export const ChatBox:React.FC=()=>{const chatMessages=useGameStore((s)=>s.chatMessages);const isChatVisible=useGameStore((s)=>s.isChatVisible);const isChatOpen=useGameStore((s)=>s.isChatOpen);const setChatOpen=useGameStore((s)=>s.setChatOpen);const [text,setText]=useState("");const inputRef=useRef<HTMLInputElement>(null);const listRef=useRef<HTMLDivElement>(null);useEffect(()=>{if (isChatOpen&&inputRef.current){inputRef.current.focus();}},[isChatOpen]);useEffect(()=>{if (listRef.current){listRef.current.scrollTop=listRef.current.scrollHeight;}},[chatMessages]);if (!isChatVisible) return null;const closeChat=()=>{inputRef.current?.blur();setChatOpen(false);};const handleSubmit=(e:React.FormEvent)=>{e.preventDefault();const trimmed=text.trim();if (trimmed){ipcSocket.sendChat(trimmed);setText("");}
 closeChat();};const handleKeyDown=(e:React.KeyboardEvent<HTMLInputElement>)=>{e.stopPropagation();if (e.key==="Escape"){closeChat();}};return (<div style={{position:"absolute",top:"64px",right:"16px",width:"min(300px, calc(100vw - 32px))",pointerEvents:"auto",display:"flex",flexDirection:"column",gap:"6px",}}><div ref={listRef} style={{maxHeight:"155px",overflowY:"auto",background:isChatOpen ? "rgba(15, 23, 42, 0.90)" :"rgba(15, 23, 42, 0.58)",borderRadius:"10px",padding:"8px 12px",display:"flex",flexDirection:"column",gap:"4px",fontSize:"11.5px",border:"1px solid rgba(255,255,255,0.12)",boxShadow:"0 4px 16px rgba(0,0,0,0.35)",}}>{chatMessages.length===0 ? (<div style={{color:"#cbd5e1",fontSize:"11px"}}>💬 Nhấn <b>[Enter]</b> để chat cùng phòng LAN / Online.</div>) :(chatMessages.map((m)=>(<div key={m.id} style={{lineHeight:1.35,wordBreak:"break-word"}}>{m.isSystem ? (<span style={{color:"#fde047",fontWeight:600}}>{m.text}</span>) :(<><span style={{color:"#34d399",fontWeight:700}}>{m.sender}:{" "}</span><span style={{color:"#f8fafc"}}>{m.text}</span></>)}</div>)))}</div>{isChatOpen ? (<form onSubmit={handleSubmit}><input ref={inputRef} type="text" value={text} onChange={(e)=>setText(e.target.value)} onKeyDown={handleKeyDown} onBlur={closeChat} placeholder="Nhập tin nhắn (Enter gửi, Esc thoát)..." maxLength={140} style={{width:"100%",padding:"8px 10px",background:"rgba(15, 23, 42, 0.96)",border:"1px solid #10b981",borderRadius:"8px",color:"#fff",fontSize:"12px",outline:"none",}}/></form>) :(<button onClick={(e)=>{e.currentTarget.blur();setChatOpen(true);}} style={{alignSelf:"flex-end",background:"rgba(15, 23, 42, 0.78)",border:"1px solid rgba(255,255,255,0.15)",borderRadius:"7px",padding:"4px 10px",color:"#cbd5e1",fontSize:"10.5px",cursor:"pointer",}}>💬 Nhấn [Enter] để Chat</button>)}</div>);};
 ```
-### `client_v2/web/src/features/leaderboard/LeaderboardModal.tsx` | 8636B | 2026-11-27 00:20:00
+### `web/src/features/leaderboard/LeaderboardModal.tsx` | 9251B | 2026-12-12 14:59:01
 ```tsx
-import React from "react";import{createPortal} from "react-dom";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{playersMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";export const LeaderboardModal:React.FC=()=>{const showLeaderboard=useGameStore((s)=>s.showLeaderboard);const setShowLeaderboard=useGameStore((s)=>s.setShowLeaderboard);const myId=useGameStore((s)=>s.myId);const myPackId=useGameStore((s)=>s.packId);const selectedModel=useGameStore((s)=>s.selectedModel);const playerIds=useGameStore((s)=>s.playerIds);if (!showLeaderboard||typeof document==="undefined") return null;const myDiet=getDinoSpec(selectedModel).diet;const list=playerIds.map((id)=>playersMutable[id]).filter(Boolean).sort((a,b)=>{if (Boolean(a.isAi)!==Boolean(b.isAi)) return a.isAi ? 1 :-1;const killDiff=(b.kills||0) - (a.kills||0);if (killDiff!==0) return killDiff;return (b.growth||0) - (a.growth||0);});return createPortal(<div onMouseDown={(e)=>e.stopPropagation()} onClick={()=>setShowLeaderboard(false)} style={{position:"fixed",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(2, 6, 23, 0.58)",pointerEvents:"auto",zIndex:900,}}><div onClick={(e)=>e.stopPropagation()} style={{width:"min(650px, 94vw)",maxHeight:"76vh",overflowY:"auto",background:"var(--bg-panel-solid)",border:"1px solid var(--border-emerald)",borderRadius:"14px",padding:"16px 20px",boxShadow:"var(--shadow-modal)",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"12px",gap:"8px",flexWrap:"wrap",}}><span style={{fontSize:"15px",fontWeight:800,color:"#4ade80"}}>🏆 BẢNG SINH TỒN &amp;BẦY ĐÀN ({list.length})</span><div style={{display:"flex",alignItems:"center",gap:"8px"}}>{myPackId&&(<button onClick={()=>ipcSocket.sendPackLeave()} style={{background:"rgba(239, 68, 68, 0.22)",border:"1px solid rgba(239, 68, 68, 0.55)",color:"#fca5a5",padding:"4px 10px",borderRadius:"6px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>🚪 Rời Bầy Đàn</button>)}<button onClick={()=>setShowLeaderboard(false)} style={{background:"#1e293b",border:"1px solid rgba(255,255,255,0.16)",color:"#cbd5e1",padding:"4px 10px",borderRadius:"6px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>Đóng [Tab]</button></div></div><table style={{width:"100%",borderCollapse:"collapse",fontSize:"12px",}}><thead><tr style={{color:"#94a3b8",borderBottom:"1px solid rgba(255,255,255,0.12)",}}><th style={{textAlign:"left",padding:"6px 4px"}}>Tên</th><th style={{textAlign:"left",padding:"6px 4px"}}>Loài</th><th style={{textAlign:"right",padding:"6px 4px"}}>Lớn</th><th style={{textAlign:"right",padding:"6px 4px"}}>HP</th><th style={{textAlign:"right",padding:"6px 4px"}}>Hạ gục</th><th style={{textAlign:"right",padding:"6px 4px"}}>Bầy đàn</th></tr></thead><tbody>{list.map((p)=>{const isMe=p.id===myId;const spec=getDinoSpec(p.model);const isSamePack=Boolean(!p.isAi&&myPackId&&p.packId===myPackId,);const canInvite=!isMe&&!p.isAi&&!isSamePack&&(p.diet||spec.diet)===myDiet;return (<tr key={p.id} style={{background:isMe ? "rgba(16, 185, 129, 0.16)" :isSamePack ? "rgba(56, 189, 248, 0.14)" :"transparent",borderBottom:"1px solid rgba(255,255,255,0.06)",}}><td style={{padding:"7px 4px",fontWeight:isMe||isSamePack ? 800 :600,color:isMe ? "#4ade80" :isSamePack ? "#7dd3fc" :"#f8fafc",}}>{p.isAi ? "🤖 " :isSamePack ? "🐾 " :"🦖 "} {p.name} {p.isResting ? " 💤" :""}</td><td style={{padding:"7px 4px",color:"#cbd5e1"}}>{spec.icon}{spec.name}</td><td style={{padding:"7px 4px",textAlign:"right",color:"#fde047",fontWeight:700,}}>{Math.round((p.growth||0.45) * 100)}%</td><td style={{padding:"7px 4px",textAlign:"right",color:"#fca5a5",}}>{Math.round(p.hp||0)}/{p.maxHp||100}</td><td style={{padding:"7px 4px",textAlign:"right",color:"#f87171",fontWeight:800,}}>{p.kills||0}</td><td style={{padding:"7px 4px",textAlign:"right"}}>{isSamePack ? (<span style={{color:"#38bdf8",fontSize:"11px",fontWeight:800,}}>Đồng đội</span>) :canInvite ? (<button onClick={()=>ipcSocket.sendPackInvite(p.id)} style={{background:"rgba(14, 165, 233, 0.25)",border:"1px solid #38bdf8",color:"#7dd3fc",padding:"3px 8px",borderRadius:"5px",fontSize:"10.5px",fontWeight:700,cursor:"pointer",}}>+ Mời</button>) :(<span style={{color:"#475569",fontSize:"11px"}}>—</span>)}</td></tr>);})}</tbody></table></div></div>,document.body,);};
+import React from "react";import{createPortal} from "react-dom";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{playersMutable,rosterMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";export const LeaderboardModal:React.FC=()=>{const showLeaderboard=useGameStore((s)=>s.showLeaderboard);if (!showLeaderboard||typeof document==="undefined") return null;return <LeaderboardContent/>;};const LeaderboardContent:React.FC=()=>{const setShowLeaderboard=useGameStore((s)=>s.setShowLeaderboard);const myId=useGameStore((s)=>s.myId);const myPackId=useGameStore((s)=>s.packId);const selectedModel=useGameStore((s)=>s.selectedModel);const playerIds=useGameStore((s)=>s.playerIds);const rosterVersion=useGameStore((s)=>s.rosterVersion);void rosterVersion;const myDiet=getDinoSpec(selectedModel).diet;const merged=new Map< string,{id:string;name:string;model?:string;diet?:string;growth?:number;hp?:number;maxHp?:number;kills?:number;isAi?:boolean;isResting?:boolean;packId?:string;}>();for (const r of rosterMutable.list){merged.set(r.id,r);}
+for (const id of playerIds){const p=playersMutable[id];if (p) merged.set(id,p);}
+const list=Array.from(merged.values()).sort((a,b)=>{if (Boolean(a.isAi)!==Boolean(b.isAi)) return a.isAi ? 1 :-1;const killDiff=(b.kills||0) - (a.kills||0);if (killDiff!==0) return killDiff;return (b.growth||0) - (a.growth||0);});return createPortal(<div onMouseDown={(e)=>e.stopPropagation()} onClick={()=>setShowLeaderboard(false)} style={{position:"fixed",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"rgba(2, 6, 23, 0.58)",pointerEvents:"auto",zIndex:900,}}><div onClick={(e)=>e.stopPropagation()} style={{width:"min(650px, 94vw)",maxHeight:"76vh",overflowY:"auto",background:"var(--bg-panel-solid)",border:"1px solid var(--border-emerald)",borderRadius:"14px",padding:"16px 20px",boxShadow:"var(--shadow-modal)",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"12px",gap:"8px",flexWrap:"wrap",}}><span style={{fontSize:"15px",fontWeight:800,color:"#4ade80"}}>🏆 BẢNG SINH TỒN &amp;BẦY ĐÀN ({list.length})</span><div style={{display:"flex",alignItems:"center",gap:"8px"}}>{myPackId&&(<button onClick={()=>ipcSocket.sendPackLeave()} style={{background:"rgba(239, 68, 68, 0.22)",border:"1px solid rgba(239, 68, 68, 0.55)",color:"#fca5a5",padding:"4px 10px",borderRadius:"6px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>🚪 Rời Bầy Đàn</button>)}<button onClick={()=>setShowLeaderboard(false)} style={{background:"#1e293b",border:"1px solid rgba(255,255,255,0.16)",color:"#cbd5e1",padding:"4px 10px",borderRadius:"6px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>Đóng [Tab]</button></div></div><table style={{width:"100%",borderCollapse:"collapse",fontSize:"12px",}}><thead><tr style={{color:"#94a3b8",borderBottom:"1px solid rgba(255,255,255,0.12)",}}><th style={{textAlign:"left",padding:"6px 4px"}}>Tên</th><th style={{textAlign:"left",padding:"6px 4px"}}>Loài</th><th style={{textAlign:"right",padding:"6px 4px"}}>Lớn</th><th style={{textAlign:"right",padding:"6px 4px"}}>HP</th><th style={{textAlign:"right",padding:"6px 4px"}}>Hạ gục</th><th style={{textAlign:"right",padding:"6px 4px"}}>Bầy đàn</th></tr></thead><tbody>{list.map((p)=>{const isMe=p.id===myId;const spec=getDinoSpec(p.model);const isSamePack=Boolean(!p.isAi&&myPackId&&p.packId===myPackId,);const canInvite=!isMe&&!p.isAi&&!isSamePack&&(p.diet||spec.diet)===myDiet;return (<tr key={p.id} style={{background:isMe ? "rgba(16, 185, 129, 0.16)" :isSamePack ? "rgba(56, 189, 248, 0.14)" :"transparent",borderBottom:"1px solid rgba(255,255,255,0.06)",}}><td style={{padding:"7px 4px",fontWeight:isMe||isSamePack ? 800 :600,color:isMe ? "#4ade80" :isSamePack ? "#7dd3fc" :"#f8fafc",}}>{p.isAi ? "🤖 " :isSamePack ? "🐾 " :"🦖 "} {p.name} {p.isResting ? " 💤" :""}</td><td style={{padding:"7px 4px",color:"#cbd5e1"}}>{spec.icon}{spec.name}</td><td style={{padding:"7px 4px",textAlign:"right",color:"#fde047",fontWeight:700,}}>{Math.round((p.growth||0.45) * 100)}%</td><td style={{padding:"7px 4px",textAlign:"right",color:"#fca5a5",}}>{Math.round(p.hp||0)}/{p.maxHp||100}</td><td style={{padding:"7px 4px",textAlign:"right",color:"#f87171",fontWeight:800,}}>{p.kills||0}</td><td style={{padding:"7px 4px",textAlign:"right"}}>{isSamePack ? (<span style={{color:"#38bdf8",fontSize:"11px",fontWeight:800,}}>Đồng đội</span>) :canInvite ? (<button onClick={()=>ipcSocket.sendPackInvite(p.id)} style={{background:"rgba(14, 165, 233, 0.25)",border:"1px solid #38bdf8",color:"#7dd3fc",padding:"3px 8px",borderRadius:"5px",fontSize:"10.5px",fontWeight:700,cursor:"pointer",}}>+ Mời</button>) :(<span style={{color:"#475569",fontSize:"11px"}}>—</span>)}</td></tr>);})}</tbody></table></div></div>,document.body,);};
 ```
-### `client_v2/web/src/features/login/LoginScreen.tsx` | 11604B | 2026-12-04 23:20:39
+### `web/src/features/login/GeneWarehouseBar.tsx` | 7518B | 2026-12-12 14:47:32
 ```tsx
-import React,{useEffect,useState} from "react";import{DINO_LIST} from "../../config/species";import{preloadSpecies} from "../../engine/entities/dinoMaterials";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";import type{DinoModelType} from "../../types";export const LoginScreen:React.FC=()=>{const serverConnected=useGameStore((s)=>s.serverConnected);const myName=useGameStore((s)=>s.myName);const selectedModel=useGameStore((s)=>s.selectedModel);const setMyName=useGameStore((s)=>s.setMyName);const setSelectedModel=useGameStore((s)=>s.setSelectedModel);const [nameInput,setNameInput]=useState(myName||"Apex Predator");const [submitting,setSubmitting]=useState(false);useEffect(()=>{void preloadSpecies(selectedModel);},[selectedModel]);const handleStartGame=(e:React.FormEvent)=>{e.preventDefault();if (!serverConnected||submitting) return;const trimmed=nameInput.trim()||"Wild Raptor";setMyName(trimmed);setSubmitting(true);ipcSocket.join(trimmed,selectedModel);window.setTimeout(()=>setSubmitting(false),1500);};return (<div style={{position:"fixed",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"radial-gradient(circle at center, rgba(17,24,39,0.58) 0%, rgba(3,7,18,0.82) 100%)",color:"#f3f4f6",zIndex:100,padding:"16px",}}><div style={{position:"relative",width:"100%",maxWidth:"740px",maxHeight:"94vh",display:"flex",flexDirection:"column",padding:"24px 26px",background:"var(--bg-panel-solid)",border:"1px solid var(--border-emerald)",borderRadius:"16px",boxShadow:"var(--shadow-modal)",textAlign:"center",}}><div style={{fontSize:"36px",lineHeight:1,marginBottom:"6px"}}>🦖</div><h1 style={{fontSize:"24px",fontWeight:900,letterSpacing:"2px",textTransform:"uppercase",margin:"0 0 4px 0",background:"linear-gradient(135deg, #4ade80 0%, #10b981 50%, #059669 100%)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",}}>Dino Isle 3D Web</h1><p style={{fontSize:"11px",color:"#9ca3af",margin:"0 0 12px 0",letterSpacing:"0.6px",}}>RUST WASM CORE + THREE.JS INSTANCED 3D ({DINO_LIST.length} LOÀI SẴN SÀNG)</p><div style={{display:"flex",justifyContent:"center",alignItems:"center",flexWrap:"wrap",gap:"8px",marginBottom:"16px",}}><StatusPill ok={serverConnected} okText={`Server Go (${ipcSocket.getUrl()}): Đã kết nối`} waitText={`Đang chờ Server Go (${ipcSocket.getUrl()})...`}/>{!serverConnected&&(<button type="button" onClick={()=>ipcSocket.reconnectNow()} style={{padding:"4px 10px",borderRadius:"9999px",border:"1px solid rgba(56, 189, 248, 0.5)",background:"rgba(14, 165, 233, 0.16)",color:"#7dd3fc",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>🔄 Kết nối lại</button>)}</div><form onSubmit={handleStartGame} style={{display:"flex",flexDirection:"column",minHeight:0}}><div style={{textAlign:"left",marginBottom:"14px"}}><label style={{display:"block",fontSize:"11px",fontWeight:700,textTransform:"uppercase",color:"#34d399",marginBottom:"8px",letterSpacing:"1px",}}>CHỌN LOÀI KHỦNG LONG</label><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(195px, 1fr))",gap:"10px",maxHeight:"260px",overflowY:"auto",paddingRight:"4px",}}>{DINO_LIST.map((dino)=>{const isSelected=selectedModel.toLowerCase()===dino.id.toLowerCase();const isHerb=dino.diet==="herbivore";return (<div key={dino.id} onClick={()=>setSelectedModel(dino.id as DinoModelType)} style={{background:isSelected ? "rgba(16, 185, 129, 0.16)" :"rgba(0, 0, 0, 0.42)",border:isSelected ? "2px solid #10b981" :"1px solid rgba(255, 255, 255, 0.1)",borderRadius:"10px",padding:"10px 12px",cursor:"pointer",transition:"all 0.15s ease",}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"5px",}}><span style={{fontSize:"20px"}}>{dino.icon}</span><span style={{fontSize:"9px",fontWeight:800,padding:"2px 5px",borderRadius:"4px",background:isHerb ? "rgba(34, 197, 94, 0.25)" :"rgba(249, 115, 22, 0.25)",color:isHerb ? "#86efac" :"#fdba74",}}>{dino.badge}</span></div><div style={{fontSize:"12px",fontWeight:700,color:isSelected ? "#4ade80" :"#f3f4f6",marginBottom:"3px",}}>{dino.name}</div><div style={{fontSize:"10px",color:"#9ca3af",lineHeight:1.35,marginBottom:"6px",}}>{dino.description}</div><div style={{display:"flex",justifyContent:"space-between",fontSize:"9.5px",fontWeight:700,color:"#cbd5e1",borderTop:"1px solid rgba(255,255,255,0.08)",paddingTop:"5px",}}><span style={{color:"#fca5a5"}}>❤️{dino.baseMaxHp}</span><span style={{color:"#fdba74"}}>⚔️{dino.biteDamage}</span><span style={{color:"#7dd3fc"}}>⚡{dino.special.name}</span></div></div>);})}</div></div><div style={{textAlign:"left",marginBottom:"16px"}}><label style={{display:"block",fontSize:"11px",fontWeight:600,textTransform:"uppercase",color:"#9ca3af",marginBottom:"6px",letterSpacing:"1px",}}>Tên Khủng Long (Player Name)</label><input type="text" value={nameInput} onChange={(e)=>setNameInput(e.target.value)} placeholder="Nhập tên khủng long..." maxLength={20} required style={{width:"100%",padding:"11px 14px",background:"rgba(0, 0, 0, 0.5)",border:"1px solid rgba(34, 197, 94, 0.4)",borderRadius:"8px",color:"#fff",fontSize:"14px",outline:"none",}}/></div><button type="submit" disabled={!serverConnected||submitting} style={{width:"100%",padding:"13px 20px",background:serverConnected ? "linear-gradient(135deg, #16a34a 0%, #15803d 100%)" :"rgba(51, 65, 85, 0.85)",border:"none",borderRadius:"8px",color:"#fff",fontSize:"15px",fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",cursor:serverConnected ? "pointer" :"not-allowed",boxShadow:serverConnected ? "0 4px 20px rgba(22, 163, 74, 0.4)" :"none",}}>{submitting ? "ĐANG VÀO ĐẢO..." :serverConnected ? "VÀO SINH TỒN (ENTER THE ISLE)" :"HÃY BẬT SERVER GO (:8080) TRƯỚC"}</button></form></div></div>);};const StatusPill:React.FC<{ok:boolean;okText:string;waitText:string;}>=({ok,okText,waitText})=>(<div style={{display:"inline-flex",alignItems:"center",gap:"7px",padding:"4px 12px",background:"rgba(0, 0, 0, 0.42)",border:"1px solid rgba(255, 255, 255, 0.08)",borderRadius:"9999px",fontSize:"11.5px",}}><span style={{width:"8px",height:"8px",borderRadius:"50%",background:ok ? "#22c55e" :"#eab308",}}/><span style={{color:ok ? "#86efac" :"#fde047"}}>{ok ? okText :waitText}</span></div>);
+import React,{useState} from "react";import{MUTATION_LABELS} from "../../config/genetics";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";const BASIC_SKINS=[{id:"forest_moss",name:"Rêu Rừng",hex:"#4d7c4f"},{id:"desert_gold",name:"Vàng Sa Mạc",hex:"#eab308"},{id:"obsidian_scale",name:"Vảy Hắc Diện",hex:"#334155"},{id:"crimson_ridge",name:"Sống Đỏ Thẫm",hex:"#dc2626"},];export const GeneWarehouseBar:React.FC<{accountKey:string}>=({accountKey})=>{const profile=useGameStore((s)=>s.profile);const profileNotice=useGameStore((s)=>s.profileNotice);const selectedSlot=useGameStore((s)=>s.selectedSlot);const selectedSkin=useGameStore((s)=>s.selectedSkin);const setSelectedSlot=useGameStore((s)=>s.setSelectedSlot);const setSelectedSkin=useGameStore((s)=>s.setSelectedSkin);const setSelectedModel=useGameStore((s)=>s.setSelectedModel);const serverConnected=useGameStore((s)=>s.serverConnected);const [shopOpen,setShopOpen]=useState(false);const maxSlots=profile?.maxSlots??3;const genePoints=profile?.genePoints??0;const slots=profile?.slots??[];const unlockedSkins=profile?.unlockedSkins??[];return (<div style={{background:"rgba(0, 0, 0, 0.35)",border:"1px solid rgba(56, 189, 248, 0.25)",borderRadius:"10px",padding:"10px 12px",marginBottom:"12px",textAlign:"left",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"8px",gap:"8px",}}><span style={{fontSize:"11px",fontWeight:800,color:"#7dd3fc"}}>🦴 KHO SLOT KHỦNG LONG ({slots.length}/{maxSlots})</span><div style={{display:"flex",alignItems:"center",gap:"8px"}}><span style={{fontSize:"11px",fontWeight:800,color:"#4ade80"}}>🧬{genePoints} DNA</span><button type="button" onClick={()=>setShopOpen((v)=>!v)} style={{padding:"3px 9px",borderRadius:"6px",border:"1px solid rgba(74, 222, 128, 0.45)",background:shopOpen ? "rgba(16, 185, 129, 0.28)" :"rgba(16, 185, 129, 0.14)",color:"#86efac",fontSize:"10.5px",fontWeight:700,cursor:"pointer",}}>{shopOpen ? "Đóng Cửa hàng" :"🧬 Cửa hàng Gen"}</button></div></div><div style={{display:"flex",gap:"6px",overflowX:"auto",paddingBottom:"2px"}}>{Array.from({length:maxSlots}).map((_,idx)=>{const saved=slots.find((s)=>s.slotIndex===idx);const active=selectedSlot===idx;return (<button key={idx} type="button" onClick={()=>{setSelectedSlot(idx);if (saved?.model) setSelectedModel(saved.model);setSelectedSkin(saved?.skinId||"");}} style={{minWidth:"118px",padding:"7px 9px",borderRadius:"8px",border:active ? "2px solid #38bdf8" :"1px solid rgba(255, 255, 255, 0.12)",background:active ? "rgba(56, 189, 248, 0.16)" :"rgba(15, 23, 42, 0.65)",color:"#e2e8f0",textAlign:"left",cursor:"pointer",flexShrink:0,}}><div style={{fontSize:"10px",fontWeight:800,color:active ? "#7dd3fc" :"#94a3b8"}}>SLOT #{idx + 1}{saved ? `[F${saved.generation}]` :"• TRỐNG"}</div>{saved ? (<><div style={{fontSize:"11px",fontWeight:700,color:"#f8fafc",marginTop:"2px"}}>{saved.model.toUpperCase()} •{saved.level ? `Cấp ${saved.level}/10` :`${Math.round(saved.agePct)}%`}</div>{saved.mutations&&saved.mutations.length > 0&&(<div style={{fontSize:"9.5px",color:"#fde047",marginTop:"1px"}}>{saved.mutations.map((m)=>MUTATION_LABELS[m]?.label||m).join(", ")}</div>)}</>) :(<div style={{fontSize:"10px",color:"#64748b",marginTop:"2px"}}>Tạo mới (Cấp 1)</div>)}</button>);})}</div>{shopOpen&&(<div style={{marginTop:"8px",paddingTop:"8px",borderTop:"1px solid rgba(255,255,255,0.08)",display:"flex",flexWrap:"wrap",gap:"6px",alignItems:"center",}}><button type="button" disabled={!serverConnected||maxSlots>=6} onClick={()=>ipcSocket.sendBuyGeneShop(accountKey,"slot")} style={{padding:"5px 10px",borderRadius:"6px",border:"1px solid rgba(56, 189, 248, 0.45)",background:"rgba(14, 165, 233, 0.18)",color:"#7dd3fc",fontSize:"10.5px",fontWeight:700,cursor:maxSlots>=6 ? "not-allowed" :"pointer",}}>{maxSlots>=6 ? "Đã tối đa 6 Slot" :"+1 Slot (150 DNA)"}</button>{BASIC_SKINS.map((sk)=>{const owned=unlockedSkins.includes(sk.id);const active=selectedSkin===sk.id;return (<button key={sk.id} type="button" disabled={!serverConnected} onClick={()=>{if (owned){setSelectedSkin(active ? "" :sk.id);} else{ipcSocket.sendBuyGeneShop(accountKey,"skin",sk.id);}}} style={{padding:"5px 10px",borderRadius:"6px",border:active ? `2px solid ${sk.hex}` :"1px solid rgba(250, 204, 21, 0.35)",background:active ? "rgba(16, 185, 129, 0.28)" :owned ? "rgba(34, 197, 94, 0.16)" :"rgba(234, 179, 8, 0.14)",color:owned ? "#86efac" :"#fde047",fontSize:"10.5px",fontWeight:700,cursor:"pointer",}}>{active ? `★ ${sk.name} (Đang chọn)` :owned ? `✓ ${sk.name}` :`Skin ${sk.name} (80 DNA)`}</button>);})} {profileNotice&&(<span style={{fontSize:"10.5px",color:"#fca5a5",fontWeight:700}}>{profileNotice}</span>)}</div>)}</div>);};
 ```
-### `client_v2/web/src/features/map/WorldMapModal.tsx` | 13356B | 2026-12-04 14:15:03
+### `web/src/features/login/LoginScreen.tsx` | 12304B | 2026-12-07 16:17:40
 ```tsx
-import React,{useEffect,useRef,useState} from "react";import{createPortal} from "react-dom";import{getTerrainHeight,WORLD_CONFIG} from "../../config/world";import{getLoadedWorldMathEngine} from "../../engine/wasmBridge";import{localTransformMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import{getBiomeDisplayName,getOrBuildTerrainCanvas,MAP_PX,MAP_ZOOM_SPANS,mapToWorld,type MapZoomSpan,regionMapToWorld,renderInfiniteWorldMapFrame,renderWorldMapFrame,} from "./mapRenderer";const btnStyle=(active=false):React.CSSProperties=>({background:active ? "rgba(16, 185, 129, 0.28)" :"#1e293b",border:active ? "1px solid #10b981" :"1px solid rgba(56, 189, 248, 0.45)",color:active ? "#4ade80" :"#7dd3fc",padding:"5px 9px",borderRadius:"7px",fontSize:"11px",fontWeight:700,cursor:"pointer",});export const WorldMapModal:React.FC=()=>{const isMapOpen=useGameStore((s)=>s.isMapOpen);const setMapOpen=useGameStore((s)=>s.setMapOpen);const mapWaypoint=useGameStore((s)=>s.mapWaypoint);const setMapWaypoint=useGameStore((s)=>s.setMapWaypoint);const canvasRef=useRef<HTMLCanvasElement>(null);const coordLabelRef=useRef<HTMLDivElement>(null);const backdropPressRef=useRef(false);const [isRound,setIsRound]=useState(false);const [zoomSpan,setZoomSpan]=useState<MapZoomSpan>(1024);const viewCenterRef=useRef({x:0,z:0});const zoomSpanRef=useRef<MapZoomSpan>(1024);zoomSpanRef.current=zoomSpan;const dragRef=useRef({active:false,startX:0,startY:0,lastX:0,lastY:0,moved:false,});useEffect(()=>{if (!isMapOpen) return;if (WORLD_CONFIG.infiniteWorld){viewCenterRef.current={x:localTransformMutable.x,z:localTransformMutable.z,};}
+import React,{useEffect,useState} from "react";import{DINO_LIST} from "../../config/species";import{preloadSpecies} from "../../engine/entities/dinoMaterials";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";import type{DinoModelType} from "../../types";import{GeneWarehouseBar} from "./GeneWarehouseBar";export const LoginScreen:React.FC=()=>{const serverConnected=useGameStore((s)=>s.serverConnected);const myName=useGameStore((s)=>s.myName);const selectedModel=useGameStore((s)=>s.selectedModel);const selectedSlot=useGameStore((s)=>s.selectedSlot);const selectedSkin=useGameStore((s)=>s.selectedSkin);const setMyName=useGameStore((s)=>s.setMyName);const setAccountKey=useGameStore((s)=>s.setAccountKey);const setSelectedModel=useGameStore((s)=>s.setSelectedModel);const [nameInput,setNameInput]=useState(myName||"Apex Predator");const [submitting,setSubmitting]=useState(false);useEffect(()=>{void preloadSpecies(selectedModel);},[selectedModel]);useEffect(()=>{if (!serverConnected) return;const key=nameInput.trim()||"guest";const t=window.setTimeout(()=>{setAccountKey(key);ipcSocket.requestProfile(key);},250);return ()=>window.clearTimeout(t);},[nameInput,serverConnected,setAccountKey]);const handleStartGame=(e:React.FormEvent)=>{e.preventDefault();if (!serverConnected||submitting) return;const trimmed=nameInput.trim()||"Wild Raptor";setMyName(trimmed);setAccountKey(trimmed);setSubmitting(true);ipcSocket.join(trimmed,selectedModel,trimmed,selectedSlot,selectedSkin);window.setTimeout(()=>setSubmitting(false),1500);};return (<div style={{position:"fixed",inset:0,display:"flex",alignItems:"center",justifyContent:"center",background:"radial-gradient(circle at center, rgba(17,24,39,0.58) 0%, rgba(3,7,18,0.82) 100%)",color:"#f3f4f6",zIndex:100,padding:"16px",}}><div style={{position:"relative",width:"100%",maxWidth:"740px",maxHeight:"94vh",display:"flex",flexDirection:"column",padding:"24px 26px",background:"var(--bg-panel-solid)",border:"1px solid var(--border-emerald)",borderRadius:"16px",boxShadow:"var(--shadow-modal)",textAlign:"center",}}><div style={{fontSize:"36px",lineHeight:1,marginBottom:"6px"}}>🦖</div><h1 style={{fontSize:"24px",fontWeight:900,letterSpacing:"2px",textTransform:"uppercase",margin:"0 0 4px 0",background:"linear-gradient(135deg, #4ade80 0%, #10b981 50%, #059669 100%)",WebkitBackgroundClip:"text",WebkitTextFillColor:"transparent",}}>Dino Isle 3D Web</h1><p style={{fontSize:"11px",color:"#9ca3af",margin:"0 0 12px 0",letterSpacing:"0.6px",}}>RUST WASM CORE + THREE.JS INSTANCED 3D ({DINO_LIST.length} LOÀI SẴN SÀNG)</p><div style={{display:"flex",justifyContent:"center",alignItems:"center",flexWrap:"wrap",gap:"8px",marginBottom:"16px",}}><StatusPill ok={serverConnected} okText={`Server Go (${ipcSocket.getUrl()}): Đã kết nối`} waitText={`Đang chờ Server Go (${ipcSocket.getUrl()})...`}/>{!serverConnected&&(<button type="button" onClick={()=>ipcSocket.reconnectNow()} style={{padding:"4px 10px",borderRadius:"9999px",border:"1px solid rgba(56, 189, 248, 0.5)",background:"rgba(14, 165, 233, 0.16)",color:"#7dd3fc",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>🔄 Kết nối lại</button>)}</div><form onSubmit={handleStartGame} style={{display:"flex",flexDirection:"column",minHeight:0}}><div style={{textAlign:"left",marginBottom:"14px"}}><label style={{display:"block",fontSize:"11px",fontWeight:700,textTransform:"uppercase",color:"#34d399",marginBottom:"8px",letterSpacing:"1px",}}>CHỌN LOÀI KHỦNG LONG</label><div style={{display:"grid",gridTemplateColumns:"repeat(auto-fill, minmax(195px, 1fr))",gap:"10px",maxHeight:"260px",overflowY:"auto",paddingRight:"4px",}}>{DINO_LIST.map((dino)=>{const isSelected=selectedModel.toLowerCase()===dino.id.toLowerCase();const isHerb=dino.diet==="herbivore";return (<div key={dino.id} onClick={()=>setSelectedModel(dino.id as DinoModelType)} style={{background:isSelected ? "rgba(16, 185, 129, 0.16)" :"rgba(0, 0, 0, 0.42)",border:isSelected ? "2px solid #10b981" :"1px solid rgba(255, 255, 255, 0.1)",borderRadius:"10px",padding:"10px 12px",cursor:"pointer",transition:"all 0.15s ease",}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",marginBottom:"5px",}}><span style={{fontSize:"20px"}}>{dino.icon}</span><span style={{fontSize:"9px",fontWeight:800,padding:"2px 5px",borderRadius:"4px",background:isHerb ? "rgba(34, 197, 94, 0.25)" :"rgba(249, 115, 22, 0.25)",color:isHerb ? "#86efac" :"#fdba74",}}>{dino.badge}</span></div><div style={{fontSize:"12px",fontWeight:700,color:isSelected ? "#4ade80" :"#f3f4f6",marginBottom:"3px",}}>{dino.name}</div><div style={{fontSize:"10px",color:"#9ca3af",lineHeight:1.35,marginBottom:"6px",}}>{dino.description}</div><div style={{display:"flex",justifyContent:"space-between",fontSize:"9.5px",fontWeight:700,color:"#cbd5e1",borderTop:"1px solid rgba(255,255,255,0.08)",paddingTop:"5px",}}><span style={{color:"#fca5a5"}}>❤️{dino.baseMaxHp}</span><span style={{color:"#fdba74"}}>⚔️{dino.biteDamage}</span><span style={{color:"#7dd3fc"}}>⚡{dino.special.name}</span></div></div>);})}</div></div><div style={{textAlign:"left",marginBottom:"12px"}}><label style={{display:"block",fontSize:"11px",fontWeight:600,textTransform:"uppercase",color:"#9ca3af",marginBottom:"6px",letterSpacing:"1px",}}>Tên Khủng Long (Player Name)</label><input type="text" value={nameInput} onChange={(e)=>setNameInput(e.target.value)} placeholder="Nhập tên khủng long..." maxLength={20} required style={{width:"100%",padding:"11px 14px",background:"rgba(0, 0, 0, 0.5)",border:"1px solid rgba(34, 197, 94, 0.4)",borderRadius:"8px",color:"#fff",fontSize:"14px",outline:"none",}}/></div><GeneWarehouseBar accountKey={nameInput.trim()||"guest"}/><button type="submit" disabled={!serverConnected||submitting} style={{width:"100%",padding:"13px 20px",background:serverConnected ? "linear-gradient(135deg, #16a34a 0%, #15803d 100%)" :"rgba(51, 65, 85, 0.85)",border:"none",borderRadius:"8px",color:"#fff",fontSize:"15px",fontWeight:700,letterSpacing:"1px",textTransform:"uppercase",cursor:serverConnected ? "pointer" :"not-allowed",boxShadow:serverConnected ? "0 4px 20px rgba(22, 163, 74, 0.4)" :"none",}}>{submitting ? "ĐANG VÀO ĐẢO..." :serverConnected ? "VÀO SINH TỒN (ENTER THE ISLE)" :"HÃY BẬT SERVER GO (:8080) TRƯỚC"}</button></form></div></div>);};const StatusPill:React.FC<{ok:boolean;okText:string;waitText:string;}>=({ok,okText,waitText})=>(<div style={{display:"inline-flex",alignItems:"center",gap:"7px",padding:"4px 12px",background:"rgba(0, 0, 0, 0.42)",border:"1px solid rgba(255, 255, 255, 0.08)",borderRadius:"9999px",fontSize:"11.5px",}}><span style={{width:"8px",height:"8px",borderRadius:"50%",background:ok ? "#22c55e" :"#eab308",}}/><span style={{color:ok ? "#86efac" :"#fde047"}}>{ok ? okText :waitText}</span></div>);
+```
+### `web/src/features/map/WorldMapModal.tsx` | 13159B | 2026-12-11 22:54:00
+```tsx
+import React,{useEffect,useRef,useState} from "react";import{createPortal} from "react-dom";import{getTerrainHeight,WORLD_CONFIG} from "../../config/world";import{getLoadedWorldMathEngine} from "../../engine/wasmBridge";import{localTransformMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import{getBiomeDisplayName,getOrBuildTerrainCanvas,MAP_PX,MAP_ZOOM_SPANS,mapToWorld,type MapZoomSpan,regionMapToWorld,renderInfiniteWorldMapFrame,renderWorldMapFrame,} from "./mapRenderer";const btnStyle=(active=false):React.CSSProperties=>({background:active ? "rgba(217, 119, 6, 0.34)" :"rgba(22, 19, 16, 0.88)",border:active ? "1px solid #f59e0b" :"1px solid rgba(214, 195, 165, 0.24)",color:active ? "#fde68a" :"#e2d8c8",padding:"5px 9px",borderRadius:"7px",fontSize:"11px",fontWeight:700,cursor:"pointer",});export const WorldMapModal:React.FC=()=>{const isMapOpen=useGameStore((s)=>s.isMapOpen);const setMapOpen=useGameStore((s)=>s.setMapOpen);const mapWaypoint=useGameStore((s)=>s.mapWaypoint);const setMapWaypoint=useGameStore((s)=>s.setMapWaypoint);const canvasRef=useRef<HTMLCanvasElement>(null);const coordLabelRef=useRef<HTMLDivElement>(null);const backdropPressRef=useRef(false);const [isRound,setIsRound]=useState(false);const [zoomSpan,setZoomSpan]=useState<MapZoomSpan>(1024);const viewCenterRef=useRef({x:0,z:0});const zoomSpanRef=useRef<MapZoomSpan>(1024);zoomSpanRef.current=zoomSpan;const dragRef=useRef({active:false,startX:0,startY:0,lastX:0,lastY:0,moved:false,});useEffect(()=>{if (!isMapOpen) return;if (WORLD_CONFIG.infiniteWorld){viewCenterRef.current={x:localTransformMutable.x,z:localTransformMutable.z,};}
 const legacyBg=WORLD_CONFIG.infiniteWorld ? null :getOrBuildTerrainCanvas();const ctx=canvasRef.current?.getContext("2d")??null;if (!ctx) return;let animId=0;let lastDraw=0;const draw=(now:number)=>{const st=useGameStore.getState();if (WORLD_CONFIG.infiniteWorld){renderInfiniteWorldMapFrame(ctx,now,viewCenterRef.current.x,viewCenterRef.current.z,zoomSpanRef.current,st.myId,st.packId,st.mapWaypoint,);} else if (legacyBg){renderWorldMapFrame(ctx,legacyBg,now,st.myId,st.packId,st.mapWaypoint,);}};draw(performance.now());const loop=(now:number)=>{if (now - lastDraw>=50){lastDraw=now;draw(now);}
 animId=requestAnimationFrame(loop);};animId=requestAnimationFrame(loop);return ()=>cancelAnimationFrame(animId);},[isMapOpen]);useEffect(()=>{if (!isMapOpen||!WORLD_CONFIG.infiniteWorld) return;const canvas=canvasRef.current;if (!canvas) return;const onWheel=(e:WheelEvent)=>{if (e.deltaY===0) return;e.preventDefault();e.stopPropagation();const curIdx=MAP_ZOOM_SPANS.indexOf(zoomSpanRef.current);const nextIdx=e.deltaY < 0 ? Math.max(0,curIdx - 1) :Math.min(MAP_ZOOM_SPANS.length - 1,curIdx + 1);setZoomSpan(MAP_ZOOM_SPANS[nextIdx]);};canvas.addEventListener("wheel",onWheel,{passive:false});return ()=>canvas.removeEventListener("wheel",onWheel);},[isMapOpen]);if (!isMapOpen||typeof document==="undefined") return null;const getCoordsFromMouse=(e:React.MouseEvent<HTMLCanvasElement>,):[number,number]=>{const rect=e.currentTarget.getBoundingClientRect();const mx=(e.clientX - rect.left) * (MAP_PX / Math.max(1,rect.width));const my=(e.clientY - rect.top) * (MAP_PX / Math.max(1,rect.height));if (WORLD_CONFIG.infiniteWorld){return regionMapToWorld(mx,my,viewCenterRef.current.x,viewCenterRef.current.z,zoomSpanRef.current,);}
 return mapToWorld(mx,my);};const handlePointerDown=(e:React.PointerEvent<HTMLCanvasElement>)=>{if (!WORLD_CONFIG.infiniteWorld||e.button!==0) return;e.currentTarget.setPointerCapture(e.pointerId);dragRef.current={active:true,startX:e.clientX,startY:e.clientY,lastX:e.clientX,lastY:e.clientY,moved:false,};};const handlePointerMove=(e:React.PointerEvent<HTMLCanvasElement>)=>{if (WORLD_CONFIG.infiniteWorld&&dragRef.current.active){const rect=e.currentTarget.getBoundingClientRect();const dxPx=e.clientX - dragRef.current.lastX;const dyPx=e.clientY - dragRef.current.lastY;dragRef.current.lastX=e.clientX;dragRef.current.lastY=e.clientY;if (Math.hypot(e.clientX - dragRef.current.startX,e.clientY - dragRef.current.startY,) > 5){dragRef.current.moved=true;}
 const scaleX=zoomSpanRef.current / Math.max(1,rect.width);const scaleY=zoomSpanRef.current / Math.max(1,rect.height);viewCenterRef.current.x-=dxPx * scaleX;viewCenterRef.current.z-=dyPx * scaleY;}
 if (!coordLabelRef.current) return;const [wx,wz]=getCoordsFromMouse(e);const h=getLoadedWorldMathEngine()?.get_terrain_height(wx,wz)??getTerrainHeight(wx,wz);const wy=Math.round(h * 10) / 10;const biomeSuffix=WORLD_CONFIG.infiniteWorld ? ` | ${getBiomeDisplayName(wx, wz)}` :"";coordLabelRef.current.textContent=`Con trỏ: X ${wx} | Z ${wz} | Cao ${wy}m${biomeSuffix}`;};const handlePointerUp=(e:React.PointerEvent<HTMLCanvasElement>)=>{if (!dragRef.current.active) return;dragRef.current.active=false;if (e.currentTarget.hasPointerCapture(e.pointerId)){e.currentTarget.releasePointerCapture(e.pointerId);}};const handleMapClick=(e:React.MouseEvent<HTMLCanvasElement>)=>{if (dragRef.current.moved){dragRef.current.moved=false;return;}
 const [wx,wz]=getCoordsFromMouse(e);setMapWaypoint({x:wx,z:wz});};const handleMapContextMenu=(e:React.MouseEvent<HTMLCanvasElement>)=>{e.preventDefault();setMapWaypoint(null);};const handleMapMouseLeave=()=>{if (!coordLabelRef.current) return;coordLabelRef.current.textContent=`Vị trí bạn: X ${Math.round(localTransformMutable.x)} | Z ${Math.round(localTransformMutable.z)}`;};const recenterToPlayer=()=>{viewCenterRef.current={x:localTransformMutable.x,z:localTransformMutable.z,};};return createPortal(<div onMouseDown={(e)=>{e.stopPropagation();backdropPressRef.current=e.target===e.currentTarget;}} onClick={(e)=>{if (e.target===e.currentTarget&&backdropPressRef.current){setMapOpen(false);}
-backdropPressRef.current=false;}} style={{position:"fixed",inset:0,background:"rgba(2, 6, 23, 0.86)",display:"flex",alignItems:"center",justifyContent:"center",pointerEvents:"auto",zIndex:950,padding:"16px",}}><div onClick={(e)=>e.stopPropagation()} style={{background:"var(--bg-panel-solid)",border:"1px solid rgba(52, 211, 153, 0.5)",borderRadius:"18px",padding:"16px 20px",boxShadow:"var(--shadow-modal)",display:"flex",flexDirection:"column",alignItems:"center",gap:"12px",maxWidth:"94vw",maxHeight:"95vh",}}><div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:"12px",flexWrap:"wrap",}}><div><div style={{fontSize:"15px",fontWeight:900,color:"#4ade80",letterSpacing:"1px",}}>{WORLD_CONFIG.infiniteWorld ? `🗺️ BẢN ĐỒ THẾ GIỚI VÔ HẠN (${zoomSpan}m × ${zoomSpan}m)` :"🗺️ BẢN ĐỒ TOÀN ĐẢO KHỦNG LONG (900m × 900m)"}</div><div style={{fontSize:"11px",color:"#94a3b8"}}>{WORLD_CONFIG.infiniteWorld ? "Kéo chuột để cuộn • Lăn chuột đổi thu phóng • Click trái đặt ghim 📍 • Click phải xóa ghim" :"Click trái để đặt ghim dẫn đường 📍 (hiện cột sáng 3D) • Click phải xóa ghim"}</div></div><div style={{display:"flex",alignItems:"center",gap:"6px",flexWrap:"wrap"}}>{WORLD_CONFIG.infiniteWorld&&(<>{MAP_ZOOM_SPANS.map((sp)=>(<button key={sp} onClick={()=>setZoomSpan(sp)} style={btnStyle(zoomSpan===sp)}>{sp} m</button>))}<button onClick={recenterToPlayer} style={btnStyle(false)}>🎯 Về vị trí tôi</button></>)}<button onClick={()=>setIsRound((v)=>!v)} style={btnStyle(false)}>{isRound ? "⬜ Vuông" :"⭕ Tròn"}</button>{mapWaypoint&&(<button onClick={()=>setMapWaypoint(null)} style={{background:"rgba(239, 68, 68, 0.2)",border:"1px solid rgba(239, 68, 68, 0.5)",color:"#fca5a5",padding:"5px 10px",borderRadius:"7px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>✕ Xóa ghim</button>)}<button onClick={()=>setMapOpen(false)} style={{background:"#dc2626",border:"none",color:"#fff",padding:"5px 12px",borderRadius:"7px",fontSize:"12px",fontWeight:800,cursor:"pointer",}}>Đóng [M / Esc]</button></div></div><div style={{width:"min(600px, 74vmin)",height:"min(600px, 74vmin)",position:"relative",borderRadius:isRound ? "50%" :"12px",overflow:"hidden",border:"2px solid rgba(52, 211, 153, 0.55)",boxShadow:"0 0 30px rgba(16, 185, 129, 0.25)",flexShrink:0,}}><canvas ref={canvasRef} width={MAP_PX} height={MAP_PX} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onClick={handleMapClick} onContextMenu={handleMapContextMenu} onMouseLeave={handleMapMouseLeave} style={{width:"100%",height:"100%",cursor:WORLD_CONFIG.infiniteWorld ? "grab" :"crosshair",display:"block",touchAction:"none",}}/></div><div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:"11px",color:"#cbd5e1",flexWrap:"wrap",gap:"8px",}}><div>🟡 Bạn • 🩵 Bầy đàn • 🔴 Người chơi • 🟢 Ăn cỏ • 🟣 Ăn thịt AI • 🩸 Vệt máu • ♦️ Thịt</div><div ref={coordLabelRef} style={{color:"#fde047",fontWeight:700}}>{`Vị trí bạn: X ${Math.round(localTransformMutable.x)} | Z ${Math.round(localTransformMutable.z)}`}</div></div></div></div>,document.body,);};
+backdropPressRef.current=false;}} style={{position:"fixed",inset:0,background:"rgba(10, 8, 6, 0.84)",display:"flex",alignItems:"center",justifyContent:"center",pointerEvents:"auto",zIndex:950,padding:"16px",}}><div className="primal-card" onClick={(e)=>e.stopPropagation()} style={{padding:"16px 20px",display:"flex",flexDirection:"column",alignItems:"center",gap:"12px",maxWidth:"94vw",maxHeight:"95vh",}}><div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",gap:"12px",flexWrap:"wrap",}}><div><div style={{fontSize:"14.5px",fontWeight:900,color:"var(--primal-amber-bright)",letterSpacing:"0.8px",}}>{WORLD_CONFIG.infiniteWorld ? `🗺️ BẢN ĐỒ TIỀN SỬ (${zoomSpan}m × ${zoomSpan}m)` :"🗺️ BẢN ĐỒ TOÀN ĐẢO KHỦNG LONG (900m × 900m)"}</div><div style={{fontSize:"11px",color:"var(--primal-text-muted)"}}>{WORLD_CONFIG.infiniteWorld ? "Kéo chuột để cuộn • Lăn chuột đổi thu phóng • Click trái đặt ghim 📍 • Click phải xóa ghim" :"Click trái để đặt ghim dẫn đường 📍 (hiện cột sáng 3D) • Click phải xóa ghim"}</div></div><div style={{display:"flex",alignItems:"center",gap:"6px",flexWrap:"wrap"}}>{WORLD_CONFIG.infiniteWorld&&(<>{MAP_ZOOM_SPANS.map((sp)=>(<button key={sp} onClick={()=>setZoomSpan(sp)} style={btnStyle(zoomSpan===sp)}>{sp} m</button>))}<button onClick={recenterToPlayer} style={btnStyle(false)}>🎯 Về vị trí tôi</button></>)}<button onClick={()=>setIsRound((v)=>!v)} style={btnStyle(false)}>{isRound ? "⬜ Vuông" :"⭕ Tròn"}</button>{mapWaypoint&&(<button onClick={()=>setMapWaypoint(null)} style={{background:"rgba(239, 68, 68, 0.2)",border:"1px solid rgba(239, 68, 68, 0.5)",color:"#fca5a5",padding:"5px 10px",borderRadius:"7px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>✕ Xóa ghim</button>)}<button onClick={()=>setMapOpen(false)} style={{background:"#dc2626",border:"none",color:"#fff",padding:"5px 12px",borderRadius:"7px",fontSize:"12px",fontWeight:800,cursor:"pointer",}}>Đóng [M / Esc]</button></div></div><div style={{width:"min(600px, 74vmin)",height:"min(600px, 74vmin)",position:"relative",borderRadius:isRound ? "50%" :"12px",overflow:"hidden",border:"1px solid rgba(214, 195, 165, 0.35)",boxShadow:"0 10px 30px rgba(0, 0, 0, 0.65)",flexShrink:0,}}><canvas ref={canvasRef} width={MAP_PX} height={MAP_PX} onPointerDown={handlePointerDown} onPointerMove={handlePointerMove} onPointerUp={handlePointerUp} onPointerCancel={handlePointerUp} onClick={handleMapClick} onContextMenu={handleMapContextMenu} onMouseLeave={handleMapMouseLeave} style={{width:"100%",height:"100%",cursor:WORLD_CONFIG.infiniteWorld ? "grab" :"crosshair",display:"block",touchAction:"none",}}/></div><div style={{width:"100%",display:"flex",justifyContent:"space-between",alignItems:"center",fontSize:"11px",color:"var(--primal-text-muted)",flexWrap:"wrap",gap:"8px",}}><div>Click trái đặt ghim 📍 • Click phải xóa ghim</div><div ref={coordLabelRef} style={{color:"#fde68a",fontWeight:700}}>{`Vị trí bạn: X ${Math.round(localTransformMutable.x)} | Z ${Math.round(localTransformMutable.z)}`}</div></div></div></div>,document.body,);};
 ```
-### `client_v2/web/src/features/map/mapOverlay.ts` | 6536B | 2026-12-04 14:15:03
+### `web/src/features/map/mapOverlay.ts` | 11748B | 2026-12-11 22:54:00
 ```typescript
-import{bloodTrailsMutable,foodsMutable,localTransformMutable,playersMutable,} from "../../store/mutableCache";import type{MapWaypoint} from "../../types";export const MAP_PX=600;export interface LabelRect{x1:number;y1:number;x2:number;y2:number;}
-export function drawLabelPill(ctx:CanvasRenderingContext2D,text:string,cx:number,baselineY:number,color:string,font="600 11px Inter, system-ui, sans-serif",):LabelRect{ctx.font=font;ctx.textAlign="center";const w=ctx.measureText(text).width + 10;const h=16;const rx=Math.max(4,Math.min(MAP_PX - w - 4,cx - w / 2));const ry=Math.max(4,Math.min(MAP_PX - h - 4,baselineY - 12));ctx.fillStyle="rgba(2, 6, 23, 0.74)";ctx.beginPath();ctx.roundRect(rx,ry,w,h,4);ctx.fill();ctx.fillStyle=color;ctx.fillText(text,rx + w / 2,ry + 12);return{x1:rx - 2,y1:ry - 2,x2:rx + w + 2,y2:ry + h + 2};}
+import{bloodTrailsMutable,foodsMutable,localTransformMutable,migrationZoneMutable,nestsMutable,playersMutable,wildNestsMutable,worldEventsMutable,worldTrophiesMutable,} from "../../store/mutableCache";import type{MapWaypoint} from "../../types";export const MAP_PX=600;export interface LabelRect{x1:number;y1:number;x2:number;y2:number;}
+const LEGEND_BOX:LabelRect={x1:MAP_PX - 114,y1:24,x2:MAP_PX - 6,y2:204,};export function drawLabelPill(ctx:CanvasRenderingContext2D,text:string,cx:number,baselineY:number,color:string,font="600 11px Inter, system-ui, sans-serif",):LabelRect{ctx.font=font;ctx.textAlign="center";const w=ctx.measureText(text).width + 10;const h=16;const rx=Math.max(4,Math.min(MAP_PX - w - 4,cx - w / 2));const ry=Math.max(4,Math.min(MAP_PX - h - 4,baselineY - 12));ctx.fillStyle="rgba(22, 19, 16, 0.88)";ctx.strokeStyle="rgba(214, 195, 165, 0.24)";ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(rx,ry,w,h,4);ctx.fill();ctx.stroke();ctx.fillStyle=color;ctx.fillText(text,rx + w / 2,ry + 12);return{x1:rx - 2,y1:ry - 2,x2:rx + w + 2,y2:ry + h + 2};}
 function rectsOverlap(a:LabelRect,b:LabelRect):boolean{return a.x1 < b.x2&&a.x2 > b.x1&&a.y1 < b.y2&&a.y2 > b.y1;}
+function drawRightEdgeLegend(ctx:CanvasRenderingContext2D):void{const x=LEGEND_BOX.x1 + 2;const y=LEGEND_BOX.y1 + 2;const w=LEGEND_BOX.x2 - LEGEND_BOX.x1 - 4;const h=LEGEND_BOX.y2 - LEGEND_BOX.y1 - 4;ctx.save();ctx.fillStyle="rgba(27, 23, 19, 0.86)";ctx.strokeStyle="rgba(214, 195, 165, 0.26)";ctx.lineWidth=1;ctx.beginPath();ctx.roundRect(x,y,w,h,8);ctx.fill();ctx.stroke();ctx.font="700 9.5px Inter, system-ui, sans-serif";ctx.fillStyle="#f59e0b";ctx.textAlign="left";ctx.textBaseline="middle";ctx.fillText("CHÚ GIẢI",x + 8,y + 13);ctx.strokeStyle="rgba(214, 195, 165, 0.16)";ctx.beginPath();ctx.moveTo(x + 8,y + 22);ctx.lineTo(x + w - 8,y + 22);ctx.stroke();const entries:Array<{dot?:string;emoji?:string;label:string}>=[{dot:"#f59e0b",label:"Bạn"},{dot:"#38bdf8",label:"Bầy đàn"},{dot:"#ef4444",label:"Người chơi"},{dot:"#34d399",label:"Ăn cỏ"},{dot:"#a78bfa",label:"Ăn thịt AI"},{dot:"#f43f5e",label:"Thịt / Máu"},{dot:"#86efac",label:"Cây cỏ"},{emoji:"🪺",label:"Tổ của bạn"},{emoji:"👑",label:"Boss / Cup"},];ctx.font="600 9.5px Inter, system-ui, sans-serif";entries.forEach((item,idx)=>{const rowY=y + 34 + idx * 15.5;if (item.dot){ctx.fillStyle=item.dot;ctx.beginPath();ctx.arc(x + 13,rowY,3.3,0,Math.PI * 2);ctx.fill();} else if (item.emoji){ctx.font="10px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.fillText(item.emoji,x + 13,rowY);ctx.font="600 9.5px Inter, system-ui, sans-serif";ctx.textAlign="left";}
+ctx.fillStyle="#e2d8c8";ctx.fillText(item.label,x + 22,rowY);});ctx.restore();}
 export function drawMapDynamicOverlay(ctx:CanvasRenderingContext2D,toCanvas:(wx:number,wz:number)=>[number,number],now:number,myId:string | null,myPackId:string,waypoint:MapWaypoint | null,blockedBoxes:readonly LabelRect[],):void{// 1. Vệt máu truy dấu
 for (let i=0;i < bloodTrailsMutable.length;i++){const bt=bloodTrailsMutable[i];const [bx,by]=toCanvas(bt.x,bt.z);if (bx < -8||bx > MAP_PX + 8||by < -8||by > MAP_PX + 8) continue;ctx.fillStyle="rgba(220, 38, 38, 0.72)";ctx.beginPath();ctx.arc(bx,by,2.6,0,Math.PI * 2);ctx.fill();}
 // 2. Nguồn thức ăn
 for (const id in foodsMutable){const f=foodsMutable[id];if (!f||f.amount<=0) continue;const [fx,fy]=toCanvas(f.x,f.z);if (fx < -8||fx > MAP_PX + 8||fy < -8||fy > MAP_PX + 8) continue;ctx.fillStyle=f.type==="meat" ? "#f43f5e" :"#86efac";if (f.type==="meat"){ctx.beginPath();ctx.moveTo(fx,fy - 5);ctx.lineTo(fx + 5,fy);ctx.lineTo(fx,fy + 5);ctx.lineTo(fx - 5,fy);ctx.closePath();ctx.fill();} else{ctx.fillRect(fx - 3,fy - 3,6,6);}}
+// 2.5. Tổ của mình, Tổ Hoang Dã AI & Chiến lợi phẩm
+for (const id in nestsMutable){const n=nestsMutable[id];if (!n||n.ownerId!==myId) continue;const [nx,ny]=toCanvas(n.x,n.z);if (nx < -12||nx > MAP_PX + 12||ny < -12||ny > MAP_PX + 12) continue;ctx.font="14px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("🪺",nx,ny);}
+for (const id in wildNestsMutable){const wn=wildNestsMutable[id];if (!wn) continue;const [wx,wy]=toCanvas(wn.x,wn.z);if (wx < -14||wx > MAP_PX + 14||wy < -14||wy > MAP_PX + 14) continue;ctx.fillStyle=wn.tier>=3 ? "rgba(220, 38, 38, 0.35)" :wn.tier===2 ? "rgba(217, 119, 6, 0.35)" :"rgba(234, 179, 8, 0.3)";ctx.beginPath();ctx.arc(wx,wy,9,0,Math.PI * 2);ctx.fill();ctx.font="12px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("⚔️",wx,wy);}
+for (const id in worldTrophiesMutable){const t=worldTrophiesMutable[id];if (!t||t.carrierId) continue;const [tx,ty]=toCanvas(t.x,t.z);if (tx < -12||tx > MAP_PX + 12||ty < -12||ty > MAP_PX + 12) continue;ctx.font="12px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("👑",tx,ty);}
 // 3. Các sinh vật khác (ưu tiên đồng đội bầy đàn màu xanh dương, chống đè chữ)
-const labelCandidates:Array<{name:string;px:number;py:number;color:string;priority:number;}>=[];for (const id in playersMutable){if (id===myId) continue;const p=playersMutable[id];if (!p) continue;const [px,py]=toCanvas(p.x,p.z);if (px < -16||px > MAP_PX + 16||py < -16||py > MAP_PX + 16) continue;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);const isHunting=p.aiState==="CHASE"||p.aiState==="ATTACK";ctx.fillStyle=isPackmate ? "#38bdf8" :isHunting ? "#f97316" :p.diet==="herbivore" ? "#34d399" :p.isAi ? "#a78bfa" :"#ef4444";const radius=isPackmate ? 6.2 :!p.isAi ? 6 :p.growth&&p.growth > 1.1 ? 5.5 :4.2;ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI * 2);ctx.fill();if (isPackmate){ctx.strokeStyle="#ffffff";ctx.lineWidth=1.6;ctx.stroke();}
-if (isPackmate||!p.isAi||(p.growth&&p.growth>=1.28)){labelCandidates.push({name:p.name,px,py:py - 9,color:isPackmate ? "#7dd3fc" :!p.isAi ? "#fca5a5" :"#e9d5ff",priority:isPackmate ? 3 :!p.isAi ? 2 :1,});}}
-labelCandidates.sort((a,b)=>b.priority - a.priority);const drawnBoxes:LabelRect[]=[...blockedBoxes];ctx.font="600 10.5px Inter, system-ui, sans-serif";for (const item of labelCandidates){const w=ctx.measureText(item.name).width + 10;const box:LabelRect={x1:item.px - w / 2 - 2,y1:item.py - 14,x2:item.px + w / 2 + 2,y2:item.py + 4,};if (drawnBoxes.some((b)=>rectsOverlap(b,box))) continue;drawnBoxes.push(drawLabelPill(ctx,item.name,item.px,item.py,item.color,"600 10.5px Inter, system-ui, sans-serif",),);}
-const [meX,meY]=toCanvas(localTransformMutable.x,localTransformMutable.z);// 4. Đường dẫn & điểm ghim Waypoint (kẹp vào mép bản đồ nếu nằm ngoài vùng hiển thị)
-if (waypoint){const [rawWx,rawWy]=toCanvas(waypoint.x,waypoint.z);const pad=16;const wx=Math.max(pad,Math.min(MAP_PX - pad,rawWx));const wy=Math.max(pad,Math.min(MAP_PX - pad,rawWy));const distM=Math.round(Math.hypot(waypoint.x - localTransformMutable.x,waypoint.z - localTransformMutable.z,),);ctx.save();ctx.setLineDash([7,5]);ctx.strokeStyle="rgba(250, 204, 21, 0.9)";ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(meX,meY);ctx.lineTo(wx,wy);ctx.stroke();ctx.restore();const pulse=9 + Math.sin(now * 0.008) * 3.5;ctx.strokeStyle="#fde047";ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(wx,wy,pulse,0,Math.PI * 2);ctx.stroke();ctx.fillStyle="#facc15";ctx.beginPath();ctx.arc(wx,wy,5,0,Math.PI * 2);ctx.fill();ctx.font="bold 12px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.fillStyle="#fef08a";ctx.fillText(`📍 ${distM}m`,wx,wy > 26 ? wy - 14 :wy + 22);}
+const labelCandidates:Array<{name:string;px:number;py:number;color:string;priority:number;}>=[];for (const id in playersMutable){if (id===myId) continue;const p=playersMutable[id];if (!p) continue;const [px,py]=toCanvas(p.x,p.z);if (px < -16||px > MAP_PX + 16||py < -16||py > MAP_PX + 16) continue;const isPackmate=Boolean(!p.isAi&&myPackId&&p.packId===myPackId);const isHunting=p.aiState==="CHASE"||p.aiState==="ATTACK";ctx.fillStyle=isPackmate ? "#38bdf8" :isHunting ? "#f59e0b" :p.diet==="herbivore" ? "#34d399" :p.isAi ? "#a78bfa" :"#ef4444";const radius=isPackmate ? 6.2 :!p.isAi ? 6 :p.growth&&p.growth > 1.1 ? 5.5 :4.2;ctx.beginPath();ctx.arc(px,py,radius,0,Math.PI * 2);ctx.fill();if (isPackmate){ctx.strokeStyle="#f5efe6";ctx.lineWidth=1.6;ctx.stroke();}
+if (isPackmate||!p.isAi||(p.growth&&p.growth>=1.28)){labelCandidates.push({name:p.name,px,py:py - 9,color:isPackmate ? "#7dd3fc" :!p.isAi ? "#fca5a5" :"#e2d8c8",priority:isPackmate ? 3 :!p.isAi ? 2 :1,});}}
+labelCandidates.sort((a,b)=>b.priority - a.priority);const drawnBoxes:LabelRect[]=[...blockedBoxes,LEGEND_BOX];ctx.font="600 10.5px Inter, system-ui, sans-serif";for (const item of labelCandidates){const w=ctx.measureText(item.name).width + 10;const box:LabelRect={x1:item.px - w / 2 - 2,y1:item.py - 14,x2:item.px + w / 2 + 2,y2:item.py + 4,};if (drawnBoxes.some((b)=>rectsOverlap(b,box))) continue;drawnBoxes.push(drawLabelPill(ctx,item.name,item.px,item.py,item.color,"600 10.5px Inter, system-ui, sans-serif",),);}
+const mz=migrationZoneMutable.value;if (mz&&mz.active){const [mx,my]=toCanvas(mz.x,mz.z);const [ex]=toCanvas(mz.x + mz.radius,mz.z);const rPx=Math.max(12,Math.abs(ex - mx));ctx.save();ctx.setLineDash([6,4]);ctx.strokeStyle="#f59e0b";ctx.lineWidth=2;ctx.fillStyle="rgba(217, 119, 6, 0.12)";ctx.beginPath();ctx.arc(mx,my,rPx,0,Math.PI * 2);ctx.fill();ctx.stroke();ctx.restore();const mm=Math.floor(mz.timeLeftSec / 60);const ss=Math.floor(mz.timeLeftSec % 60);drawLabelPill(ctx,`🌿 Vùng Di Cư • ${String(mm).padStart(2, "0")}:${String(ss).padStart(2, "0")}`,mx,my - rPx - 6,"#fde68a",);}
+if (worldEventsMutable.bossId&&worldEventsMutable.bossX!==undefined&&worldEventsMutable.bossZ!==undefined){const [bx,by]=toCanvas(worldEventsMutable.bossX,worldEventsMutable.bossZ,);ctx.fillStyle="rgba(220, 38, 38, 0.42)";ctx.beginPath();ctx.arc(bx,by,10,0,Math.PI * 2);ctx.fill();ctx.font="14px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("👑",bx,by);drawLabelPill(ctx,"👑 BOSS",bx,by - 14,"#fca5a5");}
+const [meX,meY]=toCanvas(localTransformMutable.x,localTransformMutable.z);// 4. Đường dẫn & điểm ghim Waypoint
+if (waypoint){const [rawWx,rawWy]=toCanvas(waypoint.x,waypoint.z);const pad=16;const wx=Math.max(pad,Math.min(MAP_PX - pad,rawWx));const wy=Math.max(pad,Math.min(MAP_PX - pad,rawWy));const distM=Math.round(Math.hypot(waypoint.x - localTransformMutable.x,waypoint.z - localTransformMutable.z,),);ctx.save();ctx.setLineDash([7,5]);ctx.strokeStyle="rgba(245, 158, 11, 0.9)";ctx.lineWidth=2.2;ctx.beginPath();ctx.moveTo(meX,meY);ctx.lineTo(wx,wy);ctx.stroke();ctx.restore();const pulse=9 + Math.sin(now * 0.008) * 3.5;ctx.strokeStyle="#f59e0b";ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(wx,wy,pulse,0,Math.PI * 2);ctx.stroke();ctx.fillStyle="#eab308";ctx.beginPath();ctx.arc(wx,wy,5,0,Math.PI * 2);ctx.fill();ctx.font="bold 12px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.fillStyle="#fde68a";ctx.fillText(`📍 ${distM}m`,wx,wy > 26 ? wy - 14 :wy + 22);}
 // 5. Người chơi hiện tại
-if (meX>=-24&&meX<=MAP_PX + 24&&meY>=-24&&meY<=MAP_PX + 24){const rot=localTransformMutable.rot;ctx.strokeStyle="#fde047";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(meX,meY);ctx.lineTo(meX + Math.sin(rot) * 20,meY + Math.cos(rot) * 20);ctx.stroke();ctx.fillStyle="#fde047";ctx.strokeStyle="#0f172a";ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(meX,meY,6.5,0,Math.PI * 2);ctx.fill();ctx.stroke();}}
+if (meX>=-24&&meX<=MAP_PX + 24&&meY>=-24&&meY<=MAP_PX + 24){const rot=localTransformMutable.rot;ctx.strokeStyle="#f59e0b";ctx.lineWidth=3;ctx.beginPath();ctx.moveTo(meX,meY);ctx.lineTo(meX + Math.sin(rot) * 20,meY + Math.cos(rot) * 20);ctx.stroke();ctx.fillStyle="#f59e0b";ctx.strokeStyle="#1b1713";ctx.lineWidth=2.2;ctx.beginPath();ctx.arc(meX,meY,6.5,0,Math.PI * 2);ctx.fill();ctx.stroke();}
+// 6. Chú giải gọn dọc mép phải (>80% khung bản đồ thoáng rõ)
+drawRightEdgeLegend(ctx);}
 ```
-### `client_v2/web/src/features/map/mapRenderer.ts` | 13023B | 2026-12-04 14:15:03
+### `web/src/features/map/mapRenderer.ts` | 13199B | 2026-12-11 22:54:00
 ```typescript
 import{getTerrainHeight,isInsideLake,WORLD_CONFIG} from "../../config/world";import{getLoadedWorldMathEngine} from "../../engine/wasmBridge";import{buildMinimapInWorker,buildMinimapRegionInWorker,} from "../../engine/workers/wasmWorkerClient";import{localEngineMutable,localTransformMutable} from "../../store/mutableCache";import type{MapWaypoint} from "../../types";import{drawLabelPill,drawMapDynamicOverlay,type LabelRect,MAP_PX} from "./mapOverlay";export{MAP_PX} from "./mapOverlay";export const MAP_ZOOM_SPANS=[512,1024,2048] as const;export type MapZoomSpan=(typeof MAP_ZOOM_SPANS)[number];const BIOME_NAMES=["Đồng cỏ","Rừng thông","Đầm lầy","Sa mạc","Cao nguyên"] as const;const LANDMARK_BOXES:LabelRect[]=[];let cachedTerrainCanvas:HTMLCanvasElement | null=null;let prewarmScheduled=false;export function getBiomeDisplayName(wx:number,wz:number):string{const id=getLoadedWorldMathEngine()?.sample_biome_id(wx,wz)??0;return BIOME_NAMES[id]??BIOME_NAMES[0];}
 export function regionWorldToMap(wx:number,wz:number,centerX:number,centerZ:number,span:number,):[number,number]{const half=MAP_PX * 0.5;const scale=MAP_PX / span;return [half + (wx - centerX) * scale,half + (wz - centerZ) * scale];}
@@ -1500,78 +1619,108 @@ public prewarm(centerX:number,centerZ:number,span:number):void{if (!this.canvas|
 private requestRegion(cx:number,cz:number,span:number,seed:number):void{const reqId=++this.latestReqId;this.inFlight=true;this.reqX=cx;this.reqZ=cz;this.reqSpan=span;this.reqSeed=seed;void buildMinimapRegionInWorker(cx,cz,span,MAP_PX).then((rgba)=>{if (reqId===this.latestReqId) this.inFlight=false;if (!rgba||!this.canvas||reqId!==this.latestReqId) return;if (localEngineMutable.worldSeed!==seed) return;drawRgbaToCanvas(this.canvas,rgba);this.cachedX=cx;this.cachedZ=cz;this.cachedSpan=span;this.cachedSeed=seed;this.hasRegion=true;});}
 public renderFrame(ctx:CanvasRenderingContext2D,now:number,viewX:number,viewZ:number,viewSpan:number,myId:string | null,myPackId:string,waypoint:MapWaypoint | null,):void{const curSeed=localEngineMutable.worldSeed;if (this.cachedSeed!==curSeed){this.hasRegion=false;this.cachedSeed=curSeed;}
 const needRefresh=!this.hasRegion||this.cachedSpan!==viewSpan||Math.abs(viewX - this.cachedX) > viewSpan * 0.15||Math.abs(viewZ - this.cachedZ) > viewSpan * 0.15;const reqCovered=this.inFlight&&this.reqSeed===curSeed&&this.reqSpan===viewSpan&&Math.abs(viewX - this.reqX)<=viewSpan * 0.15&&Math.abs(viewZ - this.reqZ)<=viewSpan * 0.15;if (needRefresh&&!reqCovered){this.requestRegion(viewX,viewZ,viewSpan,curSeed);}
-ctx.fillStyle="#090d16";ctx.fillRect(0,0,MAP_PX,MAP_PX);if (this.canvas&&this.hasRegion){const scale=this.cachedSpan / viewSpan;const drawSize=MAP_PX * scale;const pxPerMeter=MAP_PX / viewSpan;const offsetX=(this.cachedX - viewX) * pxPerMeter + (MAP_PX - drawSize) * 0.5;const offsetY=(this.cachedZ - viewZ) * pxPerMeter + (MAP_PX - drawSize) * 0.5;ctx.drawImage(this.canvas,offsetX,offsetY,drawSize,drawSize);}
+ctx.fillStyle="#1b1713";ctx.fillRect(0,0,MAP_PX,MAP_PX);if (this.canvas&&this.hasRegion){const scale=this.cachedSpan / viewSpan;const drawSize=MAP_PX * scale;const pxPerMeter=MAP_PX / viewSpan;const offsetX=(this.cachedX - viewX) * pxPerMeter + (MAP_PX - drawSize) * 0.5;const offsetY=(this.cachedZ - viewZ) * pxPerMeter + (MAP_PX - drawSize) * 0.5;ctx.drawImage(this.canvas,offsetX,offsetY,drawSize,drawSize);ctx.fillStyle="rgba(27, 23, 19, 0.24)";ctx.fillRect(0,0,MAP_PX,MAP_PX);}
 drawInfiniteGrid(ctx,viewX,viewZ,viewSpan);drawMapDynamicOverlay(ctx,(wx,wz)=>regionWorldToMap(wx,wz,viewX,viewZ,viewSpan),now,myId,myPackId,waypoint,[],);}}
-function drawInfiniteGrid(ctx:CanvasRenderingContext2D,centerX:number,centerZ:number,span:number,):void{const step=span>=2048 ? 256 :span>=1024 ? 128 :64;const minX=centerX - span * 0.5;const maxX=centerX + span * 0.5;const minZ=centerZ - span * 0.5;const maxZ=centerZ + span * 0.5;ctx.strokeStyle="rgba(255, 255, 255, 0.09)";ctx.lineWidth=1;ctx.font="600 9.5px ui-monospace, Consolas, monospace";ctx.fillStyle="rgba(226, 232, 240, 0.55)";for (let gx=Math.ceil(minX / step) * step;gx<=maxX;gx+=step){const [sx]=regionWorldToMap(gx,centerZ,centerX,centerZ,span);ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,MAP_PX);ctx.stroke();ctx.textAlign="left";ctx.fillText(`${Math.round(gx)}`,sx + 3,12);}
+function drawInfiniteGrid(ctx:CanvasRenderingContext2D,centerX:number,centerZ:number,span:number,):void{const step=span>=2048 ? 256 :span>=1024 ? 128 :64;const minX=centerX - span * 0.5;const maxX=centerX + span * 0.5;const minZ=centerZ - span * 0.5;const maxZ=centerZ + span * 0.5;ctx.strokeStyle="rgba(214, 195, 165, 0.12)";ctx.lineWidth=1;ctx.font="600 9.5px ui-monospace, Consolas, monospace";ctx.fillStyle="rgba(214, 195, 165, 0.62)";for (let gx=Math.ceil(minX / step) * step;gx<=maxX;gx+=step){const [sx]=regionWorldToMap(gx,centerZ,centerX,centerZ,span);ctx.beginPath();ctx.moveTo(sx,0);ctx.lineTo(sx,MAP_PX);ctx.stroke();ctx.textAlign="left";ctx.fillText(`${Math.round(gx)}`,sx + 3,12);}
 for (let gz=Math.ceil(minZ / step) * step;gz<=maxZ;gz+=step){const [,sy]=regionWorldToMap(centerX,gz,centerX,centerZ,span);ctx.beginPath();ctx.moveTo(0,sy);ctx.lineTo(MAP_PX,sy);ctx.stroke();ctx.textAlign="left";ctx.fillText(`${Math.round(gz)}`,4,sy - 3);}
-ctx.font="700 10px Inter, system-ui, sans-serif";ctx.fillStyle="rgba(226, 232, 240, 0.72)";ctx.textAlign="center";ctx.fillText("BẮC (N)",MAP_PX / 2,14);ctx.fillText("NAM (S)",MAP_PX / 2,MAP_PX - 6);}
+ctx.font="700 10px Inter, system-ui, sans-serif";ctx.fillStyle="rgba(245, 239, 230, 0.72)";ctx.textAlign="center";ctx.fillText("BẮC (N)",MAP_PX / 2,14);ctx.fillText("NAM (S)",MAP_PX / 2,MAP_PX - 6);}
 const infiniteRegionCache=new InfiniteRegionCache();export function renderInfiniteWorldMapFrame(ctx:CanvasRenderingContext2D,now:number,viewCenterX:number,viewCenterZ:number,viewSpan:number,myId:string | null,myPackId:string,waypoint:MapWaypoint | null,):void{infiniteRegionCache.renderFrame(ctx,now,viewCenterX,viewCenterZ,viewSpan,myId,myPackId,waypoint,);}
 export function scheduleTerrainPrewarm():void{if (prewarmScheduled||typeof window==="undefined") return;if (WORLD_CONFIG.infiniteWorld){prewarmScheduled=true;window.setTimeout(()=>{infiniteRegionCache.prewarm(localTransformMutable.x,localTransformMutable.z,1024);},350);return;}
 if (cachedTerrainCanvas) return;prewarmScheduled=true;const run=()=>{void buildMinimapInWorker(MAP_PX).then((rgba)=>{if (!cachedTerrainCanvas) getOrBuildTerrainCanvas(rgba);});};const win=window as unknown as{requestIdleCallback?:(cb:()=>void,opts?:{timeout:number})=>void;};if (typeof win.requestIdleCallback==="function"){win.requestIdleCallback(run,{timeout:1500});} else{window.setTimeout(run,350);}}
 export function getOrBuildTerrainCanvas(precomputedRgba?:Uint8Array | null):HTMLCanvasElement{if (cachedTerrainCanvas) return cachedTerrainCanvas;const offscreen=document.createElement("canvas");offscreen.width=MAP_PX;offscreen.height=MAP_PX;const ctx=offscreen.getContext("2d");if (!ctx) return offscreen;const img=ctx.createImageData(MAP_PX,MAP_PX);const wasmRgba=precomputedRgba??getLoadedWorldMathEngine()?.build_minimap_rgba(MAP_PX)??null;if (wasmRgba&&wasmRgba.length===img.data.length){img.data.set(wasmRgba);} else{const step=2;const half=MAP_PX / 2;const limit=WORLD_CONFIG.islandLimit;const invScale=limit / half;const data=img.data;for (let py=0;py < MAP_PX;py+=step){const wz=Math.round(Math.max(-limit,Math.min(limit,(py + 1 - half) * invScale)));for (let px=0;px < MAP_PX;px+=step){const wx=Math.round(Math.max(-limit,Math.min(limit,(px + 1 - half) * invScale)));const h=getTerrainHeight(wx,wz);let r=61;let g=107;let b=60;if (isInsideLake(wx,wz)&&h < -0.25){r=14;g=140;b=215;} else if (h < -0.5){r=58;g=76;b=46;} else if (h < 0.4){r=128;g=114;b=82;} else if (h < 7.5){r=56;g=100;b=58;} else if (h < 16.5){r=44;g=82;b=50;} else if (h < 28.0){r=88;g=96;b=108;} else{r=142;g=152;b=166;}
 const modVal=((h % 8) + 8) % 8;if (modVal < 0.32){r=Math.max(0,r - 18);g=Math.max(0,g - 18);b=Math.max(0,b - 18);}
 for (let dy=0;dy < step&&py + dy < MAP_PX;dy++){for (let dx=0;dx < step&&px + dx < MAP_PX;dx++){const idx=((py + dy) * MAP_PX + (px + dx)) * 4;data[idx]=r;data[idx + 1]=g;data[idx + 2]=b;data[idx + 3]=255;}}}}}
-ctx.putImageData(img,0,0);ctx.strokeStyle="rgba(255, 255, 255, 0.08)";ctx.lineWidth=1;const gridStep=MAP_PX / 6;for (let i=1;i < 6;i++){const pos=i * gridStep;ctx.beginPath();ctx.moveTo(pos,0);ctx.lineTo(pos,MAP_PX);ctx.stroke();ctx.beginPath();ctx.moveTo(0,pos);ctx.lineTo(MAP_PX,pos);ctx.stroke();}
+ctx.putImageData(img,0,0);ctx.fillStyle="rgba(27, 23, 19, 0.24)";ctx.fillRect(0,0,MAP_PX,MAP_PX);ctx.strokeStyle="rgba(214, 195, 165, 0.12)";ctx.lineWidth=1;const gridStep=MAP_PX / 6;for (let i=1;i < 6;i++){const pos=i * gridStep;ctx.beginPath();ctx.moveTo(pos,0);ctx.lineTo(pos,MAP_PX);ctx.stroke();ctx.beginPath();ctx.moveTo(0,pos);ctx.lineTo(MAP_PX,pos);ctx.stroke();}
 const drawLakeOutline=(lx:number,lz:number,radius:number)=>{const [sx,sy]=worldToMap(lx,lz);const rPx=(radius / WORLD_CONFIG.islandLimit) * (MAP_PX / 2);ctx.fillStyle="rgba(14, 165, 233, 0.58)";ctx.strokeStyle="rgba(125, 211, 252, 0.92)";ctx.lineWidth=2;ctx.beginPath();ctx.arc(sx,sy,rPx,0,Math.PI * 2);ctx.fill();ctx.stroke();};drawLakeOutline(WORLD_CONFIG.oasisX,WORLD_CONFIG.oasisZ,WORLD_CONFIG.oasisRadius);drawLakeOutline(WORLD_CONFIG.highlandLakeX,WORLD_CONFIG.highlandLakeZ,WORLD_CONFIG.highlandLakeRadius);const landmarks=[{label:"💧 Hồ Oasis",x:WORLD_CONFIG.oasisX,z:WORLD_CONFIG.oasisZ - 42,color:"#7dd3fc"},{label:"💧 Hồ Cao Nguyên",x:WORLD_CONFIG.highlandLakeX,z:WORLD_CONFIG.highlandLakeZ - 48,color:"#7dd3fc"},{label:"🏔️ Núi Đá Đông Nam",x:215,z:175,color:"#e2e8f0"},{label:"🏔️ Đỉnh Tây Bắc",x:-220,z:-165,color:"#e2e8f0"},{label:"🌿 Thung Lũng",x:-165,z:-28,color:"#bbf7d0"},{label:"⭐ Trung Tâm",x:0,z:36,color:"#fef08a"},];LANDMARK_BOXES.length=0;for (const lm of landmarks){const [lx,ly]=worldToMap(lm.x,lm.z);LANDMARK_BOXES.push(drawLabelPill(ctx,lm.label,lx,ly,lm.color));}
-ctx.font="700 10px Inter, system-ui, sans-serif";ctx.fillStyle="rgba(226, 232, 240, 0.72)";ctx.textAlign="center";ctx.fillText("BẮC (N)",MAP_PX / 2,14);ctx.fillText("NAM (S)",MAP_PX / 2,MAP_PX - 6);cachedTerrainCanvas=offscreen;return offscreen;}
+ctx.font="700 10px Inter, system-ui, sans-serif";ctx.fillStyle="rgba(245, 239, 230, 0.72)";ctx.textAlign="center";ctx.fillText("BẮC (N)",MAP_PX / 2,14);ctx.fillText("NAM (S)",MAP_PX / 2,MAP_PX - 6);cachedTerrainCanvas=offscreen;return offscreen;}
 export function renderWorldMapFrame(ctx:CanvasRenderingContext2D,bgCanvas:HTMLCanvasElement,now:number,myId:string | null,myPackId:string,waypoint:MapWaypoint | null,):void{ctx.clearRect(0,0,MAP_PX,MAP_PX);ctx.drawImage(bgCanvas,0,0);drawMapDynamicOverlay(ctx,worldToMap,now,myId,myPackId,waypoint,LANDMARK_BOXES);}
 ```
-### `client_v2/web/src/features/overlays/CombatFeed.tsx` | 3920B | 2026-11-27 23:26:57
+### `web/src/features/nesting/NestPanel.tsx` | 12075B | 2026-12-07 15:53:00
+```tsx
+import React from "react";import{MUTATION_LABELS} from "../../config/genetics";import{ipcSocket} from "../../services/ipcSocket";import{nestsMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{PlayerNest} from "../../types";export const NestPanel:React.FC=()=>{const myId=useGameStore((s)=>s.myId);const agePct=useGameStore((s)=>s.agePct);const genePoints=useGameStore((s)=>s.genePoints);const isNestPanelOpen=useGameStore((s)=>s.isNestPanelOpen);const setNestPanelOpen=useGameStore((s)=>s.setNestPanelOpen);const eggInvite=useGameStore((s)=>s.eggInvite);const setEggInvite=useGameStore((s)=>s.setEggInvite);useGameStore((s)=>s.nestsVersion);let myNest:PlayerNest | null=null;for (const id in nestsMutable){const n=nestsMutable[id];if (n&&n.ownerId===myId){myNest=n;break;}}
+return (<>{eggInvite&&(<div className="hud-glass" style={{position:"fixed",top:"76px",right:"18px",width:"265px",background:"rgba(9, 14, 28, 0.94)",border:"1px solid #facc15",borderRadius:"12px",padding:"11px 13px",pointerEvents:"auto",zIndex:90,boxShadow:"0 8px 26px rgba(0,0,0,0.6)",}}><div style={{fontSize:"11.5px",fontWeight:800,color:"#fde047",marginBottom:"4px"}}>🥚 LỜI MỜI NỞ TRỨNG ({eggInvite.species.toUpperCase()} • F{eggInvite.generation})</div><div style={{fontSize:"11px",color:"#cbd5e1",marginBottom:"6px"}}>Từ <strong>{eggInvite.ownerName}</strong>{eggInvite.mutations&&eggInvite.mutations.length > 0&&(<span style={{color:"#7dd3fc"}}>{" "}• ✨{eggInvite.mutations.map((m)=>MUTATION_LABELS[m]?.label||m).join(", ")}</span>)}</div><div style={{display:"flex",gap:"6px"}}><button type="button" onClick={()=>{ipcSocket.sendNestAcceptEgg(eggInvite.nestId,eggInvite.eggId);setEggInvite(null);}} style={{flex:1,padding:"6px 8px",borderRadius:"7px",border:"none",background:"#16a34a",color:"#fff",fontSize:"11px",fontWeight:800,cursor:"pointer",}}>Chấp nhận (1%)</button><button type="button" onClick={()=>setEggInvite(null)} style={{padding:"6px 9px",borderRadius:"7px",border:"1px solid rgba(148,163,184,0.3)",background:"transparent",color:"#94a3b8",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>Bỏ qua</button></div></div>)} {isNestPanelOpen&&(<div className="hud-glass" style={{position:"fixed",bottom:"190px",right:"18px",width:"min(350px, 92vw)",background:"rgba(9, 14, 28, 0.94)",border:"1px solid rgba(74, 222, 128, 0.45)",borderRadius:"14px",padding:"14px 16px",pointerEvents:"auto",zIndex:80,boxShadow:"0 12px 34px rgba(0, 0, 0, 0.65)",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"10px"}}><span style={{fontSize:"13.5px",fontWeight:800,color:"#4ade80"}}>🪺 QUẢN LÝ TỔ & ẤP TRỨNG</span><button type="button" onClick={()=>setNestPanelOpen(false)} style={{background:"transparent",border:"none",color:"#94a3b8",fontSize:"16px",cursor:"pointer"}}>✕</button></div>{!myNest ? (<div style={{display:"flex",flexDirection:"column",gap:"8px"}}><div style={{fontSize:"11.5px",color:"#cbd5e1",lineHeight:1.4}}>Đặt khung Tổ tại vị trí hiện tại (cách tổ khác ≥25m,trên cạn).Sau đó nhặt cành cây/đá bằng [G] và mang về đắp đủ 100%.</div><button type="button" disabled={agePct < 100} onClick={()=>ipcSocket.sendNestCreate()} style={{padding:"9px 12px",borderRadius:"8px",border:"none",background:agePct>=100 ? "#16a34a" :"#334155",color:"#fff",fontSize:"12px",fontWeight:800,cursor:agePct>=100 ? "pointer" :"not-allowed",}}>🪺 Đặt Khung Tổ tại đây (20%)</button></div>) :(<div style={{display:"flex",flexDirection:"column",gap:"10px"}}><div style={{display:"flex",justifyContent:"space-between",fontSize:"11.5px",color:"#e2e8f0"}}><span>🏗️ Xây dựng:<strong style={{color:"#fde047"}}>{Math.round(myNest.buildPct)}%</strong></span><span>❤️ Máu Tổ:<strong style={{color:"#f87171"}}>{myNest.hp}/{myNest.maxHp}</strong></span></div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px"}}><button type="button" disabled={myNest.buildPct < 100||(myNest.eggs?.length??0)>=4} onClick={()=>ipcSocket.sendNestLayEgg()} style={{padding:"7px 8px",borderRadius:"8px",border:"1px solid rgba(250, 204, 21, 0.4)",background:myNest.buildPct>=100 ? "rgba(234, 179, 8, 0.2)" :"rgba(30,41,59,0.6)",color:"#fde047",fontSize:"11px",fontWeight:800,cursor:myNest.buildPct>=100 ? "pointer" :"not-allowed",}}>🥚 Đẻ trứng ({myNest.eggs?.length??0}/4)</button><button type="button" disabled={genePoints < 40} onClick={()=>ipcSocket.sendNestApplyCatalyst()} style={{padding:"7px 8px",borderRadius:"8px",border:"1px solid rgba(56, 189, 248, 0.4)",background:genePoints>=40 ? "rgba(14, 165, 233, 0.2)" :"rgba(30,41,59,0.6)",color:"#7dd3fc",fontSize:"11px",fontWeight:800,cursor:genePoints>=40 ? "pointer" :"not-allowed",}}>🧪 Bùa Kích Gen (40 DNA)</button></div>{myNest.catalystBuff > 0&&(<div style={{fontSize:"10.5px",color:"#7dd3fc",fontWeight:700}}>✨ Đang kích hoạt +{myNest.catalystBuff}% tỷ lệ Đột biến Hiếm cho lứa trứng kế!</div>)}<div style={{display:"flex",flexDirection:"column",gap:"6px",maxHeight:"220px",overflowY:"auto"}}>{(myNest.eggs??[]).map((egg,idx)=>(<div key={egg.id} style={{padding:"8px 10px",borderRadius:"9px",background:egg.isReady ? "rgba(16, 185, 129, 0.14)" :"rgba(15, 23, 42, 0.7)",border:egg.isReady ? "1px solid #34d399" :"1px solid rgba(255,255,255,0.08)",}}><div style={{display:"flex",justifyContent:"space-between",fontSize:"11px",fontWeight:700}}><span style={{color:"#f8fafc"}}>🥚 Trứng #{idx + 1} • F{egg.generation}</span><span style={{color:egg.isReady ? "#4ade80" :"#fde047"}}>{egg.isReady ? "SẴN SÀNG NỞ" :`Ấp ${Math.round(egg.incubatePct)}%`}</span></div>{egg.isReady&&(<><div style={{display:"flex",flexWrap:"wrap",gap:"4px",margin:"5px 0"}}>{(egg.mutations??[]).map((m)=>(<span key={m} style={{fontSize:"10px",fontWeight:800,color:"#7dd3fc",background:"rgba(56,189,248,0.18)",padding:"1px 5px",borderRadius:"4px"}}>✨{MUTATION_LABELS[m]?.label||m}</span>))} {(egg.traits??[]).map((t)=>(<span key={t.key} style={{fontSize:"10px",fontWeight:700,color:t.tier>=3 ? "#fde047" :t.tier===2 ? "#4ade80" :"#cbd5e1",background:"rgba(255,255,255,0.08)",padding:"1px 5px",borderRadius:"4px",}}>◆{t.name} T{t.tier}</span>))}</div><div style={{display:"flex",gap:"4px"}}><button type="button" onClick={()=>ipcSocket.sendNestSwitchHeir(egg.id)} style={{flex:1,padding:"5px",borderRadius:"6px",border:"none",background:"#16a34a",color:"#fff",fontSize:"10px",fontWeight:800,cursor:"pointer"}}>🦖 Chuyển sang (1%)</button><button type="button" onClick={()=>ipcSocket.sendNestStoreEgg(egg.id)} style={{padding:"5px 7px",borderRadius:"6px",border:"1px solid rgba(56,189,248,0.4)",background:"rgba(14,165,233,0.15)",color:"#7dd3fc",fontSize:"10px",fontWeight:700,cursor:"pointer"}}>💾 Lưu Slot</button><button type="button" onClick={()=>ipcSocket.sendNestInviteEgg(egg.id)} style={{padding:"5px 7px",borderRadius:"6px",border:"1px solid rgba(250,204,21,0.4)",background:"rgba(234,179,8,0.15)",color:"#fde047",fontSize:"10px",fontWeight:700,cursor:"pointer"}}>📨 Mời</button></div></>)}</div>))}</div></div>)}</div>)}</>);};
+```
+### `web/src/features/overlays/CombatFeed.tsx` | 4020B | 2026-12-11 22:54:00
 ```tsx
 import React,{useEffect,useState} from "react";import{combatEventsQueue,playersMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";interface FeedItem{id:string;text:string;color:string;bg:string;border:string;}
 export const CombatFeed:React.FC=()=>{const myId=useGameStore((s)=>s.myId);const [items,setItems]=useState<FeedItem[]>([]);useEffect(()=>{const refresh=()=>{const now=performance.now();const next:FeedItem[]=[];for (let i=combatEventsQueue.length - 1;i>=0&&next.length < 4;i--){const ev=combatEventsQueue[i];if (now - ev.createdAt > 4200) continue;if (ev.attackType==="roar") continue;const isMeAtk=Boolean(myId&&ev.attackerId===myId);const isMeTarget=Boolean(myId&&ev.targetId===myId);if (!isMeAtk&&!isMeTarget&&!ev.isKill) continue;const atkName=playersMutable[ev.attackerId]?.name||"Khủng long";const tgtName=playersMutable[ev.targetId]?.name||"Mục tiêu";if (ev.attackType==="heal"&&isMeTarget){next.push({id:ev.id,text:`💚 +${ev.damage} HP`,color:"#86efac",bg:"rgba(6, 78, 59, 0.78)",border:"rgba(52, 211, 153, 0.45)",});} else if (ev.attackType==="bleed"&&isMeTarget){next.push({id:ev.id,text:`🩸 Chảy máu -${ev.damage} HP`,color:"#fca5a5",bg:"rgba(127, 29, 29, 0.78)",border:"rgba(248, 113, 113, 0.45)",});} else if (ev.isKill){next.push({id:ev.id,text:`💀 ${atkName} đã hạ gục ${tgtName}!`,color:"#fde047",bg:"rgba(120, 53, 15, 0.85)",border:"rgba(250, 204, 21, 0.55)",});} else if (isMeAtk){const icon=ev.attackType==="bonebreak" ? "🦴" :ev.attackType==="special" ? "⚡" :"⚔️";next.push({id:ev.id,text:`${icon} Gây ${ev.damage} ST lên ${tgtName}`,color:"#fed7aa",bg:"rgba(124, 45, 18, 0.82)",border:"rgba(251, 146, 60, 0.5)",});} else if (isMeTarget){next.push({id:ev.id,text:`💥 ${atkName} cắn -${ev.damage} HP`,color:"#fecaca",bg:"rgba(127, 29, 29, 0.84)",border:"rgba(239, 68, 68, 0.55)",});}}
 setItems((prev)=>{if (prev.length===next.length&&prev.every((p,idx)=>p.id===next[idx].id)){return prev;}
-return next;});};refresh();const timer=window.setInterval(refresh,220);return ()=>window.clearInterval(timer);},[myId]);if (items.length===0) return null;return (<div style={{position:"absolute",bottom:"22px",left:"16px",display:"flex",flexDirection:"column-reverse",gap:"6px",pointerEvents:"none",maxWidth:"clamp(170px, calc(50vw - 255px), 270px)",}}>{items.map((item)=>(<div key={item.id} className="hud-glass" style={{background:item.bg,border:`1px solid ${item.border}`,color:item.color,padding:"5px 11px",borderRadius:"8px",fontSize:"11.5px",fontWeight:700,boxShadow:"0 6px 18px rgba(0, 0, 0, 0.45)",}}>{item.text}</div>))}</div>);};
+return next;});};refresh();const timer=window.setInterval(refresh,220);return ()=>window.clearInterval(timer);},[myId]);if (items.length===0) return null;return (<div style={{position:"absolute",bottom:"132px",left:"16px",display:"flex",flexDirection:"column-reverse",gap:"5px",pointerEvents:"none",maxWidth:"265px",}}>{items.map((item)=>(<div key={item.id} className="hud-glass" style={{background:item.bg,border:`1px solid ${item.border}`,color:item.color,padding:"5px 11px",borderRadius:"8px",fontSize:"11.5px",fontWeight:700,boxShadow:"0 6px 18px rgba(0, 0, 0, 0.45)",}}>{item.text}</div>))}</div>);};
 ```
-### `client_v2/web/src/features/overlays/ControlsHelp.tsx` | 3101B | 2026-11-29 23:15:01
+### `web/src/features/overlays/ControlsHelp.tsx` | 4612B | 2026-12-11 23:18:13
 ```tsx
-import React from "react";import{useGameStore} from "../../store/useGameStore";export const ControlsHelp:React.FC=()=>{const showHelp=useGameStore((s)=>s.showHelp);const toggleHelp=useGameStore((s)=>s.toggleHelp);if (!showHelp) return null;return (<div style={{position:"absolute",top:"60px",left:"16px",pointerEvents:"auto",}}><div style={{background:"var(--bg-panel-solid)",border:"1px solid rgba(56, 189, 248, 0.35)",borderRadius:"12px",padding:"12px 16px",fontSize:"11.5px",color:"#cbd5e1",display:"flex",flexDirection:"column",gap:"5px",width:"355px",boxShadow:"var(--shadow-panel)",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",fontWeight:700,color:"#38bdf8",marginBottom:"2px",}}><span>🎮 PHÍM ĐIỀU KHIỂN (3D WEB + RUST WASM)</span><span onClick={toggleHelp} style={{cursor:"pointer",color:"#94a3b8"}}>✕</span></div><div>• <b>W / A / S / D (↑ ← ↓ →):</b> Di chuyển &amp;Rẽ</div><div>• <b>Giữ Shift / Phím C:</b> Chạy nhanh / Rón rén ẩn nấp</div><div>• <b>Chuột Phải + Kéo / Lăn:</b> Xoay 360° ngắm trời &amp;Zoom</div><div>• <b>Chuột Trái / Space / F / E:</b> Cắn / Quất đuôi (E)</div><div>• <b>Phím V:</b> Kỹ năng đặc trưng loài (Nghiền xương / Húc văng / Quất gai / Vồ mồi)</div><div>• <b>Phím 1 / 2 / 3 / 4 / R:</b> 4 kiểu gọi (Lãnh thổ / Thân thiện / Đe dọa / Kêu cứu)</div><div>• <b>Phím G:</b> Uống nước tại hồ / Ăn thịt &amp;quả (+Lớn)</div><div>• <b>Phím H / Nút HUD:</b> Nghỉ ngơi (+20 HP/s,khóa hành động,mở sau 3s)</div><div>• <b>Phím M / Bấm Radar:</b> Mở Bản đồ toàn đảo &amp;ghim dẫn đường 📍</div><div>• <b>Phím N / Q:</b> Tầm nhìn đêm / Đánh hơi thức ăn &amp;vệt máu</div><div>• <b>Phím Tab / Nút 🏆:</b> Bảng sinh tồn &amp;Mời vào Bầy đàn</div><div>• <b>Phím T / Phím []:</b> Xoay hướng đầu thú 90° / Chỉnh cỡ thú</div><div>• <b>Ngoài giao chiến 30s:</b> Tự động hồi +5 HP/giây</div></div></div>);};
+import React from "react";import{useGameStore} from "../../store/useGameStore";interface ShortcutItem{keys:string;desc:string;}
+const CONTROL_GROUPS:Array<{title:string;items:ShortcutItem[]}>=[{title:"Di chuyển & Sinh tồn",items:[{keys:"WASD / ↑↓←→",desc:"Di chuyển & Rẽ hướng"},{keys:"Shift / C",desc:"Chạy nhanh / Ẩn nấp"},{keys:"Giữ Space / C",desc:"Bay 3D: Cất cánh, lên / Hạ cánh"},{keys:"G",desc:"Ăn thịt-cỏ / Uống nước / Nhặt"},{keys:"H",desc:"Nghỉ ngơi hồi +15 HP/s (khóa 3s)"},{keys:"Q / N",desc:"Đánh hơi / Tầm nhìn ban đêm"},],},{title:"Chiến đấu & Giao tiếp",items:[{keys:"LMB / Space",desc:"Cắn tấn công mục tiêu"},{keys:"E / V",desc:"Quất đuôi / Kỹ năng đặc trưng"},{keys:"X",desc:"Mang / Thả chiến lợi phẩm"},{keys:"1 2 3 4 / R",desc:"4 kiểu tiếng gầm bầy đàn"},{keys:"Chuột phải + Lăn",desc:"Xoay góc nhìn 360° & Zoom"},],},{title:"Bản đồ & Hệ thống",items:[{keys:"M",desc:"Mở Bản đồ tiền sử & Ghim 📍"},{keys:"P / Tab",desc:"Bảng Sinh tồn & Mời Bầy đàn"},{keys:"Enter",desc:"Mở / Gửi khung Chat"},{keys:"T / [ ]",desc:"Xoay đầu thú 90° / Cỡ thú"},{keys:"ESC / F8",desc:"Cài đặt / Tinh chỉnh đồ họa"},],},];export const ControlsHelpGrid:React.FC=()=>(<div style={{display:"grid",gridTemplateColumns:"repeat(auto-fit, minmax(220px, 1fr))",gap:"10px",}}>{CONTROL_GROUPS.map((group)=>(<div key={group.title} style={{background:"rgba(15, 13, 11, 0.62)",border:"1px solid var(--primal-border)",borderRadius:"10px",padding:"10px 11px",display:"flex",flexDirection:"column",gap:"6px",}}><div style={{fontSize:"11px",fontWeight:800,color:"var(--primal-amber-bright)",letterSpacing:"0.4px",borderBottom:"1px solid rgba(214, 195, 165, 0.14)",paddingBottom:"4px",}}>{group.title}</div>{group.items.map((item)=>(<div key={item.keys} style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"8px",fontSize:"11px",lineHeight:1.3,}}><span className="primal-kbd" style={{flexShrink:0}}>{item.keys}</span><span style={{color:"var(--primal-text-muted)",textAlign:"right",}}>{item.desc}</span></div>))}</div>))}</div>);export const ControlsHelp:React.FC=()=>{const showHelp=useGameStore((s)=>s.showHelp);const isSettingsOpen=useGameStore((s)=>s.isSettingsOpen);const toggleHelp=useGameStore((s)=>s.toggleHelp);if (!showHelp||isSettingsOpen) return null;return (<div style={{position:"absolute",top:"54px",left:"16px",width:"min(520px, calc(100vw - 32px))",pointerEvents:"auto",}}><div className="primal-card" style={{padding:"12px 14px"}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"8px",}}><span style={{fontSize:"12.5px",fontWeight:800,color:"var(--primal-amber-bright)",}}>🎮 HƯỚNG DẪN &amp;PHÍM TẮT</span><button type="button" onClick={toggleHelp} className="primal-btn" style={{padding:"2px 8px",fontSize:"11px"}}>✕</button></div><ControlsHelpGrid/></div></div>);};
 ```
-### `client_v2/web/src/features/overlays/DamageOverlay.tsx` | 874B | 2026-11-30 01:22:02
+### `web/src/features/overlays/DamageOverlay.tsx` | 80B | 2026-12-06 22:44:01
 ```tsx
-import React,{useEffect,useState} from "react";import{useGameStore} from "../../store/useGameStore";export const DamageOverlay:React.FC=()=>{const lastDamagedAt=useGameStore((s)=>s.lastDamagedAt);const [visible,setVisible]=useState(false);useEffect(()=>{if (!lastDamagedAt) return;setVisible(true);const timer=window.setTimeout(()=>setVisible(false),380);return ()=>window.clearTimeout(timer);},[lastDamagedAt]);if (!visible) return null;return (<div style={{position:"fixed",inset:0,pointerEvents:"none",background:"radial-gradient(circle, transparent 52%, rgba(220, 38, 38, 0.48) 100%)",willChange:"opacity",transition:"opacity 0.25s ease-out",zIndex:60,}}/>);};
+import React from "react";export const DamageOverlay:React.FC=()=>null;
 ```
-### `client_v2/web/src/features/overlays/DeathOverlay.tsx` | 2361B | 2026-11-29 23:42:15
+### `web/src/features/overlays/DeathOverlay.tsx` | 2361B | 2026-11-29 23:42:15
 ```tsx
 import React from "react";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";export const DeathOverlay:React.FC=()=>{const deathInfo=useGameStore((s)=>s.deathInfo);const dismissDeathOverlay=useGameStore((s)=>s.dismissDeathOverlay);if (!deathInfo) return null;const handleContinue=()=>{ipcSocket.sendRespawn();dismissDeathOverlay();};return (<div onMouseDown={(e)=>e.stopPropagation()} style={{position:"fixed",inset:0,background:"radial-gradient(circle, rgba(127,29,29,0.45) 0%, rgba(2,6,23,0.84) 100%)",display:"flex",alignItems:"center",justifyContent:"center",pointerEvents:"auto",zIndex:850,}}><div style={{background:"var(--bg-panel-solid)",border:"1px solid rgba(239, 68, 68, 0.55)",borderRadius:"16px",padding:"28px 36px",textAlign:"center",maxWidth:"400px",boxShadow:"var(--shadow-modal)",}}><div style={{fontSize:"42px",marginBottom:"8px"}}>💀</div><h2 style={{margin:"0 0 8px 0",color:"#f87171",fontSize:"22px",fontWeight:900,letterSpacing:"1.5px",}}>BẠN ĐÃ BỊ HẠ GỤC!</h2><p style={{margin:"0 0 6px 0",color:"#e2e8f0",fontSize:"13.5px"}}>Nguyên nhân:<b style={{color:"#fde047"}}>{deathInfo.killedBy}</b></p><p style={{margin:"0 0 18px 0",color:"#94a3b8",fontSize:"12px"}}>Bấm nút bên dưới để hồi sinh ở vị trí mới dưới dạng con non (45% trưởng thành).</p><button onClick={handleContinue} style={{padding:"10px 24px",borderRadius:"8px",border:"none",background:"linear-gradient(135deg, #16a34a, #15803d)",color:"#fff",fontWeight:800,fontSize:"13px",cursor:"pointer",}}>Tiếp tục sinh tồn</button></div></div>);};
 ```
-### `client_v2/web/src/features/overlays/NightVisionOverlay.tsx` | 1984B | 2026-12-03 19:40:15
+### `web/src/features/overlays/NightVisionOverlay.tsx` | 2277B | 2026-12-07 15:39:22
 ```tsx
-import React,{useEffect,useState} from "react";import{getDinoSpec} from "../../config/species";import{worldTimeMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";export const NightVisionOverlay:React.FC=()=>{const nightVision=useGameStore((s)=>s.nightVision);const selectedModel=useGameStore((s)=>s.selectedModel);const [isDaytime,setIsDaytime]=useState(false);useEffect(()=>{if (!nightVision) return;const check=()=>{const sunAngle=(worldTimeMutable.value - 0.25) * Math.PI * 2;setIsDaytime(Math.sin(sunAngle) > 0.15);};check();const timer=window.setInterval(check,500);return ()=>window.clearInterval(timer);},[nightVision]);if (!nightVision) return null;const dino=getDinoSpec(selectedModel);const nvRadius=dino.diet==="carnivore" ? 55 :42;return (<div style={{position:"fixed",inset:0,pointerEvents:"none",background:isDaytime ? "radial-gradient(circle, transparent 58%, rgba(6, 78, 59, 0.22) 100%)" :"radial-gradient(circle, rgba(16, 185, 129, 0.03) 36%, rgba(2, 18, 14, 0.52) 82%, rgba(0, 6, 5, 0.80) 100%)",zIndex:45,}}><div style={{position:"absolute",top:"64px",left:"50%",transform:"translateX(-50%)",background:"rgba(4, 38, 29, 0.86)",border:"1px solid #34d399",color:"#6ee7b7",padding:"5px 14px",borderRadius:"999px",fontSize:"11px",fontWeight:800,letterSpacing:"0.8px",whiteSpace:"nowrap",}}>👁️ TẦM NHÌN BAN ĐÊM • RÕ TRONG BÁN KÍNH{nvRadius} m [N] {isDaytime ? " • (Đang ban ngày)" :""}</div></div>);};
+import React,{useEffect,useState} from "react";import{getDinoSpec} from "../../config/species";import{getPlayerModifiers} from "../../config/genetics";import{playersMutable,worldTimeMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";export const NightVisionOverlay:React.FC=()=>{const nightVision=useGameStore((s)=>s.nightVision);const selectedModel=useGameStore((s)=>s.selectedModel);const myId=useGameStore((s)=>s.myId);const [isDaytime,setIsDaytime]=useState(false);useEffect(()=>{if (!nightVision) return;const check=()=>{const sunAngle=(worldTimeMutable.value - 0.25) * Math.PI * 2;setIsDaytime(Math.sin(sunAngle) > 0.15);};check();const timer=window.setInterval(check,500);return ()=>window.clearInterval(timer);},[nightVision]);if (!nightVision) return null;const dino=getDinoSpec(selectedModel);const me=myId ? playersMutable[myId] :undefined;const mods=getPlayerModifiers(me);const baseRadius=dino.diet==="carnivore" ? 55 :42;const nvRadius=Math.round(baseRadius * (1 + mods.nightVisionBonus));return (<div style={{position:"fixed",inset:0,pointerEvents:"none",background:isDaytime ? "radial-gradient(circle, transparent 58%, rgba(6, 78, 59, 0.22) 100%)" :"radial-gradient(circle, rgba(16, 185, 129, 0.03) 36%, rgba(2, 18, 14, 0.52) 82%, rgba(0, 6, 5, 0.80) 100%)",zIndex:45,}}><div style={{position:"absolute",top:"64px",left:"50%",transform:"translateX(-50%)",background:"rgba(4, 38, 29, 0.86)",border:"1px solid #34d399",color:"#6ee7b7",padding:"5px 14px",borderRadius:"999px",fontSize:"11px",fontWeight:800,letterSpacing:"0.8px",whiteSpace:"nowrap",}}>👁️ TẦM NHÌN BAN ĐÊM • RÕ TRONG BÁN KÍNH{nvRadius} m [N] {isDaytime ? " • (Đang ban ngày)" :""}</div></div>);};
 ```
-### `client_v2/web/src/features/radar/RadarMinimap.tsx` | 7894B | 2026-12-04 14:15:03
+### `web/src/features/quests/QuestTracker.tsx` | 5155B | 2026-12-11 22:54:00
 ```tsx
-import React,{useEffect,useRef} from "react";import{WORLD_CONFIG} from "../../config/world";import{foodsMutable,localTransformMutable,playersMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";const RADAR_WORLD_RANGE=240;const RADAR_MAX_DIST_SQ=(RADAR_WORLD_RANGE + 18) * (RADAR_WORLD_RANGE + 18);export const RadarMinimap:React.FC=()=>{const setMapOpen=useGameStore((s)=>s.setMapOpen);const mapWaypoint=useGameStore((s)=>s.mapWaypoint);const radarCanvasRef=useRef<HTMLCanvasElement>(null);useEffect(()=>{const canvas=radarCanvasRef.current;const ctx=canvas?.getContext("2d")??null;if (!canvas||!ctx) return;let animId=0;let lastDraw=0;const renderRadar=(now:number)=>{if (now - lastDraw>=50){lastDraw=now;const w=canvas.width;const h=canvas.height;const cx=w * 0.5;const cy=h * 0.5;const radarRadius=w * 0.48;const mapScale=radarRadius / RADAR_WORLD_RANGE;const meX=localTransformMutable.x;const meZ=localTransformMutable.z;const st=useGameStore.getState();const myId=st.myId;ctx.clearRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.arc(cx,cy,radarRadius,0,Math.PI * 2);ctx.clip();ctx.strokeStyle="rgba(52, 211, 153, 0.22)";ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,w * 0.24,0,Math.PI * 2);ctx.stroke();if (!WORLD_CONFIG.infiniteWorld){const drawLake=(lx:number,lz:number,r:number)=>{const sx=cx + (lx - meX) * mapScale;const sz=cy + (lz - meZ) * mapScale;ctx.fillStyle="rgba(14, 165, 233, 0.55)";ctx.beginPath();ctx.arc(sx,sz,Math.max(4,r * mapScale),0,Math.PI * 2);ctx.fill();};drawLake(WORLD_CONFIG.oasisX,WORLD_CONFIG.oasisZ,WORLD_CONFIG.oasisRadius,);drawLake(WORLD_CONFIG.highlandLakeX,WORLD_CONFIG.highlandLakeZ,WORLD_CONFIG.highlandLakeRadius,);}
+import React,{useState} from "react";import{useGameStore} from "../../store/useGameStore";export const QuestTracker:React.FC=()=>{const quests=useGameStore((s)=>s.quests);const [expanded,setExpanded]=useState(false);if (!quests||quests.length===0) return null;const doneCount=quests.filter((q)=>q.completed).length;const activeQuest=quests.find((q)=>!q.completed)??quests[0];const activeSummary=activeQuest.completed ? "Đã hoàn thành tất cả!" :`${activeQuest.title} (${activeQuest.progress}/${activeQuest.target})`;return (<div className="primal-panel" style={{position:"absolute",top:"10px",left:"14px",maxWidth:expanded ? "258px" :"290px",padding:expanded ? "7px 10px" :"4px 10px",pointerEvents:"auto",}}><div onClick={()=>setExpanded((v)=>!v)} style={{display:"flex",justifyContent:"space-between",alignItems:"center",gap:"8px",cursor:"pointer",fontSize:"11px",fontWeight:700,color:"var(--primal-text)",}}><span style={{overflow:"hidden",textOverflow:"ellipsis",whiteSpace:"nowrap",}}><span style={{color:"var(--primal-amber-bright)",fontWeight:800}}>📜 Nhiệm vụ ({doneCount}/{quests.length})</span>{!expanded&&(<span style={{color:"var(--primal-text-muted)"}}>{" "} •{activeSummary}</span>)}</span><span style={{color:"var(--primal-amber-bright)",fontSize:"10px",flexShrink:0,}}>{expanded ? "▴" :"▾"}</span></div>{expanded&&(<div style={{display:"flex",flexDirection:"column",gap:"5px",marginTop:"7px",}}>{quests.map((q)=>{const pct=Math.max(0,Math.min(100,(q.progress / Math.max(1,q.target)) * 100),);return (<div key={q.id} style={{padding:"5px 7px",borderRadius:"7px",background:q.completed ? "rgba(34, 197, 94, 0.14)" :"rgba(15, 13, 11, 0.65)",border:q.completed ? "1px solid rgba(34, 197, 94, 0.45)" :"1px solid var(--primal-border)",}}><div style={{display:"flex",justifyContent:"space-between",fontSize:"10.5px",fontWeight:700,color:q.completed ? "#bbf7d0" :"var(--primal-text)",}}><span>{q.completed ? "✓ " :""} {q.title}</span><span style={{color:"var(--primal-amber-bright)",marginLeft:"4px",whiteSpace:"nowrap",}}>+{q.rewardDna}🧬</span></div><div style={{display:"flex",alignItems:"center",gap:"6px",marginTop:"3px",}}><div style={{flex:1,height:"4px",background:"rgba(0, 0, 0, 0.55)",borderRadius:"999px",overflow:"hidden",}}><div style={{width:`${pct}%`,height:"100%",background:q.completed ? "var(--primal-moss)" :"var(--primal-amber-bright)",transition:"width 0.2s ease",}}/></div><span style={{fontSize:"9.5px",fontWeight:700,color:"var(--primal-text-muted)",}}>{q.progress}/{q.target}</span></div></div>);})}</div>)}</div>);};
+```
+### `web/src/features/radar/RadarMinimap.tsx` | 10682B | 2026-12-07 16:06:30
+```tsx
+import React,{useEffect,useRef} from "react";import{WORLD_CONFIG} from "../../config/world";import{foodsMutable,localTransformMutable,migrationZoneMutable,nestsMutable,playersMutable,wildNestsMutable,worldEventsMutable,worldTrophiesMutable,} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";const RADAR_WORLD_RANGE=240;const RADAR_MAX_DIST_SQ=(RADAR_WORLD_RANGE + 18) * (RADAR_WORLD_RANGE + 18);export const RadarMinimap:React.FC=()=>{const setMapOpen=useGameStore((s)=>s.setMapOpen);const mapWaypoint=useGameStore((s)=>s.mapWaypoint);const radarCanvasRef=useRef<HTMLCanvasElement>(null);useEffect(()=>{const canvas=radarCanvasRef.current;const ctx=canvas?.getContext("2d")??null;if (!canvas||!ctx) return;let animId=0;let lastDraw=0;const renderRadar=(now:number)=>{if (now - lastDraw>=50){lastDraw=now;const w=canvas.width;const h=canvas.height;const cx=w * 0.5;const cy=h * 0.5;const radarRadius=w * 0.48;const mapScale=radarRadius / RADAR_WORLD_RANGE;const meX=localTransformMutable.x;const meZ=localTransformMutable.z;const st=useGameStore.getState();const myId=st.myId;ctx.clearRect(0,0,w,h);ctx.save();ctx.beginPath();ctx.arc(cx,cy,radarRadius,0,Math.PI * 2);ctx.clip();ctx.strokeStyle="rgba(52, 211, 153, 0.22)";ctx.lineWidth=1;ctx.beginPath();ctx.arc(cx,cy,w * 0.24,0,Math.PI * 2);ctx.stroke();if (!WORLD_CONFIG.infiniteWorld){const drawLake=(lx:number,lz:number,r:number)=>{const sx=cx + (lx - meX) * mapScale;const sz=cy + (lz - meZ) * mapScale;ctx.fillStyle="rgba(14, 165, 233, 0.55)";ctx.beginPath();ctx.arc(sx,sz,Math.max(4,r * mapScale),0,Math.PI * 2);ctx.fill();};drawLake(WORLD_CONFIG.oasisX,WORLD_CONFIG.oasisZ,WORLD_CONFIG.oasisRadius,);drawLake(WORLD_CONFIG.highlandLakeX,WORLD_CONFIG.highlandLakeZ,WORLD_CONFIG.highlandLakeRadius,);}
 for (const id in foodsMutable){const f=foodsMutable[id];if (!f||f.amount<=0) continue;const dx=f.x - meX;const dz=f.z - meZ;if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;ctx.fillStyle=f.type==="meat" ? "#f43f5e" :"#86efac";ctx.fillRect(cx + dx * mapScale - 2,cy + dz * mapScale - 2,4,4);}
+for (const id in nestsMutable){const n=nestsMutable[id];if (!n||n.ownerId!==myId) continue;const dx=n.x - meX;const dz=n.z - meZ;if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;ctx.font="11px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("🪺",cx + dx * mapScale,cy + dz * mapScale);}
+for (const id in wildNestsMutable){const wn=wildNestsMutable[id];if (!wn) continue;const dx=wn.x - meX;const dz=wn.z - meZ;if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;ctx.font="10px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("⚔️",cx + dx * mapScale,cy + dz * mapScale);}
+for (const id in worldTrophiesMutable){const t=worldTrophiesMutable[id];if (!t||t.carrierId) continue;const dx=t.x - meX;const dz=t.z - meZ;if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;ctx.font="10px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText("👑",cx + dx * mapScale,cy + dz * mapScale);}
+const drawEdgeOrPoint=(tx:number,tz:number,color:string,icon:string)=>{const dx=tx - meX;const dz=tz - meZ;const dist=Math.hypot(dx,dz);if (dist<=RADAR_WORLD_RANGE){ctx.font="11px Inter, system-ui, sans-serif";ctx.textAlign="center";ctx.textBaseline="middle";ctx.fillText(icon,cx + dx * mapScale,cy + dz * mapScale);} else if (dist > 1){const ux=dx / dist;const uz=dz / dist;const px=cx + ux * (radarRadius - 8);const pz=cy + uz * (radarRadius - 8);ctx.fillStyle=color;ctx.beginPath();ctx.arc(px,pz,4,0,Math.PI * 2);ctx.fill();}};const mz=migrationZoneMutable.value;if (mz&&mz.active){drawEdgeOrPoint(mz.x,mz.z,"#fde047","🌿");}
+if (worldEventsMutable.bossId&&worldEventsMutable.bossX!==undefined&&worldEventsMutable.bossZ!==undefined){drawEdgeOrPoint(worldEventsMutable.bossX,worldEventsMutable.bossZ,"#ef4444","👑");}
 for (const id in playersMutable){if (id===myId) continue;const p=playersMutable[id];if (!p) continue;const dx=p.x - meX;const dz=p.z - meZ;if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;const px=cx + dx * mapScale;const pz=cy + dz * mapScale;const isPackmate=Boolean(!p.isAi&&st.packId&&p.packId===st.packId,);const isHunting=p.aiState==="CHASE"||p.aiState==="ATTACK";ctx.fillStyle=isPackmate ? "#38bdf8" :isHunting ? "#f97316" :p.diet==="herbivore" ? "#34d399" :p.isAi ? "#818cf8" :"#ef4444";const dotSize=isPackmate ? 4.6 :p.growth&&p.growth > 1.1 ? 4.8 :p.growth&&p.growth < 0.55 ? 2.6 :3.6;ctx.beginPath();ctx.arc(px,pz,dotSize,0,Math.PI * 2);ctx.fill();if (isPackmate){ctx.strokeStyle="#ffffff";ctx.lineWidth=1.2;ctx.stroke();}}
 const wp=st.mapWaypoint;if (wp){let dx=(wp.x - meX) * mapScale;let dz=(wp.z - meZ) * mapScale;const d=Math.hypot(dx,dz);const edgeClamped=d > radarRadius - 6;if (edgeClamped){dx=(dx / d) * (radarRadius - 6);dz=(dz / d) * (radarRadius - 6);}
 const wx=cx + dx;const wz=cy + dz;ctx.fillStyle="#facc15";ctx.strokeStyle="#0f172a";ctx.lineWidth=1.5;if (edgeClamped){const ang=Math.atan2(dz,dx);ctx.save();ctx.translate(wx,wz);ctx.rotate(ang);ctx.beginPath();ctx.moveTo(6,0);ctx.lineTo(-4.5,-4.5);ctx.lineTo(-4.5,4.5);ctx.closePath();ctx.fill();ctx.stroke();ctx.restore();} else{ctx.beginPath();ctx.moveTo(wx,wz - 5);ctx.lineTo(wx + 5,wz);ctx.lineTo(wx,wz + 5);ctx.lineTo(wx - 5,wz);ctx.closePath();ctx.fill();ctx.stroke();}}
 ctx.fillStyle="#fde047";ctx.beginPath();ctx.arc(cx,cy,4.2,0,Math.PI * 2);ctx.fill();ctx.strokeStyle="#fde047";ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(cx,cy);ctx.lineTo(cx + Math.sin(localTransformMutable.rot) * 12,cy + Math.cos(localTransformMutable.rot) * 12,);ctx.stroke();ctx.font="bold 9px Inter, system-ui, sans-serif";ctx.fillStyle="rgba(148, 163, 184, 0.85)";ctx.textAlign="center";ctx.fillText("N",cx,11);ctx.restore();}
 animId=requestAnimationFrame(renderRadar);};animId=requestAnimationFrame(renderRadar);return ()=>cancelAnimationFrame(animId);},[]);return (<div onMouseDown={(e)=>e.stopPropagation()} onClick={(e)=>{e.stopPropagation();setMapOpen(true);}} title="Bấm để mở Bản Đồ Toàn Đảo (Phím M)" style={{position:"absolute",bottom:"22px",right:"20px",background:"var(--bg-panel)",border:mapWaypoint ? "1px solid rgba(250, 204, 21, 0.55)" :"1px solid rgba(52, 211, 153, 0.35)",borderRadius:"12px",padding:"10px",display:"flex",flexDirection:"column",alignItems:"center",gap:"4px",pointerEvents:"auto",cursor:"pointer",boxShadow:"var(--shadow-panel)",}}><div style={{fontSize:"10px",fontWeight:800,color:"#34d399",letterSpacing:"0.8px",}}>🗺️ BẤM MỞ BẢN ĐỒ [M]</div><div style={{width:"136px",height:"136px",flexShrink:0}}><canvas ref={radarCanvasRef} width={136} height={136} style={{width:"136px",height:"136px",borderRadius:"50%",background:"#090d16",}}/></div><div style={{fontSize:"9px",color:mapWaypoint ? "#fde047" :"#94a3b8"}}>{mapWaypoint ? `📍 Đang ghim (${Math.round(mapWaypoint.x)}, ${Math.round(mapWaypoint.z)})` :"🟡 Bạn • 🩵 Bầy • 🟢 Cỏ • 🟣 Thịt"}</div></div>);};
 ```
-### `client_v2/web/src/features/settings/SettingsModal.tsx` | 8506B | 2026-11-29 21:20:52
+### `web/src/features/settings/SettingsModal.tsx` | 18767B | 2026-12-11 22:54:00
 ```tsx
-import React from "react";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";import type{GraphicsQuality} from "../../types";const QUALITIES:Array<{id:GraphicsQuality;label:string}>=[{id:"low",label:"Thấp (Max FPS)"},{id:"medium",label:"Trung bình"},{id:"high",label:"Cao"},];export const SettingsModal:React.FC=()=>{const isSettingsOpen=useGameStore((s)=>s.isSettingsOpen);const setSettingsOpen=useGameStore((s)=>s.setSettingsOpen);const brightness=useGameStore((s)=>s.brightness);const setBrightness=useGameStore((s)=>s.setBrightness);const graphicsQuality=useGameStore((s)=>s.graphicsQuality);const setGraphicsQuality=useGameStore((s)=>s.setGraphicsQuality);const soundEnabled=useGameStore((s)=>s.soundEnabled);const setSoundEnabled=useGameStore((s)=>s.setSoundEnabled);const dinoScaleMultiplier=useGameStore((s)=>s.dinoScaleMultiplier);const setDinoScaleMultiplier=useGameStore((s)=>s.setDinoScaleMultiplier);const rotateModel90=useGameStore((s)=>s.rotateModel90);const setJoined=useGameStore((s)=>s.setJoined);if (!isSettingsOpen) return null;const handleLeave=()=>{setSettingsOpen(false);ipcSocket.leave();setJoined(false);};return (<div style={{position:"fixed",inset:0,background:"rgba(2, 6, 23, 0.58)",display:"flex",alignItems:"center",justifyContent:"center",pointerEvents:"auto",zIndex:800,}} onClick={()=>setSettingsOpen(false)}><div onClick={(e)=>e.stopPropagation()} style={{width:"385px",background:"var(--bg-panel-solid)",border:"1px solid var(--border-emerald)",borderRadius:"14px",padding:"20px 22px",boxShadow:"var(--shadow-modal)",display:"flex",flexDirection:"column",gap:"16px",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",}}><span style={{fontSize:"16px",fontWeight:800,color:"#4ade80"}}>⚙️ CÀI ĐẶT GAME (3D WEB + WASM)</span><button onClick={()=>setSettingsOpen(false)} style={{background:"transparent",border:"none",color:"#94a3b8",fontSize:"18px",cursor:"pointer",}}>✕</button></div><div><div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",marginBottom:"6px",}}><span style={{color:"#cbd5e1",fontWeight:600}}>☀️ Độ sáng màn hình</span><span style={{color:"#fde047",fontWeight:700}}>{Math.round(brightness * 100)}%</span></div><input type="range" min={0.8} max={2.1} step={0.05} value={brightness} onChange={(e)=>setBrightness(parseFloat(e.target.value))} style={{width:"100%",accentColor:"#10b981",cursor:"pointer"}}/></div><div><div style={{fontSize:"12px",color:"#cbd5e1",fontWeight:600,marginBottom:"6px",}}>🖥️ Chất lượng Đồ họa 3D (Tối ưu FPS)</div><div style={{display:"grid",gridTemplateColumns:"repeat(3, 1fr)",gap:"6px",}}>{QUALITIES.map((q)=>{const active=graphicsQuality===q.id;return (<button key={q.id} onClick={()=>setGraphicsQuality(q.id)} style={{padding:"7px 6px",borderRadius:"7px",fontSize:"11px",fontWeight:700,cursor:"pointer",border:active ? "1px solid #10b981" :"1px solid rgba(255,255,255,0.12)",background:active ? "rgba(16, 185, 129, 0.25)" :"#1e293b",color:active ? "#4ade80" :"#cbd5e1",}}>{q.label}</button>);})}</div></div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",}}><button onClick={()=>setSoundEnabled(!soundEnabled)} style={{padding:"9px 10px",borderRadius:"8px",border:"1px solid rgba(255,255,255,0.14)",background:soundEnabled ? "rgba(16, 185, 129, 0.2)" :"#1e293b",color:soundEnabled ? "#4ade80" :"#94a3b8",fontSize:"12px",fontWeight:700,cursor:"pointer",}}>{soundEnabled ? "🔊 Âm thanh: BẬT" :"🔇 Âm thanh: TẮT"}</button><button onClick={rotateModel90} style={{padding:"9px 10px",borderRadius:"8px",border:"1px solid #38bdf8",background:"rgba(56, 189, 248, 0.14)",color:"#38bdf8",fontSize:"12px",fontWeight:700,cursor:"pointer",}}>↻ Xoay đầu 90° (T)</button></div><div><div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",marginBottom:"6px",}}><span style={{color:"#cbd5e1",fontWeight:600}}>📏 Hệ số Kích thước Thú ([/])</span><span style={{color:"#34d399",fontWeight:700}}>{dinoScaleMultiplier.toFixed(1)} x</span></div><input type="range" min={0.4} max={2.2} step={0.1} value={dinoScaleMultiplier} onChange={(e)=>setDinoScaleMultiplier(parseFloat(e.target.value))} style={{width:"100%",accentColor:"#10b981",cursor:"pointer"}}/></div><hr style={{border:"none",borderTop:"1px solid rgba(255,255,255,0.1)",margin:"2px 0",}}/><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",}}><button onClick={()=>setSettingsOpen(false)} style={{padding:"10px",borderRadius:"8px",border:"none",background:"#16a34a",color:"#fff",fontWeight:700,fontSize:"13px",cursor:"pointer",}}>Tiếp tục chơi</button><button onClick={handleLeave} style={{padding:"10px",borderRadius:"8px",border:"1px solid rgba(239, 68, 68, 0.5)",background:"rgba(239, 68, 68, 0.2)",color:"#fca5a5",fontWeight:700,fontSize:"13px",cursor:"pointer",}}>🚪 Đổi Loài / Rời</button></div></div></div>);};
+import React from "react";import{MUTATION_LABELS} from "../../config/genetics";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import type{SettingsTabId} from "../../store/slices/uiSlice";import{useGameStore} from "../../store/useGameStore";import type{GraphicsQuality} from "../../types";import{ControlsHelpGrid} from "../overlays/ControlsHelp";const QUALITIES:Array<{id:GraphicsQuality;label:string}>=[{id:"low",label:"Thấp (Max FPS)"},{id:"medium",label:"Trung bình"},{id:"high",label:"Cao"},];const TABS:Array<{id:SettingsTabId;label:string}>=[{id:"graphics",label:"⚙️ Đồ họa & Âm thanh"},{id:"controls",label:"🎮 Hướng dẫn & Phím tắt"},{id:"profile",label:"💾 Hồ sơ & Safe-Log"},];export const SettingsModal:React.FC=()=>{const isSettingsOpen=useGameStore((s)=>s.isSettingsOpen);const settingsTab=useGameStore((s)=>s.settingsTab);const setSettingsOpen=useGameStore((s)=>s.setSettingsOpen);const setSettingsTab=useGameStore((s)=>s.setSettingsTab);const brightness=useGameStore((s)=>s.brightness);const setBrightness=useGameStore((s)=>s.setBrightness);const graphicsQuality=useGameStore((s)=>s.graphicsQuality);const setGraphicsQuality=useGameStore((s)=>s.setGraphicsQuality);const soundEnabled=useGameStore((s)=>s.soundEnabled);const setSoundEnabled=useGameStore((s)=>s.setSoundEnabled);const isChatVisible=useGameStore((s)=>s.isChatVisible);const toggleChatVisible=useGameStore((s)=>s.toggleChatVisible);const dinoScaleMultiplier=useGameStore((s)=>s.dinoScaleMultiplier);const setDinoScaleMultiplier=useGameStore((s)=>s.setDinoScaleMultiplier);const rotateModel90=useGameStore((s)=>s.rotateModel90);const myName=useGameStore((s)=>s.myName);const selectedModel=useGameStore((s)=>s.selectedModel);const agePct=useGameStore((s)=>s.agePct);const generation=useGameStore((s)=>s.generation);const genePoints=useGameStore((s)=>s.genePoints);const kills=useGameStore((s)=>s.kills);const mutations=useGameStore((s)=>s.mutations);const traits=useGameStore((s)=>s.traits);const safeLogProgress=useGameStore((s)=>s.safeLogProgress);const isResting=useGameStore((s)=>s.isResting);const setJoined=useGameStore((s)=>s.setJoined);if (!isSettingsOpen) return null;const dino=getDinoSpec(selectedModel);const canSafeLog=safeLogProgress>=15.0;const safeLogPct=Math.min(100,(safeLogProgress / 15.0) * 100);const handleLeave=()=>{setSettingsOpen(false);ipcSocket.leave();setJoined(false);};return (<div onMouseDown={(e)=>e.stopPropagation()} onClick={()=>setSettingsOpen(false)} style={{position:"fixed",inset:0,background:"rgba(10, 8, 6, 0.72)",display:"flex",alignItems:"center",justifyContent:"center",pointerEvents:"auto",zIndex:800,padding:"16px",}}><div className="primal-card" onClick={(e)=>e.stopPropagation()} style={{width:"min(620px, 94vw)",maxHeight:"88vh",display:"flex",flexDirection:"column",gap:"14px",padding:"18px 20px",overflow:"hidden",}}>{/* Header */}<div style={{display:"flex",justifyContent:"space-between",alignItems:"center",}}><span style={{fontSize:"15px",fontWeight:900,color:"var(--primal-amber-bright)",letterSpacing:"0.6px",}}>🦖 BẢNG ĐIỀU KHIỂN TIỀN SỬ</span><button type="button" onClick={()=>setSettingsOpen(false)} className="primal-btn" style={{width:"30px",height:"30px",display:"flex",alignItems:"center",justifyContent:"center",fontSize:"14px",fontWeight:800,color:"var(--primal-text-muted)",}}>✕</button></div>{/* 3 Tab Bar */}<div style={{display:"grid",gridTemplateColumns:"repeat(3, 1fr)",gap:"6px",}}>{TABS.map((t)=>{const active=settingsTab===t.id;return (<button key={t.id} type="button" onClick={()=>setSettingsTab(t.id)} className={`primal-btn${active ? " primal-btn--active" : ""}`} style={{height:"36px",padding:"0 8px",fontSize:"11.5px",fontWeight:800,whiteSpace:"nowrap",overflow:"hidden",textOverflow:"ellipsis",}}>{t.label}</button>);})}</div>{/* Tab Body */}<div style={{overflowY:"auto",paddingRight:"2px",display:"flex",flexDirection:"column",gap:"14px",}}>{settingsTab==="graphics"&&(<><div><div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",marginBottom:"6px",}}><span style={{color:"var(--primal-text)",fontWeight:700}}>☀️ Độ sáng màn hình</span><span style={{color:"var(--primal-amber-bright)",fontWeight:800}}>{Math.round(brightness * 100)}%</span></div><input type="range" min={0.8} max={2.1} step={0.05} value={brightness} onChange={(e)=>setBrightness(parseFloat(e.target.value))} style={{width:"100%",accentColor:"#f59e0b",cursor:"pointer"}}/></div><div><div style={{fontSize:"12px",color:"var(--primal-text)",fontWeight:700,marginBottom:"6px",}}>🖥️ Chất lượng Đồ họa 3D (Tối ưu 60 FPS)</div><div style={{display:"grid",gridTemplateColumns:"repeat(3, 1fr)",gap:"8px",}}>{QUALITIES.map((q)=>{const active=graphicsQuality===q.id;return (<button key={q.id} type="button" onClick={()=>setGraphicsQuality(q.id)} className={`primal-btn${active ? " primal-btn--active" : ""}`} style={{height:"36px",fontSize:"11.5px",fontWeight:700,}}>{q.label}</button>);})}</div></div><div><div style={{display:"flex",justifyContent:"space-between",fontSize:"12px",marginBottom:"6px",}}><span style={{color:"var(--primal-text)",fontWeight:700}}>📏 Hệ số Kích thước Thú ([/])</span><span style={{color:"var(--primal-amber-bright)",fontWeight:800}}>{dinoScaleMultiplier.toFixed(1)} x</span></div><input type="range" min={0.4} max={2.2} step={0.1} value={dinoScaleMultiplier} onChange={(e)=>setDinoScaleMultiplier(parseFloat(e.target.value))} style={{width:"100%",accentColor:"#f59e0b",cursor:"pointer"}}/></div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"8px",}}><button type="button" onClick={()=>setSoundEnabled(!soundEnabled)} className={`primal-btn${soundEnabled ? " primal-btn--active" : ""}`} style={uniformBtnStyle}>{soundEnabled ? "🔊 Âm thanh: BẬT" :"🔇 Âm thanh: TẮT"}</button><button type="button" onClick={toggleChatVisible} className={`primal-btn${isChatVisible ? " primal-btn--active" : ""}`} style={uniformBtnStyle}>{isChatVisible ? "💬 Khung Chat: HIỆN" :"💬 Khung Chat: ẨN"}</button><button type="button" onClick={rotateModel90} className="primal-btn" style={uniformBtnStyle}>↻ Xoay đầu 90° (T)</button><button type="button" onClick={()=>{setSettingsOpen(false);window.dispatchEvent(new CustomEvent("toggle-tuning-studio"));}} className="primal-btn" style={uniformBtnStyle}>🎛️ Tinh chỉnh [F2]</button></div></>)} {settingsTab==="controls"&&<ControlsHelpGrid/>} {settingsTab==="profile"&&(<><div style={{background:"rgba(15, 13, 11, 0.65)",border:"1px solid var(--primal-border)",borderRadius:"10px",padding:"12px 14px",display:"grid",gridTemplateColumns:"repeat(2, 1fr)",gap:"8px 14px",fontSize:"12px",}}><div><span style={{color:"var(--primal-text-muted)"}}>Tên:</span><strong style={{color:"var(--primal-text)"}}>{myName}</strong></div><div><span style={{color:"var(--primal-text-muted)"}}>Loài:</span><strong style={{color:"var(--primal-amber-bright)"}}>{dino.icon}{dino.name}</strong></div><div><span style={{color:"var(--primal-text-muted)"}}>Thế hệ:</span><strong style={{color:"#fde68a"}}>F{generation}</strong><span style={{color:"var(--primal-text-muted)"}}>{" "} • Tuổi{Math.floor(agePct)}%</span></div><div><span style={{color:"var(--primal-text-muted)"}}>Tài nguyên:</span><strong style={{color:"var(--primal-amber-bright)"}}>🧬{genePoints} DNA</strong><span style={{color:"var(--primal-text-muted)"}}>{" "} • 💀{kills}</span></div></div>{(mutations.length > 0||traits.length > 0)&&(<div style={{display:"flex",flexWrap:"wrap",gap:"6px"}}>{mutations.map((m)=>{const info=MUTATION_LABELS[m]??{label:m,bg:"rgba(168, 85, 247, 0.25)",color:"#e9d5ff",};return (<span key={m} style={{background:info.bg,color:info.color,border:"1px solid var(--primal-border)",borderRadius:"6px",padding:"3px 8px",fontSize:"11px",fontWeight:700,}}>✨{info.label}</span>);})} {traits.map((t)=>(<span key={t.key} style={{background:"rgba(217, 119, 6, 0.16)",color:"#fde68a",border:"1px solid var(--primal-border)",borderRadius:"6px",padding:"3px 8px",fontSize:"11px",fontWeight:700,}}>◆{t.name} T{t.tier} (+{t.value})</span>))}</div>)}<div style={{background:"rgba(15, 13, 11, 0.65)",border:"1px solid var(--primal-border)",borderRadius:"10px",padding:"12px 14px",display:"flex",flexDirection:"column",gap:"8px",}}><div style={{display:"flex",justifyContent:"space-between",fontSize:"11.5px",fontWeight:700,}}><span style={{color:"var(--primal-text)"}}>💾 Tiến trình Safe-Log (Lưu dữ liệu loài)</span><span style={{color:"var(--primal-amber-bright)"}}>{safeLogProgress.toFixed(1)} / 15.0s</span></div><div style={{height:"6px",borderRadius:"999px",background:"rgba(0, 0, 0, 0.55)",border:"1px solid rgba(214, 195, 165, 0.16)",overflow:"hidden",}}><div style={{width:`${safeLogPct}%`,height:"100%",background:canSafeLog ? "var(--primal-moss)" :"var(--primal-amber-bright)",transition:"width 0.15s linear",}}/></div><button type="button" disabled={!canSafeLog} onClick={()=>ipcSocket.sendSafeLog()} className={`primal-btn${canSafeLog ? " primal-btn--active" : ""}`} style={{height:"38px",fontSize:"12px",fontWeight:800,opacity:canSafeLog ? 1 :0.65,cursor:canSafeLog ? "pointer" :"not-allowed",}}>{canSafeLog ? "💾 Safe-Log ngay (Lưu & Quay về sảnh)" :isResting ? `⏳ Đang nghỉ ngơi... (${safeLogProgress.toFixed(1)}/15s)` :"Nhấn [H] nghỉ đủ 15s ngoài giao chiến để mở Safe-Log"}</button></div></>)}</div>{/* Synchronized Footer Actions */}<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",borderTop:"1px solid rgba(214, 195, 165, 0.16)",paddingTop:"12px",}}><button type="button" onClick={()=>setSettingsOpen(false)} className="primal-btn primal-btn--active" style={{height:"38px",fontSize:"12.5px",fontWeight:800,}}>Tiếp tục chơi [ESC]</button><button type="button" onClick={handleLeave} className="primal-btn" style={{height:"38px",fontSize:"12.5px",fontWeight:800,borderColor:"rgba(220, 38, 38, 0.55)",color:"#fca5a5",}}>🚪 Đổi Loài / Rời Đảo</button></div></div></div>);};const uniformBtnStyle:React.CSSProperties={height:"36px",padding:"0 10px",fontSize:"11.5px",fontWeight:700,};
 ```
-### `client_v2/web/src/features/topbar/TopStatusBar.tsx` | 7871B | 2026-11-27 23:26:57
+### `web/src/features/topbar/TopStatusBar.tsx` | 6438B | 2026-12-11 23:16:00
 ```tsx
-import React,{useEffect,useState} from "react";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{worldTimeMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{WeatherType} from "../../types";const WEATHER_BADGE:Record<WeatherType,{label:string;color:string}>={clear:{label:"🌤️ Quang",color:"#fde68a"},fog:{label:"🌫️ Sương mù",color:"#cbd5e1"},rain:{label:"🌧️ Mưa rào",color:"#7dd3fc"},storm:{label:"⛈️ Bão giông",color:"#c084fc"},};export const TopStatusBar:React.FC=()=>{const selectedModel=useGameStore((s)=>s.selectedModel);const playerCount=useGameStore((s)=>s.playerIds.length);const kills=useGameStore((s)=>s.kills);const weather=useGameStore((s)=>s.weather);const fps=useGameStore((s)=>s.fps);const ipcConnected=useGameStore((s)=>s.ipcConnected);const serverConnected=useGameStore((s)=>s.serverConnected);const isSettingsOpen=useGameStore((s)=>s.isSettingsOpen);const setSettingsOpen=useGameStore((s)=>s.setSettingsOpen);const isChatVisible=useGameStore((s)=>s.isChatVisible);const toggleChatVisible=useGameStore((s)=>s.toggleChatVisible);const showHelp=useGameStore((s)=>s.showHelp);const toggleHelp=useGameStore((s)=>s.toggleHelp);const rotateModel90=useGameStore((s)=>s.rotateModel90);const nightVision=useGameStore((s)=>s.nightVision);const toggleNightVision=useGameStore((s)=>s.toggleNightVision);const scentRemaining=useGameStore((s)=>s.scentRemaining);const isMapOpen=useGameStore((s)=>s.isMapOpen);const toggleMapOpen=useGameStore((s)=>s.toggleMapOpen);const showLeaderboard=useGameStore((s)=>s.showLeaderboard);const setShowLeaderboard=useGameStore((s)=>s.setShowLeaderboard);const [clockLabel,setClockLabel]=useState("☀️ 08:30");useEffect(()=>{const syncClock=()=>{const totalMins=Math.floor(worldTimeMutable.value * 24 * 60);const hh=Math.floor(totalMins / 60) % 24;const mm=totalMins % 60;const icon=hh>=6&&hh < 18 ? "☀️" :"🌙";setClockLabel(`${icon} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,);};syncClock();const timer=window.setInterval(syncClock,500);return ()=>window.clearInterval(timer);},[]);const dino=getDinoSpec(selectedModel);const weatherMeta=WEATHER_BADGE[weather]||WEATHER_BADGE.clear;const fpsColor=fps>=55 ? "#4ade80" :fps>=30 ? "#facc15" :"#f87171";const online=ipcConnected&&serverConnected;const iconBtnStyle=(active:boolean):React.CSSProperties=>({width:"38px",height:"38px",borderRadius:"10px",border:active ? "1px solid #34d399" :"1px solid rgba(255,255,255,0.16)",background:active ? "rgba(16, 185, 129, 0.30)" :"rgba(11, 18, 32, 0.80)",color:"#f8fafc",fontSize:"17px",cursor:"pointer",display:"flex",alignItems:"center",justifyContent:"center",boxShadow:active ? "0 4px 16px rgba(16, 185, 129, 0.35)" :"0 4px 12px rgba(0,0,0,0.4)",});const handleBtn=(fn:()=>void)=>(e:React.MouseEvent<HTMLButtonElement>)=>{e.stopPropagation();e.currentTarget.blur();fn();};return (<div style={{position:"absolute",top:"14px",left:"16px",maxWidth:"calc(100vw - 32px)",display:"flex",alignItems:"center",flexWrap:"nowrap",overflowX:"auto",gap:"8px",pointerEvents:"auto",}}><button className="hud-icon-btn hud-glass" onClick={handleBtn(()=>setSettingsOpen(!isSettingsOpen))} title="Cài đặt & Đồ họa" style={iconBtnStyle(isSettingsOpen)}>⚙️</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(toggleChatVisible)} title="Ẩn / Hiện khung Chat" style={iconBtnStyle(isChatVisible)}>💬</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(toggleHelp)} title="Bảng phím điều khiển" style={iconBtnStyle(showHelp)}>🎮</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(rotateModel90)} title="Xoay hướng đầu thú 90° (Phím T)" style={iconBtnStyle(false)}>↻</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(toggleNightVision)} title="Tầm nhìn Ban Đêm (Phím N)" style={iconBtnStyle(nightVision)}>👁️</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(()=>ipcSocket.triggerScent())} title="Đánh hơi thức ăn, nước & vệt máu (Phím Q)" style={iconBtnStyle(scentRemaining > 0)}>👃</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(toggleMapOpen)} title="Mở Bản Đồ Toàn Đảo (Phím M)" style={iconBtnStyle(isMapOpen)}>🗺️</button><button className="hud-icon-btn hud-glass" onClick={handleBtn(()=>setShowLeaderboard(!showLeaderboard))} title="Bảng Sinh Tồn & Bầy Đàn (Tab)" style={iconBtnStyle(showLeaderboard)}>🏆</button><div className="hud-glass" style={{height:"38px",background:"rgba(11, 18, 32, 0.88)",border:"1px solid var(--border-subtle)",borderRadius:"10px",padding:"0 14px",display:"flex",alignItems:"center",gap:"11px",fontSize:"12px",fontWeight:700,whiteSpace:"nowrap",flexShrink:0,boxShadow:"0 6px 16px rgba(0,0,0,0.4)",}}><span style={{color:"#4ade80"}}>{dino.icon}{dino.species}</span><span style={{color:"#475569"}}>|</span><span style={{color:"#fde047"}}>{clockLabel}</span><span style={{color:weatherMeta.color}}>{weatherMeta.label}</span>{scentRemaining > 0&&(<span style={{color:"#38bdf8"}}>👃{scentRemaining.toFixed(1)} s</span>)}<span style={{color:"#f87171"}}>💀{kills}</span><span style={{color:"#38bdf8",display:"flex",alignItems:"center",gap:"5px",}}><span style={{width:"7px",height:"7px",borderRadius:"50%",background:online ? "#22c55e" :"#ef4444",}}/>{playerCount}</span><span style={{color:fpsColor,display:"inline-block",minWidth:"64px",textAlign:"right",fontFamily:'ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, "Liberation Mono", "Courier New", monospace',fontVariantNumeric:"tabular-nums",}}>{fps} FPS</span></div></div>);};
+import React,{useEffect,useState} from "react";import{localTransformMutable,worldTimeMutable} from "../../store/mutableCache";import{useGameStore} from "../../store/useGameStore";import type{WeatherType} from "../../types";import{getBiomeDisplayName} from "../map/mapRenderer";const WEATHER_BADGE:Record<WeatherType,{label:string;color:string}>={clear:{label:"🌤️ Quang",color:"#fde68a"},fog:{label:"🌫️ Sương",color:"#d6c3a5"},rain:{label:"🌧️ Mưa",color:"#7dd3fc"},storm:{label:"⛈️ Bão",color:"#e9d5ff"},};export const TopStatusBar:React.FC=()=>{const weather=useGameStore((s)=>s.weather);const isSettingsOpen=useGameStore((s)=>s.isSettingsOpen);const setSettingsOpen=useGameStore((s)=>s.setSettingsOpen);const isMapOpen=useGameStore((s)=>s.isMapOpen);const toggleMapOpen=useGameStore((s)=>s.toggleMapOpen);const showLeaderboard=useGameStore((s)=>s.showLeaderboard);const setShowLeaderboard=useGameStore((s)=>s.setShowLeaderboard);const showHelp=useGameStore((s)=>s.showHelp);const toggleHelp=useGameStore((s)=>s.toggleHelp);const worldEvents=useGameStore((s)=>s.worldEvents);const migrationZone=useGameStore((s)=>s.migrationZone);const [clockLabel,setClockLabel]=useState("☀️ 08:30");const [biomeName,setBiomeName]=useState("Đồng cỏ");useEffect(()=>{const syncStatus=()=>{const totalMins=Math.floor(worldTimeMutable.value * 24 * 60);const hh=Math.floor(totalMins / 60) % 24;const mm=totalMins % 60;const icon=hh>=6&&hh < 18 ? "☀️" :"🌙";setClockLabel(`${icon} ${String(hh).padStart(2, "0")}:${String(mm).padStart(2, "0")}`,);setBiomeName(getBiomeDisplayName(localTransformMutable.x,localTransformMutable.z),);};syncStatus();const timer=window.setInterval(syncStatus,500);return ()=>window.clearInterval(timer);},[]);const weatherMeta=WEATHER_BADGE[weather]||WEATHER_BADGE.clear;const inMigration=Boolean(migrationZone?.active&&Math.hypot(localTransformMutable.x - migrationZone.x,localTransformMutable.z - migrationZone.z,)<=migrationZone.radius,);const handleBtn=(fn:()=>void)=>(e:React.MouseEvent<HTMLButtonElement>)=>{e.stopPropagation();e.currentTarget.blur();fn();};return (<div className="primal-pill" style={{position:"absolute",top:"10px",left:"50%",transform:"translateX(-50%)",maxWidth:"calc(100vw - 24px)",padding:"4px 12px",display:"flex",alignItems:"center",gap:"8px",fontSize:"11.5px",fontWeight:700,whiteSpace:"nowrap",pointerEvents:"auto",}}><span style={{color:"var(--primal-amber-bright)"}}>{biomeName}</span><span style={{color:"var(--primal-text-muted)"}}>•</span><span style={{color:"var(--primal-text)"}}>{clockLabel}</span><span style={{color:weatherMeta.color}}>{weatherMeta.label}</span>{worldEvents?.bloodMoonActive&&(<span style={{color:"#fecaca",background:"rgba(220, 38, 38, 0.28)",border:"1px solid rgba(220, 38, 38, 0.55)",padding:"1px 6px",borderRadius:"999px",fontSize:"10.5px",}}>🩸 Trăng Máu</span>)} {worldEvents?.bossId&&(<span style={{color:"#fde68a",background:"rgba(217, 119, 6, 0.28)",border:"1px solid rgba(245, 158, 11, 0.5)",padding:"1px 6px",borderRadius:"999px",fontSize:"10.5px",}}>👑 Boss</span>)} {inMigration&&(<span style={{color:"#bbf7d0",background:"rgba(34, 197, 94, 0.22)",border:"1px solid rgba(34, 197, 94, 0.45)",padding:"1px 6px",borderRadius:"999px",fontSize:"10.5px",}}>✨ Di Cư</span>)}<span style={{width:"1px",height:"14px",background:"var(--primal-border)",margin:"0 2px",}}/><button type="button" onClick={handleBtn(toggleMapOpen)} title="Bản đồ thế giới [M]" className={`primal-btn${isMapOpen ? " primal-btn--active" : ""}`} style={compactBtnStyle}>🗺️ <span style={kbdHintStyle}>M</span></button><button type="button" onClick={handleBtn(()=>setShowLeaderboard(!showLeaderboard))} title="Bầy đàn & Sinh tồn [P / Tab]" className={`primal-btn${showLeaderboard ? " primal-btn--active" : ""}`} style={compactBtnStyle}>🐾 <span style={kbdHintStyle}>P</span></button><button type="button" onClick={handleBtn(toggleHelp)} title="Bảng hướng dẫn phím tắt cho người mới" className={`primal-btn${showHelp ? " primal-btn--active" : ""}`} style={compactBtnStyle}>❓ <span style={kbdHintStyle}>Phím</span></button><button type="button" onClick={handleBtn(()=>setSettingsOpen(!isSettingsOpen,"graphics"))} title="Cài đặt & Hướng dẫn [ESC]" className={`primal-btn${isSettingsOpen ? " primal-btn--active" : ""}`} style={compactBtnStyle}>⚙️ <span style={kbdHintStyle}>ESC</span></button></div>);};const compactBtnStyle:React.CSSProperties={display:"inline-flex",alignItems:"center",gap:"3px",padding:"2px 6px",fontSize:"11px",fontWeight:700,borderRadius:"6px",lineHeight:1.2,};const kbdHintStyle:React.CSSProperties={fontSize:"9.5px",color:"var(--primal-amber-bright)",fontWeight:800,};
 ```
-### `client_v2/web/src/features/vitals/ActionBar.tsx` | 5944B | 2026-12-04 23:09:25
+### `web/src/features/tuning/TuningStudioPanel.tsx` | 10620B | 2026-12-12 15:55:49
 ```tsx
-import React from "react";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{soundEngine} from "../../services/soundEngine";import{useGameStore} from "../../store/useGameStore";export const ActionBar:React.FC=()=>{const selectedModel=useGameStore((s)=>s.selectedModel);const specialCd=useGameStore((s)=>s.specialCd);const isResting=useGameStore((s)=>s.isResting);const restUnlockLeft=useGameStore((s)=>s.restUnlockLeft);const combatTimerLeft=useGameStore((s)=>s.combatTimerLeft);const regenRate=useGameStore((s)=>s.regenRate);const dino=getDinoSpec(selectedModel);const canExitRest=isResting&&restUnlockLeft<=0;const canUseSpecial=!isResting&&specialCd<=0;const maxCd=Math.max(1,dino.special.cooldown);const cdProgressPct=specialCd > 0 ? Math.min(100,(specialCd / maxCd) * 100) :0;const handleRestClick=(e:React.MouseEvent<HTMLButtonElement>)=>{e.currentTarget.blur();if (!isResting){ipcSocket.sendToggleRest();soundEngine.playRest(true);} else if (canExitRest){ipcSocket.sendToggleRest();soundEngine.playRest(false);}};const handleSpecialClick=(e:React.MouseEvent<HTMLButtonElement>)=>{e.currentTarget.blur();if (!canUseSpecial) return;ipcSocket.markLocalSpecialAudio();ipcSocket.sendSpecial();soundEngine.playSpecial();};return (<div style={{display:"flex",alignItems:"center",flexWrap:"wrap",justifyContent:"center",maxWidth:"calc(100vw - 24px)",gap:"6px",pointerEvents:"auto",}}><button onClick={handleSpecialClick} disabled={!canUseSpecial} title={dino.special.desc} className="hud-icon-btn" style={{position:"relative",overflow:"hidden",background:canUseSpecial ? "linear-gradient(135deg, #d97706, #b45309)" :"rgba(15, 23, 42, 0.88)",border:canUseSpecial ? "1px solid #fbbf24" :"1px solid rgba(148, 163, 184, 0.3)",color:canUseSpecial ? "#fffbeb" :"#cbd5e1",padding:"6px 12px",borderRadius:"999px",fontSize:"12px",fontWeight:800,maxWidth:"100%",whiteSpace:"normal",textAlign:"center",cursor:canUseSpecial ? "pointer" :"not-allowed",boxShadow:canUseSpecial ? "0 4px 16px rgba(245, 158, 11, 0.45)" :"none",}}>{cdProgressPct > 0&&(<span style={{position:"absolute",left:0,top:0,bottom:0,width:`${100 - cdProgressPct}%`,background:"rgba(245, 158, 11, 0.25)",transition:"width 0.15s linear",}}/>)}<span style={{position:"relative"}}>{specialCd > 0 ? `⏳ ${dino.special.name} (${specialCd.toFixed(1)}s)` :`⚡ ${dino.special.name} [V]`}</span></button>{!isResting ? (<button onClick={handleRestClick} className="hud-icon-btn" style={{background:"rgba(15, 23, 42, 0.88)",border:"1px solid #38bdf8",color:"#7dd3fc",padding:"6px 12px",borderRadius:"999px",fontSize:"12px",fontWeight:800,maxWidth:"100%",whiteSpace:"normal",textAlign:"center",cursor:"pointer",boxShadow:"0 4px 14px rgba(0,0,0,0.45)",}}>💤 Nghỉ ngơi (+20 HP/s) [H]</button>) :(<button onClick={handleRestClick} disabled={!canExitRest} className="hud-icon-btn" style={{background:canExitRest ? "linear-gradient(135deg, #0284c7, #0369a1)" :"rgba(30, 41, 59, 0.92)",border:canExitRest ? "1px solid #38bdf8" :"1px solid rgba(148, 163, 184, 0.35)",color:canExitRest ? "#ffffff" :"#94a3b8",padding:"7px 18px",borderRadius:"999px",fontSize:"12.5px",fontWeight:800,cursor:canExitRest ? "pointer" :"not-allowed",boxShadow:canExitRest ? "0 0 18px rgba(56, 189, 248, 0.55)" :"none",}}>{canExitRest ? "✅ HẾT NGHỈ NGƠI [H]" :`🔒 Hết nghỉ ngơi (mở sau ${restUnlockLeft.toFixed(1)}s)`}</button>)} {combatTimerLeft > 0&&!isResting&&(<div style={{background:"rgba(127, 29, 29, 0.9)",border:"1px solid #f87171",color:"#fecaca",padding:"6px 12px",borderRadius:"999px",fontSize:"11.5px",fontWeight:800,maxWidth:"100%",whiteSpace:"normal",textAlign:"center",}}>⚔️ Giao chiến ({combatTimerLeft} s nữa hồi +5 HP/s)</div>)} {regenRate > 0&&(<div style={{background:regenRate>=20 ? "rgba(2, 132, 199, 0.92)" :"rgba(22, 163, 74, 0.92)",color:"#ffffff",padding:"6px 12px",borderRadius:"999px",fontSize:"11.5px",fontWeight:800,boxShadow:"0 4px 14px rgba(16, 185, 129, 0.35)",}}>💚 Hồi +{regenRate} HP/s</div>)}</div>);};
+import React,{useEffect,useState} from "react";import{ipcSocket} from "../../services/ipcSocket";import{applyLiveTuning,liveTuningMutable,resetLiveTuning,subscribeLiveTuning,type LiveTuningConfig,} from "../../store/liveTuning";type TuningTab="move" | "vfx" | "cam" | "ai";interface SliderDef{key:keyof LiveTuningConfig;label:string;min:number;max:number;step:number;suffix?:string;}
+const MOVE_SLIDERS:SliderDef[]=[{key:"speedMult",label:"Tốc độ di chuyển",min:0.6,max:1.6,step:0.05,suffix:"x"},{key:"accelSmooth",label:"Độ đầm gia tốc",min:4,max:20,step:0.5},{key:"turnBankStrength",label:"Nghiêng thân khi cua",min:0,max:0.35,step:0.01},{key:"strideAnimMult",label:"Nhịp bước chân",min:0.6,max:1.6,step:0.05,suffix:"x"},{key:"headLookStrength",label:"Biên độ ngoái đầu",min:0,max:1.5,step:0.05,suffix:"x"},{key:"tailSwayStrength",label:"Biên độ vẩy đuôi",min:0,max:1.5,step:0.05,suffix:"x"},];const VFX_SLIDERS:SliderDef[]=[{key:"bloodScale",label:"Cỡ sương máu",min:0.3,max:2.0,step:0.05,suffix:"x"},{key:"bloodOpacity",label:"Độ đậm máu",min:0.1,max:1.0,step:0.02},{key:"dustIntensity",label:"Bụi bước chạy",min:0,max:2.0,step:0.05,suffix:"x"},{key:"shockwaveOpacity",label:"Độ đậm sóng chấn động",min:0,max:1.0,step:0.02},{key:"cameraPunch",label:"Giật camera theo đòn",min:0,max:1.5,step:0.05,suffix:"x"},{key:"hitStopMs",label:"Micro Hit-Stop",min:0,max:90,step:5,suffix:"ms"},];const CAM_SLIDERS:SliderDef[]=[{key:"fovBase",label:"Góc nhìn (FOV)",min:38,max:62,step:1,suffix:"°"},{key:"camDistMult",label:"Khoảng cách camera",min:0.6,max:1.6,step:0.05,suffix:"x"},{key:"skinRoughness",label:"Độ nhám da thú",min:0.45,max:0.95,step:0.02},{key:"nightLift",label:"Sáng da ban đêm (LOW)",min:0,max:0.8,step:0.02},];const AI_SLIDERS:SliderDef[]=[{key:"botAggroScale",label:"Tầm phát hiện săn mồi",min:0.5,max:2.0,step:0.05,suffix:"x"},{key:"botFleeHpRatio",label:"Ngưỡng máu bỏ chạy",min:0.1,max:0.6,step:0.02},{key:"botSeparation",label:"Lực tách đàn Bot",min:0,max:3.0,step:0.1},];const TABS:Array<{id:TuningTab;label:string}>=[{id:"move",label:"Di chuyển"},{id:"vfx",label:"VFX"},{id:"cam",label:"Camera"},{id:"ai",label:"AI Bot"},];interface Props{isOpen:boolean;onClose:()=>void;}
+export const TuningStudioPanel:React.FC<Props>=({isOpen,onClose})=>{const [tab,setTab]=useState<TuningTab>("move");const [collapsed,setCollapsed]=useState(false);const [copied,setCopied]=useState(false);const [cfg,setCfg]=useState<LiveTuningConfig>(()=>({...liveTuningMutable}));useEffect(()=>{return subscribeLiveTuning(()=>{setCfg({...liveTuningMutable});});},[]);if (!isOpen) return null;const syncAiToServer=(next:LiveTuningConfig)=>{ipcSocket.sendTuning({botVsBot:next.botVsBot,botAggroScale:next.botAggroScale,botFleeHpRatio:next.botFleeHpRatio,botSeparation:next.botSeparation,});};const handlePatch=(patch:Partial<LiveTuningConfig>,isAi=false)=>{const next=applyLiveTuning(patch);if (isAi) syncAiToServer(next);};const handleReset=()=>{const next=resetLiveTuning();syncAiToServer(next);};const handleCopyJson=async ()=>{try{await navigator.clipboard.writeText(JSON.stringify(cfg,null,2));setCopied(true);window.setTimeout(()=>setCopied(false),1400);} catch{// Fallback không làm gián đoạn
+}};const sliders=tab==="move" ? MOVE_SLIDERS :tab==="vfx" ? VFX_SLIDERS :tab==="cam" ? CAM_SLIDERS :AI_SLIDERS;return (<div onKeyDown={(e)=>e.stopPropagation()} style={{position:"fixed",top:"68px",right:"14px",width:"310px",background:"rgba(9, 14, 24, 0.88)",backdropFilter:"blur(10px)",border:"1px solid rgba(56, 189, 248, 0.35)",borderRadius:"10px",boxShadow:"0 12px 32px rgba(0, 0, 0, 0.55)",color:"#e2e8f0",fontSize:"11px",pointerEvents:"auto",zIndex:700,overflow:"hidden",}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"8px 10px",background:"rgba(15, 23, 42, 0.9)",borderBottom:"1px solid rgba(255,255,255,0.08)",}}><span style={{fontWeight:800,color:"#38bdf8",letterSpacing:"0.02em"}}>🎛️ LIVE TUNING STUDIO [F8]</span><div style={{display:"flex",gap:"6px"}}><button onClick={()=>setCollapsed((v)=>!v)} title="Thu gọn / Mở rộng" style={{background:"transparent",border:"none",color:"#94a3b8",cursor:"pointer",fontSize:"12px",}}>{collapsed ? "▾" :"▴"}</button><button onClick={onClose} title="Đóng" style={{background:"transparent",border:"none",color:"#94a3b8",cursor:"pointer",fontSize:"12px",}}>✕</button></div></div>{!collapsed&&(<div style={{padding:"8px 10px",display:"flex",flexDirection:"column",gap:"8px"}}><div style={{display:"grid",gridTemplateColumns:"repeat(4, 1fr)",gap:"4px"}}>{TABS.map((t)=>{const active=tab===t.id;return (<button key={t.id} onClick={()=>setTab(t.id)} style={{padding:"5px 4px",borderRadius:"5px",border:active ? "1px solid #38bdf8" :"1px solid rgba(255,255,255,0.08)",background:active ? "rgba(56, 189, 248, 0.2)" :"rgba(30, 41, 59, 0.6)",color:active ? "#7dd3fc" :"#94a3b8",fontSize:"10px",fontWeight:700,cursor:"pointer",}}>{t.label}</button>);})}</div><div style={{display:"flex",flexDirection:"column",gap:"7px",maxHeight:"290px",overflowY:"auto"}}>{tab==="ai"&&(<label style={{display:"flex",alignItems:"center",justifyContent:"space-between",padding:"4px 6px",background:"rgba(30, 41, 59, 0.55)",borderRadius:"6px",cursor:"pointer",}}><span style={{fontWeight:600}}>Bot đánh nhau (Hệ sinh thái)</span><input type="checkbox" checked={cfg.botVsBot} onChange={(e)=>handlePatch({botVsBot:e.target.checked},true)} style={{accentColor:"#38bdf8",cursor:"pointer"}}/></label>)} {sliders.map((s)=>{const val=cfg[s.key] as number;const formatted=s.step>=1 ? Math.round(val) :val.toFixed(2);return (<div key={s.key} style={{display:"flex",flexDirection:"column",gap:"2px"}}><div style={{display:"flex",justifyContent:"space-between"}}><span style={{color:"#cbd5e1"}}>{s.label}</span><span style={{color:"#7dd3fc",fontWeight:700}}>{formatted} {s.suffix||""}</span></div><input type="range" min={s.min} max={s.max} step={s.step} value={val} onChange={(e)=>handlePatch({[s.key]:parseFloat(e.target.value)},tab==="ai")} style={{width:"100%",accentColor:"#38bdf8",cursor:"pointer",height:"14px"}}/></div>);})}</div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px",paddingTop:"4px",borderTop:"1px solid rgba(255,255,255,0.08)"}}><button onClick={handleCopyJson} style={{padding:"6px 8px",borderRadius:"6px",border:"1px solid rgba(56, 189, 248, 0.45)",background:"rgba(56, 189, 248, 0.16)",color:"#7dd3fc",fontWeight:700,fontSize:"11px",cursor:"pointer",}}>{copied ? "✓ Đã Copy!" :"📋 Copy JSON"}</button><button onClick={handleReset} style={{padding:"6px 8px",borderRadius:"6px",border:"1px solid rgba(255,255,255,0.14)",background:"rgba(30, 41, 59, 0.7)",color:"#cbd5e1",fontWeight:700,fontSize:"11px",cursor:"pointer",}}>↺ Mặc định</button></div></div>)}</div>);};
 ```
-### `client_v2/web/src/features/vitals/PackInviteToast.tsx` | 1835B | 2026-11-27 00:19:15
+### `web/src/features/vitals/ActionBar.tsx` | 10529B | 2026-12-11 23:16:00
+```tsx
+import React from "react";import{getDinoSpec} from "../../config/species";import{ipcSocket} from "../../services/ipcSocket";import{soundEngine} from "../../services/soundEngine";import{useGameStore} from "../../store/useGameStore";interface ActionBtnProps{icon:string;label:string;hotkey:string;title:string;active?:boolean;disabled?:boolean;badgeText?:string;cdProgressPct?:number;onClick:(e:React.MouseEvent<HTMLButtonElement>)=>void;}
+const SquareActionBtn:React.FC<ActionBtnProps>=({icon,label,hotkey,title,active=false,disabled=false,badgeText,cdProgressPct=0,onClick,})=>(<button type="button" title={title} disabled={disabled} onClick={onClick} className={`primal-btn${active ? " primal-btn--active" : ""}`} style={{position:"relative",minWidth:"46px",height:"46px",padding:"3px 4px 2px",display:"flex",flexDirection:"column",alignItems:"center",justifyContent:"space-between",overflow:"hidden",opacity:disabled ? 0.52 :1,cursor:disabled ? "not-allowed" :"pointer",flexShrink:0,}}>{cdProgressPct > 0&&(<span style={{position:"absolute",left:0,right:0,bottom:0,height:`${cdProgressPct}%`,background:"rgba(217, 119, 6, 0.35)",pointerEvents:"none",}}/>)}<span style={{position:"absolute",top:"2px",left:"3px",fontSize:"7.5px",fontWeight:800,color:active ? "#fef3c7" :"var(--primal-amber-bright)",letterSpacing:"-0.2px",lineHeight:1,textShadow:"0 1px 2px #000",}}>{hotkey}</span>{badgeText ? (<span style={{position:"absolute",top:"2px",right:"3px",fontSize:"8px",fontWeight:800,color:"#fef08a",lineHeight:1,textShadow:"0 1px 2px #000",}}>{badgeText}</span>) :null}<span style={{position:"relative",fontSize:"15px",lineHeight:1,marginTop:"7px"}}>{icon}</span><span style={{position:"relative",fontSize:"8.5px",fontWeight:700,color:active ? "#fef3c7" :"var(--primal-text-muted)",lineHeight:1,whiteSpace:"nowrap",}}>{label}</span></button>);export const ActionBar:React.FC=()=>{const selectedModel=useGameStore((s)=>s.selectedModel);const specialCd=useGameStore((s)=>s.specialCd);const isResting=useGameStore((s)=>s.isResting);const isFlying=useGameStore((s)=>s.isFlying);const restUnlockLeft=useGameStore((s)=>s.restUnlockLeft);const combatTimerLeft=useGameStore((s)=>s.combatTimerLeft);const regenRate=useGameStore((s)=>s.regenRate);const agePct=useGameStore((s)=>s.agePct);const holdingBuildMat=useGameStore((s)=>s.holdingBuildMat);const nightVision=useGameStore((s)=>s.nightVision);const toggleNightVision=useGameStore((s)=>s.toggleNightVision);const scentRemaining=useGameStore((s)=>s.scentRemaining);const isNestPanelOpen=useGameStore((s)=>s.isNestPanelOpen);const setNestPanelOpen=useGameStore((s)=>s.setNestPanelOpen);const dino=getDinoSpec(selectedModel);const canExitRest=isResting&&restUnlockLeft<=0;const canUseSpecial=!isResting&&specialCd<=0;const maxCd=Math.max(1,dino.special.cooldown);const cdProgressPct=specialCd > 0 ? Math.min(100,(specialCd / maxCd) * 100) :0;const wrapClick=(fn:()=>void)=>(e:React.MouseEvent<HTMLButtonElement>)=>{e.stopPropagation();e.currentTarget.blur();fn();};return (<div style={{position:"absolute",bottom:"14px",left:"50%",transform:"translateX(-50%)",display:"flex",flexDirection:"column",alignItems:"center",gap:"5px",maxWidth:"calc(100vw - 24px)",pointerEvents:"none",}}>{(combatTimerLeft > 0||regenRate > 0||dino.canFly)&&(<div style={{display:"flex",gap:"6px",pointerEvents:"none"}}>{dino.canFly&&!isResting&&(<span className="primal-pill" style={{padding:"2px 8px",fontSize:"10px",fontWeight:700,color:isFlying ? "#fef3c7" :"var(--primal-text-muted)",borderColor:isFlying ? "var(--primal-border-amber)" :"var(--primal-border)",}}>{isFlying ? "🦅 Đang bay • [Space]↑ [C]↓" :"🦅 Giữ [Space] Cất cánh"}</span>)} {combatTimerLeft > 0&&!isResting&&(<span className="primal-pill" style={{padding:"2px 8px",fontSize:"10px",fontWeight:700,color:"#fca5a5",borderColor:"rgba(220, 38, 38, 0.5)",}}>⚔️{combatTimerLeft} s</span>)} {regenRate > 0&&(<span className="primal-pill" style={{padding:"2px 8px",fontSize:"10px",fontWeight:700,color:"#86efac",borderColor:"rgba(34, 197, 94, 0.45)",}}>💚 +{regenRate}/s</span>)}</div>)}<div className="primal-panel" style={{display:"flex",alignItems:"center",gap:"4px",padding:"4px",pointerEvents:"auto",}}><SquareActionBtn icon="🦷" label="Cắn" hotkey="LMB" title="Cắn (Chuột trái / Space / F)" disabled={isResting} onClick={wrapClick(()=>{if (!isResting) ipcSocket.sendAttack("bite");})}/><SquareActionBtn icon="🦎" label="Đuôi" hotkey="E" title="Quất đuôi (Phím E)" disabled={isResting} onClick={wrapClick(()=>{if (!isResting) ipcSocket.sendAttack("tail");})}/><SquareActionBtn icon="⚡" label="Chiêu" hotkey="V" title={`${dino.special.name} [V]: ${dino.special.desc}`} active={canUseSpecial} disabled={!canUseSpecial} badgeText={specialCd > 0 ? `${Math.ceil(specialCd)}s` :undefined} cdProgressPct={cdProgressPct} onClick={wrapClick(()=>{if (!canUseSpecial) return;ipcSocket.markLocalSpecialAudio();ipcSocket.sendSpecial();soundEngine.playSpecial();})}/><span style={{width:"1px",height:"28px",background:"var(--primal-border)",margin:"0 2px",}}/><SquareActionBtn icon="🍖" label="Ăn/Uống" hotkey="G" title="Ăn / Uống / Nhặt vật liệu tổ (Phím G)" disabled={isResting} onClick={wrapClick(()=>{if (!isResting) ipcSocket.sendInteract();})}/><SquareActionBtn icon="🦴" label="Tha mồi" hotkey="X" title="Mang / Thả chiến lợi phẩm (Phím X)" active={holdingBuildMat} disabled={isResting} onClick={wrapClick(()=>{if (!isResting) ipcSocket.sendCarryToggle();})}/><SquareActionBtn icon={isResting ? (canExitRest ? "✅" :"🔒") :"💤"} label={isResting ? "Dậy" :"Nghỉ"} hotkey="H" title={isResting ? canExitRest ? "Đứng dậy [H]" :`Mở khóa sau ${restUnlockLeft.toFixed(1)}s` :"Nghỉ ngơi (+15 HP/s) [H]"} active={isResting} disabled={isResting&&!canExitRest} badgeText={isResting&&restUnlockLeft > 0 ? `${restUnlockLeft.toFixed(0)}s` :undefined} onClick={wrapClick(()=>{if (!isResting){ipcSocket.sendToggleRest();soundEngine.playRest(true);} else if (canExitRest){ipcSocket.sendToggleRest();soundEngine.playRest(false);}})}/><SquareActionBtn icon="👃" label="Đánh hơi" hotkey="Q" title="Đánh hơi thức ăn, nước & vệt máu (Phím Q)" active={scentRemaining > 0} badgeText={scentRemaining > 0 ? `${Math.ceil(scentRemaining)}` :undefined} onClick={wrapClick(()=>ipcSocket.triggerScent())}/><SquareActionBtn icon="👁️" label="Mắt đêm" hotkey="N" title="Tầm nhìn Ban Đêm (Phím N)" active={nightVision} onClick={wrapClick(toggleNightVision)}/><SquareActionBtn icon="🪺" label="Làm tổ" hotkey="100%" title={agePct>=100 ? "Quản lý Tổ & Ấp trứng" :"Tổ (Cần đạt 100% tuổi để xây tổ)"} active={isNestPanelOpen} disabled={agePct < 100&&!isNestPanelOpen} onClick={wrapClick(()=>setNestPanelOpen(!isNestPanelOpen))}/></div></div>);};
+```
+### `web/src/features/vitals/EvolutionOverlay.tsx` | 5043B | 2026-12-11 23:18:13
+```tsx
+import React,{useState} from "react";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";export const EvolutionOverlay:React.FC=()=>{const pendingDualChoices=useGameStore((s)=>s.pendingDualChoices);const agePct=useGameStore((s)=>s.agePct);const generation=useGameStore((s)=>s.generation);const deathInfo=useGameStore((s)=>s.deathInfo);const [collapsed,setCollapsed]=useState(false);if (deathInfo) return null;const canReincarnate=agePct>=100&&generation < 5;if (pendingDualChoices.length===0&&!canReincarnate){return null;}
+return (<div style={{position:"fixed",top:"210px",right:"16px",width:collapsed ? "auto" :"min(272px, calc(100vw - 32px))",display:"flex",flexDirection:"column",alignItems:"flex-end",gap:"8px",pointerEvents:"auto",zIndex:55,}}>{canReincarnate&&(<button type="button" onClick={()=>ipcSocket.sendReincarnate()} className="primal-btn primal-btn--active" style={{padding:"7px 12px",borderRadius:"999px",borderColor:"#facc15",color:"#fef08a",fontSize:"11.5px",fontWeight:800,cursor:"pointer",boxShadow:"0 4px 16px rgba(234, 179, 8, 0.28)",}}>✨ Chuyển sinh (Thế hệ{Math.min(5,generation + 1)}) • +50 DNA</button>)} {pendingDualChoices.length > 0&&(collapsed ? (<button type="button" onClick={()=>setCollapsed(false)} className="primal-pill" style={{padding:"6px 12px",fontSize:"11.5px",fontWeight:800,color:"#fde68a",borderColor:"var(--primal-border-amber)",cursor:"pointer",pointerEvents:"auto",}}>🧬 Tiến hóa ({pendingDualChoices.length}) • Mở</button>) :(<div className="primal-panel" style={{width:"100%",padding:"10px",borderColor:"var(--primal-border-amber)",boxShadow:"0 10px 26px rgba(0, 0, 0, 0.55)",}}><div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"6px",marginBottom:"7px",}}><span style={{fontSize:"11px",fontWeight:800,color:"var(--primal-amber-bright)",letterSpacing:"0.3px",}}>🧬 ĐỘT BIẾN MỐC{Math.round(agePct)}%</span><button type="button" onClick={()=>setCollapsed(true)} title="Thu gọn để nhìn rõ" className="primal-btn" style={{padding:"1px 7px",fontSize:"10px",fontWeight:800,borderRadius:"5px",}}>Thu gọn</button></div><div style={{display:"flex",flexDirection:"column",gap:"6px",}}>{pendingDualChoices.map((c)=>(<button key={c.id} type="button" onClick={()=>ipcSocket.sendChooseDualMod(c.id)} className="primal-btn" style={{textAlign:"left",padding:"7px 9px",borderRadius:"8px",display:"flex",flexDirection:"column",gap:"2px",cursor:"pointer",}}><span style={{fontSize:"11.5px",fontWeight:800,color:"var(--primal-text)"}}>{c.name}</span><span style={{fontSize:"10px",fontWeight:700,color:"#4ade80"}}>▲{c.buffDesc}</span><span style={{fontSize:"10px",fontWeight:700,color:"#f87171"}}>▼{c.debuffDesc}</span></button>))}</div></div>))}</div>);};
+```
+### `web/src/features/vitals/PackInviteToast.tsx` | 1835B | 2026-11-27 00:19:15
 ```tsx
 import React from "react";import{ipcSocket} from "../../services/ipcSocket";import{useGameStore} from "../../store/useGameStore";export const PackInviteToast:React.FC=()=>{const packInviteFrom=useGameStore((s)=>s.packInviteFrom);const packInviteName=useGameStore((s)=>s.packInviteName);if (!packInviteFrom) return null;return (<div style={{pointerEvents:"auto",background:"var(--bg-panel-solid)",border:"1px solid var(--accent-sky)",borderRadius:"10px",padding:"8px 14px",display:"flex",alignItems:"center",gap:"10px",fontSize:"12px",boxShadow:"0 8px 24px rgba(56, 189, 248, 0.35)",}}><span>🐾 <b style={{color:"#7dd3fc"}}>{packInviteName||"Người chơi"}</b>{" "} mời bạn vào Bầy Đàn!</span><button onClick={(e)=>{e.currentTarget.blur();ipcSocket.sendPackAccept();}} style={{background:"#16a34a",border:"none",color:"#fff",padding:"4px 10px",borderRadius:"6px",fontSize:"11px",fontWeight:800,cursor:"pointer",}}>✅ Đồng ý</button><button onClick={(e)=>{e.currentTarget.blur();ipcSocket.sendPackLeave();}} style={{background:"#334155",border:"none",color:"#cbd5e1",padding:"4px 9px",borderRadius:"6px",fontSize:"11px",fontWeight:700,cursor:"pointer",}}>✕</button></div>);};
 ```
-### `client_v2/web/src/features/vitals/VitalsPanel.tsx` | 7569B | 2026-12-04 23:09:25
+### `web/src/features/vitals/VitalsPanel.tsx` | 13961B | 2026-12-12 14:47:32
 ```tsx
-import React from "react";import{useGameStore} from "../../store/useGameStore";import{ActionBar} from "./ActionBar";import{PackInviteToast} from "./PackInviteToast";export const VitalsPanel:React.FC=()=>{const myName=useGameStore((s)=>s.myName);const stamina=useGameStore((s)=>s.stamina);const health=useGameStore((s)=>s.health);const maxHealth=useGameStore((s)=>s.maxHealth);const hunger=useGameStore((s)=>s.hunger);const thirst=useGameStore((s)=>s.thirst);const growth=useGameStore((s)=>s.growth);const bleed=useGameStore((s)=>s.bleed);const boneBreak=useGameStore((s)=>s.boneBreak);const isResting=useGameStore((s)=>s.isResting);const regenRate=useGameStore((s)=>s.regenRate);const isCrouching=useGameStore((s)=>s.isCrouching);const packId=useGameStore((s)=>s.packId);const actionHint=useGameStore((s)=>s.actionHint);const hpPercent=Math.max(0,Math.min(100,(health / Math.max(1,maxHealth)) * 100),);const isCritical=hpPercent < 25||bleed > 0||hunger < 18||thirst < 18;const growthPct=Math.round(growth * 100);const stageLabel=growthPct>=115 ? "APEX TITAN" :growthPct>=95 ? "ADULT" :growthPct>=65 ? "SUB-ADULT" :"JUVENILE";return (<div style={{position:"absolute",bottom:"22px",left:"50%",transform:"translateX(-50%)",maxWidth:"calc(100vw - 24px)",display:"flex",flexDirection:"column",alignItems:"center",gap:"8px",pointerEvents:"none",}}><PackInviteToast/><ActionBar/>{actionHint&&(<div style={{background:isResting ? "rgba(2, 132, 199, 0.92)" :"rgba(16, 185, 129, 0.92)",color:isResting ? "#f8fafc" :"#030712",padding:"5px 14px",borderRadius:"999px",fontSize:"11.5px",fontWeight:800,boxShadow:"0 4px 16px rgba(0, 0, 0, 0.45)",}}>{actionHint}</div>)}<div className={`hud-glass${isCritical ? " hud-critical-pulse" : ""}`} style={{width:"min(460px, 92vw)",background:"var(--bg-panel)",border:bleed > 0 ? "1px solid #ef4444" :boneBreak > 0 ? "1px solid #fb923c" :isResting ? "1px solid #38bdf8" :isCrouching ? "1px solid #facc15" :"1px solid rgba(255, 255, 255, 0.14)",borderRadius:"14px",padding:"13px 18px",boxShadow:"var(--shadow-panel)",}}><div style={{display:"flex",justifyContent:"space-between",alignItems:"center",marginBottom:"8px",gap:"8px",}}><div style={{display:"flex",alignItems:"center",gap:"6px",flexWrap:"wrap",}}><span style={{fontWeight:700,fontSize:"14px",color:"#f8fafc"}}>{myName}</span>{packId&&(<StatusTag bg="#0369a1" color="#e0f2fe" text="🐾 BẦY ĐÀN"/>)} {isResting&&(<StatusTag bg="#0284c7" color="#fff" text="💤 KHÓA HÀNH ĐỘNG"/>)} {isCrouching&&!isResting&&(<StatusTag bg="#ca8a04" color="#fff" text="🐾 ẨN NẤP [C]"/>)} {boneBreak > 0&&(<StatusTag bg="#ea580c" color="#fff" text={`🦴 GÃY XƯƠNG ${boneBreak}s`}/>)} {bleed > 0&&(<StatusTag bg="#dc2626" color="#fff" text={`🩸 CHẢY MÁU ${bleed}s`}/>)}</div><span style={{fontSize:"11px",fontWeight:700,color:"#fde047",whiteSpace:"nowrap",}}>🧬{stageLabel} ({growthPct}%)</span></div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",marginBottom:"8px",}}><VitalBar label={`❤️ MÁU${regenRate > 0 ? ` (+${regenRate}/s)` : ""}`} valueText={`${Math.round(health)}/${maxHealth}`} percent={hpPercent} color="#f87171" gradient={regenRate > 0 ? "linear-gradient(90deg, #ef4444, #22c55e)" :"linear-gradient(90deg, #ef4444, #dc2626)"} height={7}/><VitalBar label="⚡ THỂ LỰC" valueText={`${Math.round(stamina)}%`} percent={stamina} color="#34d399" gradient="linear-gradient(90deg, #10b981, #059669)" height={7}/></div><div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"10px",}}><VitalBar label="🍖 ĐÓI" valueText={`${hunger}%`} percent={hunger} color="#fb923c" gradient="linear-gradient(90deg, #f97316, #ea580c)" height={6}/><VitalBar label="💧 KHÁT" valueText={`${thirst}%`} percent={thirst} color="#38bdf8" gradient="linear-gradient(90deg, #0ea5e9, #0284c7)" height={6}/></div></div></div>);};const StatusTag:React.FC<{bg:string;color:string;text:string}>=({bg,color,text,})=>(<span style={{background:bg,color,fontSize:"10px",fontWeight:800,padding:"2px 6px",borderRadius:"4px",}}>{text}</span>);const VitalBar:React.FC<{label:string;valueText:string;percent:number;color:string;gradient:string;height:number;}>=({label,valueText,percent,color,gradient,height})=>(<div><div style={{display:"flex",justifyContent:"space-between",fontSize:"10px",fontWeight:700,color,marginBottom:"3px",}}><span>{label}</span><span>{valueText}</span></div><div style={{height:`${height}px`,background:"rgba(0,0,0,0.5)",borderRadius:"4px",overflow:"hidden",}}><div style={{width:`${Math.max(0, Math.min(100, percent))}%`,height:"100%",background:gradient,transition:"width 0.14s ease-out",}}/></div></div>);
+import React from "react";import{MUTATION_LABELS} from "../../config/genetics";import{getDinoSpec} from "../../config/species";import{useGameStore} from "../../store/useGameStore";import{PackInviteToast} from "./PackInviteToast";export const VitalsPanel:React.FC=()=>{const selectedModel=useGameStore((s)=>s.selectedModel);const stamina=useGameStore((s)=>s.stamina);const oxygen=useGameStore((s)=>s.oxygen);const isInWater=useGameStore((s)=>s.isInWater);const health=useGameStore((s)=>s.health);const maxHealth=useGameStore((s)=>s.maxHealth);const hunger=useGameStore((s)=>s.hunger);const thirst=useGameStore((s)=>s.thirst);const agePct=useGameStore((s)=>s.agePct);const level=useGameStore((s)=>s.level);const xpPct=useGameStore((s)=>s.xpPct);const generation=useGameStore((s)=>s.generation);const mutations=useGameStore((s)=>s.mutations);const traits=useGameStore((s)=>s.traits);const genePoints=useGameStore((s)=>s.genePoints);const bleed=useGameStore((s)=>s.bleed);const boneBreak=useGameStore((s)=>s.boneBreak);const isResting=useGameStore((s)=>s.isResting);const regenRate=useGameStore((s)=>s.regenRate);const isCrouching=useGameStore((s)=>s.isCrouching);const combatTimerLeft=useGameStore((s)=>s.combatTimerLeft);const actionHint=useGameStore((s)=>s.actionHint);const dino=getDinoSpec(selectedModel);const hpPercent=Math.max(0,Math.min(100,(health / Math.max(1,maxHealth)) * 100),);const ageDisplay=Math.floor(agePct||1);const isCritical=hpPercent < 25||bleed > 0||hunger < 18||thirst < 18||(isInWater&&oxygen < 20);const inCombat=combatTimerLeft > 0||bleed > 0||boneBreak > 0;const allFull=hpPercent > 92&&stamina > 92&&hunger > 92&&thirst > 92&&!isInWater;const isDimmed=allFull&&!inCombat&&!isResting;return (<div style={{position:"absolute",bottom:"14px",left:"16px",maxWidth:"270px",width:"min(270px, calc(100vw - 32px))",display:"flex",flexDirection:"column",alignItems:"flex-start",gap:"6px",pointerEvents:"none",}}><PackInviteToast/>{actionHint&&(<div className="primal-pill" style={{padding:"3px 10px",fontSize:"10.5px",fontWeight:700,color:isResting ? "#7dd3fc" :"#fef3c7",borderColor:isResting ? "rgba(56, 189, 248, 0.5)" :"var(--primal-border-amber)",}}>{actionHint}</div>)}<div className={`primal-panel primal-vitals-shell${
+          isDimmed ? " primal-vitals-shell--dim" : ""
+        }${isCritical ? " hud-critical-pulse" : ""}`} style={{width:"100%",maxWidth:"270px",padding:"8px 10px",pointerEvents:"auto",borderColor:bleed > 0 ? "var(--primal-crimson)" :boneBreak > 0 ? "#ea580c" :isResting ? "rgba(56, 189, 248, 0.55)" :undefined,}}>{/* Dòng 1: Tên loài + [F{gen}] + Tuổi + DNA + Badges nhỏ (hover hiện chi tiết) */}<div style={{display:"flex",alignItems:"center",justifyContent:"space-between",gap:"4px",marginBottom:"6px",flexWrap:"wrap",}}><div style={{display:"flex",alignItems:"center",gap:"4px",minWidth:0,flexWrap:"wrap",}}><span style={{fontWeight:800,fontSize:"11.5px",color:"var(--primal-text)",whiteSpace:"nowrap",}}>{dino.name}</span><span style={{fontSize:"9.5px",fontWeight:800,padding:"1px 4px",borderRadius:"4px",background:"rgba(217, 119, 6, 0.28)",border:"1px solid rgba(245, 158, 11, 0.45)",color:"#fde68a",}}>F{generation}</span><span style={{fontSize:"9.5px",fontWeight:800,padding:"1px 4px",borderRadius:"4px",background:level>=10 ? "rgba(234, 179, 8, 0.28)" :"rgba(139, 92, 246, 0.25)",border:level>=10 ? "1px solid rgba(250, 204, 21, 0.55)" :"1px solid rgba(167, 139, 250, 0.45)",color:level>=10 ? "#fde047" :"#ddd6fe",whiteSpace:"nowrap",}}>{level>=10 ? "Cấp 10 MAX" :`Cấp ${level}/10`}</span><span style={{fontSize:"10px",fontWeight:700,color:"var(--primal-text-muted)",whiteSpace:"nowrap",}}>Tuổi{ageDisplay}%</span></div><div style={{display:"flex",alignItems:"center",gap:"4px",}}><span style={{fontSize:"10px",fontWeight:800,color:"var(--primal-amber-bright)",whiteSpace:"nowrap",}}>🧬{genePoints} DNA</span>{mutations.map((m)=>{const info=MUTATION_LABELS[m]??{label:m,bg:"rgba(168, 85, 247, 0.25)",color:"#e9d5ff",};return (<span key={m} className="primal-badge-wrap"><span style={{width:"15px",height:"15px",borderRadius:"4px",background:info.bg,border:"1px solid var(--primal-border)",color:info.color,fontSize:"9px",display:"inline-flex",alignItems:"center",justifyContent:"center",cursor:"help",}}>✨</span><span className="primal-badge-tooltip"><strong style={{color:info.color}}>Đột biến:{info.label}</strong></span></span>);})} {traits.map((t)=>{const tierColor=t.tier>=3 ? "#fde047" :t.tier===2 ? "#4ade80" :"#e2d8c8";return (<span key={t.key} className="primal-badge-wrap"><span style={{width:"15px",height:"15px",borderRadius:"4px",background:"rgba(214, 195, 165, 0.14)",border:`1px solid ${tierColor}`,color:tierColor,fontSize:"8.5px",fontWeight:800,display:"inline-flex",alignItems:"center",justifyContent:"center",cursor:"help",}}>T{t.tier}</span><span className="primal-badge-tooltip"><strong style={{color:tierColor}}>◆{t.name} (Bậc{t.tier})</strong><div style={{color:"var(--primal-text-muted)",marginTop:"2px"}}>Chỉ số cộng thêm:+{t.value}</div></span></span>);})}</div></div>{(bleed > 0||boneBreak > 0||isResting||isCrouching)&&(<div style={{display:"flex",flexWrap:"wrap",gap:"4px",marginBottom:"5px",}}>{isResting&&(<MiniTag bg="rgba(14, 165, 233, 0.25)" color="#7dd3fc" text="💤 Nghỉ"/>)} {isCrouching&&!isResting&&(<MiniTag bg="rgba(234, 179, 8, 0.24)" color="#fde047" text="🐾 Ẩn nấp"/>)} {boneBreak > 0&&(<MiniTag bg="rgba(234, 88, 12, 0.35)" color="#fed7aa" text={`🦴 ${boneBreak}s`}/>)} {bleed > 0&&(<MiniTag bg="rgba(220, 38, 38, 0.4)" color="#fecaca" text={`🩸 ${bleed}s`}/>)}</div>)} {/* Dòng 2-3: Lưới 2x2 bốn thanh mảnh 6px */}<div style={{display:"grid",gridTemplateColumns:"1fr 1fr",gap:"6px 8px",}}><VitalBar label={`HP${regenRate > 0 ? ` +${regenRate}` : ""}`} valueText={`${Math.round(health)}/${maxHealth}`} percent={hpPercent} fill={regenRate > 0 ? "linear-gradient(90deg, #dc2626, #22c55e)" :"linear-gradient(90deg, #b91c1c, #dc2626)"} labelColor="#fca5a5"/><VitalBar label="Thể lực" valueText={`${Math.round(stamina)}%`} percent={stamina} fill="linear-gradient(90deg, #ca8a04, #eab308)" labelColor="#fde047"/><VitalBar label="Đói" valueText={`${Math.round(hunger)}%`} percent={hunger} fill="linear-gradient(90deg, #b45309, #f59e0b)" labelColor="#fdba74"/><VitalBar label="Khát" valueText={`${Math.round(thirst)}%`} percent={thirst} fill="linear-gradient(90deg, #0284c7, #38bdf8)" labelColor="#7dd3fc"/><div style={{gridColumn:"1 / -1"}}><VitalBar label={level>=10 ? "✨ EXP • Cấp 10 (MAX)" :`✨ EXP • Cấp ${level}/10`} valueText={level>=10 ? "MAX" :`${Math.floor(xpPct)}%`} percent={level>=10 ? 100 :xpPct} fill={level>=10 ? "linear-gradient(90deg, #eab308, #fde047)" :"linear-gradient(90deg, #7c3aed, #c084fc)"} labelColor={level>=10 ? "#fde047" :"#d8b4fe"}/></div>{isInWater&&(<div style={{gridColumn:"1 / -1"}}><VitalBar label="🫧 Oxi" valueText={`${Math.round(oxygen)}%`} percent={oxygen} fill={oxygen < 25 ? "linear-gradient(90deg, #dc2626, #f97316)" :"linear-gradient(90deg, #06b6d4, #67e8f9)"} labelColor={oxygen < 25 ? "#fca5a5" :"#67e8f9"}/></div>)}</div></div></div>);};const MiniTag:React.FC<{bg:string;color:string;text:string}>=({bg,color,text,})=>(<span style={{background:bg,color,fontSize:"9px",fontWeight:800,padding:"1px 5px",borderRadius:"4px",border:"1px solid var(--primal-border)",}}>{text}</span>);const VitalBar:React.FC<{label:string;valueText:string;percent:number;fill:string;labelColor:string;}>=({label,valueText,percent,fill,labelColor})=>(<div><div style={{display:"flex",justifyContent:"space-between",alignItems:"baseline",fontSize:"9.5px",fontWeight:700,lineHeight:1.15,marginBottom:"2px",}}><span style={{color:labelColor}}>{label}</span><span style={{color:"var(--primal-text-muted)",fontVariantNumeric:"tabular-nums",}}>{valueText}</span></div><div style={{height:"6px",background:"rgba(10, 8, 6, 0.72)",borderRadius:"999px",border:"1px solid rgba(214, 195, 165, 0.14)",overflow:"hidden",}}><div style={{width:`${Math.max(0, Math.min(100, percent))}%`,height:"100%",background:fill,borderRadius:"999px",transition:"width 0.14s ease-out",}}/></div></div>);
 ```
-### `client_v2/web/src/services/ipcSocket.ts` | 10390B | 2026-12-04 14:15:03
+### `web/src/services/ipcSocket.ts` | 15882B | 2026-12-12 14:58:29
 ```typescript
-import{getLoadedWorldMathEngine} from "../engine/wasmBridge";import{setWorkerWorldSeed} from "../engine/workers/wasmWorkerClient";import{scheduleTerrainPrewarm} from "../features/map/mapRenderer";import type{GraphicsQuality,ServerInboundMsg} from "../types";import{localEngineMutable,localTransformMutable} from "../store/mutableCache";import{useGameStore} from "../store/useGameStore";import{soundEngine} from "./soundEngine";function resolveWebSocketUrl():string{const envWs=import.meta.env.VITE_WS_URL?.trim();if (typeof window==="undefined"){return envWs||"/ws";}
+import{getLoadedWorldMathEngine} from "../engine/wasmBridge";import{setWorkerWorldSeed} from "../engine/workers/wasmWorkerClient";import{scheduleTerrainPrewarm} from "../features/map/mapRenderer";import type{GraphicsQuality,ServerInboundMsg} from "../types";import{liveTuningMutable} from "../store/liveTuning";import{localEngineMutable,localTransformMutable} from "../store/mutableCache";import{useGameStore} from "../store/useGameStore";import{soundEngine} from "./soundEngine";function resolveWebSocketUrl():string{const envWs=import.meta.env.VITE_WS_URL?.trim();if (typeof window==="undefined"){return envWs||"/ws";}
 const params=new URLSearchParams(window.location.search);const queryWs=(params.get("ws")||params.get("server")||"").trim();if (queryWs){return queryWs;}
 if (envWs){return envWs;}
 const wsProto=window.location.protocol==="https:" ? "wss:" :"ws:";if (window.location.port==="5173"){return `${wsProto}//${window.location.hostname}:8080/ws`;}
@@ -1583,23 +1732,45 @@ public reconnectNow():void{if (this.reconnectTimer!==null){clearTimeout(this.rec
 this.reconnectAttempt=0;this.connect();}
 public connect():void{if (this.ws&&(this.ws.readyState===WebSocket.OPEN||this.ws.readyState===WebSocket.CONNECTING)){return;}
 this.intentionalClose=false;let ws:WebSocket;try{ws=new WebSocket(this.url);} catch (err){console.error("[WS] Cannot create WebSocket:",err);this.scheduleReconnect();return;}
-this.ws=ws;ws.onopen=()=>{if (this.ws!==ws) return;this.reconnectAttempt=0;console.log("[WS] Connected directly to Go server:",this.url);const st=useGameStore.getState();st.setIpcConnected(true);this.setUiFocus(false);// Tự động rejoin nếu bị rớt mạng trong lúc đang chơi
-if (st.isJoined){this.join(st.myName,st.selectedModel);}};ws.onmessage=(event)=>{if (this.ws!==ws) return;const raw=typeof event.data==="string" ? event.data :"";if (!raw) return;try{const msg=JSON.parse(raw) as ServerInboundMsg;this.handleMessage(msg);} catch{// Bỏ qua gói tin hỏng
+this.ws=ws;ws.onopen=()=>{if (this.ws!==ws) return;this.reconnectAttempt=0;console.log("[WS] Connected directly to Go server:",this.url);const st=useGameStore.getState();st.setIpcConnected(true);this.setUiFocus(false);this.sendTuning({botVsBot:liveTuningMutable.botVsBot,botAggroScale:liveTuningMutable.botAggroScale,botFleeHpRatio:liveTuningMutable.botFleeHpRatio,botSeparation:liveTuningMutable.botSeparation,});// Tự động rejoin nếu bị rớt mạng trong lúc đang chơi
+if (st.isJoined){this.join(st.myName,st.selectedModel,st.accountKey||st.myName,st.selectedSlot,st.selectedSkin);} else{this.requestProfile(st.accountKey||st.myName);}};ws.onmessage=(event)=>{if (this.ws!==ws) return;const raw=typeof event.data==="string" ? event.data :"";if (!raw) return;try{const msg=JSON.parse(raw) as ServerInboundMsg;this.handleMessage(msg);} catch{// Bỏ qua gói tin hỏng
 }};ws.onerror=(err)=>{if (this.ws!==ws) return;console.warn("[WS] WebSocket error:",err);};ws.onclose=(ev)=>{if (this.ws!==ws) return;console.warn("[WS] Disconnected:",ev.code,ev.reason);useGameStore.getState().setIpcConnected(false);this.ws=null;if (!this.intentionalClose){this.scheduleReconnect();}};}
 private handleMessage(msg:ServerInboundMsg):void{const store=useGameStore.getState();if (msg.type==="INIT"){if (msg.id){store.setMyId(msg.id);}
+if (msg.profile){store.setProfile(msg.profile);}
 if (typeof msg.worldSeed==="number"&&Number.isFinite(msg.worldSeed)){localEngineMutable.worldSeed=msg.worldSeed;getLoadedWorldMathEngine()?.set_world_seed(msg.worldSeed);void setWorkerWorldSeed(msg.worldSeed);}
-store.setJoined(true);scheduleTerrainPrewarm();store.syncFromServer({players:msg.players,foods:msg.foods,bloodTrails:msg.bloodTrails,worldTime:msg.worldTime,weather:msg.weather,});return;}
-if (msg.type==="SYNC"){if (msg.events&&msg.events.length > 0){let playedBite=false;let playedSpecial=false;const now=performance.now();for (const ev of msg.events){localEngineMutable.pendingVfxEvents.push(ev);if (store.myId&&ev.targetId===store.myId&&ev.attackType!=="heal"&&ev.attackType!=="roar"){localEngineMutable.lastDamagedAtMs=now;}
+store.setJoined(true);scheduleTerrainPrewarm();store.syncFromServer({players:msg.players,roster:msg.roster,foods:msg.foods,nests:msg.nests,nestMaterials:msg.nestMaterials,wildNests:msg.wildNests,worldTrophies:msg.worldTrophies,bloodTrails:msg.bloodTrails,worldTime:msg.worldTime,weather:msg.weather,migrationZone:msg.migrationZone,worldEvents:msg.worldEvents,quests:msg.quests,});return;}
+if (msg.type==="EGG_INVITE"&&msg.eggInvite){store.setEggInvite(msg.eggInvite);return;}
+if (msg.type==="PROFILE"||msg.type==="PROFILE_STATE"){if (msg.profile){store.setProfile(msg.profile);}
+store.setProfileNotice(msg.message??null);return;}
+if (msg.type==="SAFE_LOG_OK"){if (msg.profile){store.setProfile(msg.profile);}
+store.setSettingsOpen(false);store.setJoined(false);return;}
+if (msg.type==="SYNC"){if (msg.events&&msg.events.length > 0){let playedBite=false;let playedSpecial=false;const now=performance.now();for (const ev of msg.events){localEngineMutable.pendingVfxEvents.push(ev);if (ev.isKill&&ev.targetId){localEngineMutable.recentKillTargets[ev.targetId]=now;}
+const isDamageEvt=ev.attackType!=="heal"&&ev.attackType!=="roar"&&ev.attackType!=="eat"&&ev.attackType!=="drink";if (store.myId&&ev.targetId===store.myId&&isDamageEvt){localEngineMutable.lastDamagedAtMs=now;localEngineMutable.cameraShakeIntensity+=ev.attackType==="bonebreak"||ev.attackType==="special" ? 0.85 :0.55;const pdx=localTransformMutable.x - ev.x;const pdz=localTransformMutable.z - ev.z;const plen=Math.hypot(pdx,pdz)||1;const punch=0.22 * liveTuningMutable.cameraPunch;localEngineMutable.cameraPunchX=(pdx / plen) * punch;localEngineMutable.cameraPunchZ=(pdz / plen) * punch;} else if (store.myId&&ev.attackerId===store.myId&&isDamageEvt){localEngineMutable.cameraShakeIntensity+=ev.attackType==="special"||ev.attackType==="bonebreak" ? 0.5 :0.25;if (liveTuningMutable.hitStopMs > 0){localEngineMutable.hitStopUntilMs=now + liveTuningMutable.hitStopMs;}
+const pdx=ev.x - localTransformMutable.x;const pdz=ev.z - localTransformMutable.z;const plen=Math.hypot(pdx,pdz)||1;const punch=0.24 * liveTuningMutable.cameraPunch;localEngineMutable.cameraPunchX=(pdx / plen) * punch;localEngineMutable.cameraPunchZ=(pdz / plen) * punch;localEngineMutable.cameraJolt=Math.max(localEngineMutable.cameraJolt,0.14 * liveTuningMutable.cameraPunch,);} else if (ev.attackType==="roar"||ev.attackType==="special"||ev.attackType==="bonebreak"){const dShake=Math.hypot(ev.x - localTransformMutable.x,ev.z - localTransformMutable.z,);if (dShake<=28){localEngineMutable.cameraShakeIntensity+=0.15 + (1 - dShake / 28) * 0.3;}}
 if (ev.attackType==="roar"){const dist=Math.hypot(ev.x - localTransformMutable.x,ev.z - localTransformMutable.z,);if (dist<=220){const vol=dist<=25 ? 1.0 :Math.max(0.12,1.0 - (dist - 25) / 195);soundEngine.playRoar(ev.damage,store.growth,vol);}} else if (ev.attackerId===store.myId){if (!playedSpecial&&(ev.attackType==="special"||ev.attackType==="bonebreak")){playedSpecial=true;if (now - this.lastLocalSpecialAt > 250){soundEngine.playSpecial();}} else if (!playedBite&&(ev.attackType==="bite"||ev.attackType==="tail")){playedBite=true;soundEngine.playBite();}}}
 if (localEngineMutable.pendingVfxEvents.length > 60){localEngineMutable.pendingVfxEvents.splice(0,localEngineMutable.pendingVfxEvents.length - 60,);}}
-store.syncFromServer({players:msg.players,foods:msg.foods,bloodTrails:msg.bloodTrails,events:msg.events,chats:msg.chats,worldTime:msg.worldTime,weather:msg.weather,});}}
+store.syncFromServer({players:msg.players,roster:msg.roster,foods:msg.foods,nests:msg.nests,nestMaterials:msg.nestMaterials,wildNests:msg.wildNests,worldTrophies:msg.worldTrophies,bloodTrails:msg.bloodTrails,events:msg.events,chats:msg.chats,worldTime:msg.worldTime,weather:msg.weather,migrationZone:msg.migrationZone,worldEvents:msg.worldEvents,quests:msg.quests,});}}
 private scheduleReconnect():void{if (this.reconnectTimer!==null) return;const delays=[500,1000,1500,2000];const delay=delays[Math.min(this.reconnectAttempt,delays.length - 1)];this.reconnectAttempt++;this.reconnectTimer=window.setTimeout(()=>{this.reconnectTimer=null;this.connect();},delay);}
 private sendGo(type:string,payload:Record<string,unknown>={}):void{if (this.ws&&this.ws.readyState===WebSocket.OPEN){this.ws.send(JSON.stringify({type,payload}));}}
 // --- Các lệnh gửi trực tiếp lên Go Server (:8080) ---
-public join(name:string,model:string):void{this.sendGo("JOIN",{name,model});}
+public join(name:string,model:string,accountKey="",slotIndex=0,skinId=""):void{this.sendGo("JOIN",{name,model,accountKey:accountKey||name,slotIndex,skinId});}
+public requestProfile(accountKey:string):void{this.sendGo("PROFILE_REQ",{accountKey});}
+public sendReincarnate():void{this.sendGo("REINCARNATE",{});}
+public sendChooseDualMod(modId:string):void{this.sendGo("CHOOSE_DUAL_MOD",{modId});}
+public sendSafeLog():void{this.sendGo("SAFE_LOG",{});}
+public sendBuyGeneShop(accountKey:string,itemType:"slot" | "skin",itemId=""):void{this.sendGo("BUY_GENE_SHOP",{accountKey,itemType,itemId});}
+public sendNestCreate():void{this.sendGo("NEST_CREATE",{});}
+public sendNestLayEgg():void{this.sendGo("NEST_LAY_EGG",{});}
+public sendNestApplyCatalyst():void{this.sendGo("NEST_APPLY_CATALYST",{});}
+public sendNestSwitchHeir(eggId:string):void{this.sendGo("NEST_SWITCH_HEIR",{eggId});}
+public sendNestStoreEgg(eggId:string):void{this.sendGo("NEST_STORE_EGG",{eggId});}
+public sendNestInviteEgg(eggId:string):void{this.sendGo("NEST_INVITE_EGG",{eggId});}
+public sendNestAcceptEgg(nestId:string,eggId:string):void{this.sendGo("NEST_ACCEPT_EGG",{nestId,eggId});}
+public sendCarryToggle():void{this.sendGo("CARRY_TOGGLE",{});}
+public sendTuning(payload:{botVsBot:boolean;botAggroScale:number;botFleeHpRatio:number;botSeparation:number;}):void{this.sendGo("TUNING",payload);}
 public leave():void{this.sendGo("LEAVE",{});}
 public sendRespawn():void{this.sendGo("RESPAWN",{});}
-public sendMove(x:number,y:number,z:number,rotation:number,animState:string,):void{this.sendGo("MOVE",{x:Math.round(x * 100) / 100,y:Math.round(y * 100) / 100,z:Math.round(z * 100) / 100,rotation:Math.round(rotation * 1000) / 1000,animState,});}
+public sendMove(x:number,y:number,z:number,rotation:number,animState:string,isFlying=false,):void{this.sendGo("MOVE",{x:Math.round(x * 100) / 100,y:Math.round(y * 100) / 100,z:Math.round(z * 100) / 100,rotation:Math.round(rotation * 1000) / 1000,animState,isFlying,});}
 public sendAttack(attackType:"bite" | "tail"):void{this.sendGo("ATTACK",{attackType});}
 public sendSpecial(from3DController=false):void{if (!from3DController){localEngineMutable.pendingSpecialFromHud=true;return;}
 this.sendGo("SPECIAL",{});}
@@ -1631,7 +1802,7 @@ public disconnect():void{this.intentionalClose=true;if (this.reconnectTimer!==nu
 if (this.ws){const old=this.ws;this.ws=null;old.onopen=null;old.onmessage=null;old.onerror=null;old.onclose=null;if (old.readyState===WebSocket.OPEN||old.readyState===WebSocket.CONNECTING){old.close();}}}}
 export const ipcSocket=new DirectGameSocket();
 ```
-### `client_v2/web/src/services/soundEngine.ts` | 4564B | 2026-11-27 22:20:07
+### `web/src/services/soundEngine.ts` | 4564B | 2026-11-27 22:20:07
 ```typescript
 class SoundEngine{private ctx:AudioContext | null=null;private enabled=true;public setEnabled(enabled:boolean):void{this.enabled=enabled;}
 private getContext():AudioContext | null{if (!this.enabled||typeof window==="undefined") return null;if (!this.ctx){const AudioCtx=window.AudioContext||(window as unknown as{webkitAudioContext?:typeof AudioContext}).webkitAudioContext;if (AudioCtx){this.ctx=new AudioCtx();}}
@@ -1645,15 +1816,31 @@ public playScent():void{const ctx=this.getContext();if (!ctx) return;const now=c
 public playRest(entering:boolean):void{const ctx=this.getContext();if (!ctx) return;const now=ctx.currentTime;const osc=ctx.createOscillator();const gain=ctx.createGain();osc.type="sine";osc.frequency.setValueAtTime(entering ? 240 :180,now);osc.frequency.exponentialRampToValueAtTime(entering ? 120 :300,now + 0.25,);gain.gain.setValueAtTime(0.1,now);gain.gain.exponentialRampToValueAtTime(0.001,now + 0.28);osc.connect(gain);gain.connect(ctx.destination);osc.start(now);osc.stop(now + 0.3);}}
 export const soundEngine=new SoundEngine();
 ```
-### `client_v2/web/src/store/mutableCache.ts` | 1031B | 2026-12-04 01:24:42
+### `web/src/store/liveTuning.ts` | 2554B | 2026-12-12 15:55:49
 ```typescript
-import{WORLD_CONFIG} from "../config/world";import type{BloodTrail,CombatEvent,FoodItem,PlayerData} from "../types";export const playersMutable:Record<string,PlayerData>={};export const foodsMutable:Record<string,FoodItem>={};export const bloodTrailsMutable:BloodTrail[]=[];export const localTransformMutable={x:0,y:0,z:0,rot:0};export const worldTimeMutable={value:0.36};export const combatEventsQueue:Array<CombatEvent &{createdAt:number}>=[];export const syncGuardsMutable={leaveIgnoreUntil:0,settingsIgnoreUntil:0,waypointIgnoreUntil:0,};/** Trạng thái nội bộ 60 FPS dùng chung giữa React HUD và bộ dựng hình 3D Three.js */
-export const localEngineMutable={worldSeed:WORLD_CONFIG.worldSeed??20261130,inputBlockedByUi:false,scentRemaining:0,foodsVersion:0,bloodVersion:0,modelYawOffsets:{} as Record<string,number>,pendingSpecialFromHud:false,lastDamagedAtMs:0,pendingVfxEvents:[] as CombatEvent[],};
+export interface LiveTuningConfig{// Di chuyển
+speedMult:number;accelSmooth:number;turnBankStrength:number;strideAnimMult:number;headLookStrength:number;tailSwayStrength:number;// Hiệu ứng & Đánh nhau
+bloodScale:number;bloodOpacity:number;dustIntensity:number;shockwaveOpacity:number;cameraPunch:number;hitStopMs:number;// Camera & Ngoại hình thú
+fovBase:number;camDistMult:number;skinRoughness:number;nightLift:number;// AI Bot (đồng bộ Go Server)
+botVsBot:boolean;botAggroScale:number;botFleeHpRatio:number;botSeparation:number;}
+export const DEFAULT_LIVE_TUNING:LiveTuningConfig={speedMult:1.0,accelSmooth:10,turnBankStrength:0.14,strideAnimMult:1.0,headLookStrength:1.0,tailSwayStrength:1.0,bloodScale:1.0,bloodOpacity:0.78,dustIntensity:1.0,shockwaveOpacity:0.55,cameraPunch:1.0,hitStopMs:40,fovBase:45,camDistMult:1.0,skinRoughness:0.76,nightLift:0.25,botVsBot:true,botAggroScale:1.0,botFleeHpRatio:0.25,botSeparation:1.4,};const STORAGE_KEY="dino_live_tuning_v1";function loadSavedTuning():LiveTuningConfig{if (typeof window==="undefined"){return{...DEFAULT_LIVE_TUNING};}
+try{const raw=window.localStorage.getItem(STORAGE_KEY);if (!raw) return{...DEFAULT_LIVE_TUNING};const parsed=JSON.parse(raw) as Partial<LiveTuningConfig>;return{...DEFAULT_LIVE_TUNING,...parsed};} catch{return{...DEFAULT_LIVE_TUNING};}}
+export const liveTuningMutable:LiveTuningConfig=loadSavedTuning();const listeners=new Set<()=>void>();export function subscribeLiveTuning(fn:()=>void):()=>void{listeners.add(fn);return ()=>{listeners.delete(fn);};}
+function persistAndNotify():void{if (typeof window!=="undefined"){try{window.localStorage.setItem(STORAGE_KEY,JSON.stringify(liveTuningMutable));} catch{// Bỏ qua lỗi quota localStorage
+}}
+for (const fn of listeners) fn();}
+export function applyLiveTuning(patch:Partial<LiveTuningConfig>):LiveTuningConfig{Object.assign(liveTuningMutable,patch);persistAndNotify();return liveTuningMutable;}
+export function resetLiveTuning():LiveTuningConfig{Object.assign(liveTuningMutable,DEFAULT_LIVE_TUNING);persistAndNotify();return liveTuningMutable;}
 ```
-### `client_v2/web/src/store/useGameStore.ts` | 10691B | 2026-12-04 23:30:47
+### `web/src/store/mutableCache.ts` | 2071B | 2026-12-12 14:58:29
 ```typescript
-import{create} from "zustand";import{scheduleTerrainPrewarm} from "../features/map/mapRenderer";import type{BloodTrail,ChatMessage,CombatEvent,FoodItem,LocalTelemetryMsg,PlayerData,WeatherType,} from "../types";import{bloodTrailsMutable,combatEventsQueue,foodsMutable,localEngineMutable,localTransformMutable,playersMutable,syncGuardsMutable,worldTimeMutable,} from "./mutableCache";import{createConnectionSlice,type ConnectionSlice,} from "./slices/connectionSlice";import{createVitalsSlice,type VitalsSlice} from "./slices/vitalsSlice";import{createWorldSlice,type WorldSlice} from "./slices/worldSlice";import{createUiSlice,type UiSlice} from "./slices/uiSlice";import{createSettingsSlice,type SettingsSlice,} from "./slices/settingsSlice";interface SyncActions{applyLocalTelemetry:(msg:LocalTelemetryMsg)=>void;syncFromServer:(payload:{players?:Record<string,PlayerData>;foods?:Record<string,FoodItem>;bloodTrails?:BloodTrail[];events?:CombatEvent[];chats?:ChatMessage[];worldTime?:number;weather?:WeatherType;})=>void;}
-export type GameStore=ConnectionSlice & VitalsSlice & WorldSlice & UiSlice & SettingsSlice & SyncActions;function arraysEqual(a:string[],b:string[]):boolean{if (a.length!==b.length) return false;for (let i=0;i < a.length;i++){if (a[i]!==b[i]) return false;}
+import{WORLD_CONFIG} from "../config/world";import type{AnimState,BloodTrail,CombatEvent,FoodItem,MigrationZone,NestMaterialNode,PlayerData,PlayerNest,RosterEntry,WildNest,WorldEventState,WorldTrophy,} from "../types";export const playersMutable:Record<string,PlayerData>={};export const rosterMutable:{list:RosterEntry[]}={list:[]};export const foodsMutable:Record<string,FoodItem>={};export const nestsMutable:Record<string,PlayerNest>={};export const nestMaterialsMutable:Record<string,NestMaterialNode>={};export const wildNestsMutable:Record<string,WildNest>={};export const worldTrophiesMutable:Record<string,WorldTrophy>={};export const migrationZoneMutable:{value:MigrationZone | null}={value:null};export const worldEventsMutable:WorldEventState={bloodMoonActive:false,bloodMoonLeft:0};export const bloodTrailsMutable:BloodTrail[]=[];export const localTransformMutable={x:0,y:0,z:0,rot:0,isFlying:false};export const worldTimeMutable={value:0.36};export const combatEventsQueue:Array<CombatEvent &{createdAt:number}>=[];export const syncGuardsMutable={leaveIgnoreUntil:0,settingsIgnoreUntil:0,waypointIgnoreUntil:0,};/** Trạng thái nội bộ 60 FPS dùng chung giữa React HUD và bộ dựng hình 3D Three.js */
+export const localEngineMutable={worldSeed:WORLD_CONFIG.worldSeed??20261130,inputBlockedByUi:false,scentRemaining:0,foodsVersion:0,nestsVersion:0,wildNestsVersion:0,trophiesVersion:0,bloodVersion:0,modelYawOffsets:{} as Record<string,number>,playerRadius:0.85,pendingSpecialFromHud:false,lastDamagedAtMs:0,recentKillTargets:{} as Record<string,number>,pendingVfxEvents:[] as CombatEvent[],activeActionAnim:null as AnimState | null,activeActionRemaining:0,cameraShakeIntensity:0,cameraJolt:0,cameraPunchX:0,cameraPunchZ:0,hitStopUntilMs:0,};
+```
+### `web/src/store/useGameStore.ts` | 16455B | 2026-12-12 14:59:01
+```typescript
+import{create} from "zustand";import{scheduleTerrainPrewarm} from "../features/map/mapRenderer";import type{BloodTrail,ChatMessage,CombatEvent,FoodItem,LocalTelemetryMsg,MigrationZone,NestMaterialNode,PlayerData,PlayerNest,PlayerQuest,RosterEntry,WeatherType,WildNest,WorldEventState,WorldTrophy,} from "../types";import{bloodTrailsMutable,combatEventsQueue,foodsMutable,localEngineMutable,localTransformMutable,migrationZoneMutable,nestMaterialsMutable,nestsMutable,playersMutable,rosterMutable,syncGuardsMutable,wildNestsMutable,worldEventsMutable,worldTimeMutable,worldTrophiesMutable,} from "./mutableCache";import{createConnectionSlice,type ConnectionSlice,} from "./slices/connectionSlice";import{createVitalsSlice,type VitalsSlice} from "./slices/vitalsSlice";import{createWorldSlice,type WorldSlice} from "./slices/worldSlice";import{createUiSlice,type UiSlice} from "./slices/uiSlice";import{createSettingsSlice,type SettingsSlice,} from "./slices/settingsSlice";interface SyncActions{applyLocalTelemetry:(msg:LocalTelemetryMsg)=>void;syncFromServer:(payload:{players?:Record<string,PlayerData>;roster?:RosterEntry[];foods?:Record<string,FoodItem>;nests?:Record<string,PlayerNest>;nestMaterials?:Record<string,NestMaterialNode>;wildNests?:Record<string,WildNest>;worldTrophies?:Record<string,WorldTrophy>;bloodTrails?:BloodTrail[];events?:CombatEvent[];chats?:ChatMessage[];worldTime?:number;weather?:WeatherType;migrationZone?:MigrationZone;worldEvents?:WorldEventState;quests?:PlayerQuest[];})=>void;}
+export type GameStore=ConnectionSlice & VitalsSlice & WorldSlice & UiSlice & SettingsSlice & SyncActions;let lastQuestsSig="";let lastMigrationSig="";let lastWorldEventsSig="";function arraysEqual(a:string[],b:string[]):boolean{if (a.length!==b.length) return false;for (let i=0;i < a.length;i++){if (a[i]!==b[i]) return false;}
 return true;}
 export const useGameStore=create<GameStore>()((...a)=>{const [set,get]=a;return{...createConnectionSlice(...a),...createVitalsSlice(...a),...createWorldSlice(...a),...createUiSlice(...a),...createSettingsSlice(...a),applyLocalTelemetry:(msg)=>{localTransformMutable.x=msg.x;localTransformMutable.y=msg.y;localTransformMutable.z=msg.z;localTransformMutable.rot=msg.rot;const now=performance.now();const s=get();const patch:Partial<GameStore>={};if (msg.serverConnected!==s.serverConnected)
 patch.serverConnected=msg.serverConnected;if (now>=syncGuardsMutable.leaveIgnoreUntil){if (msg.isJoined!==s.isJoined){patch.isJoined=msg.isJoined;if (msg.isJoined){scheduleTerrainPrewarm();}}
@@ -1666,12 +1853,15 @@ patch.graphicsQuality=msg.quality;if (Math.abs(msg.brightness - s.brightness) > 
 patch.brightness=msg.brightness;if (Math.abs(msg.dinoScale - s.dinoScaleMultiplier) > 0.01){patch.dinoScaleMultiplier=msg.dinoScale;}}
 if (msg.scentRemaining!==s.scentRemaining)
 patch.scentRemaining=msg.scentRemaining;if (now>=syncGuardsMutable.waypointIgnoreUntil){const wp=msg.waypoint ?{x:msg.waypoint[0],z:msg.waypoint[1]} :null;if ((wp===null&&s.mapWaypoint!==null)||(wp!==null&&(s.mapWaypoint?.x!==wp.x||s.mapWaypoint?.z!==wp.z))){patch.mapWaypoint=wp;}}
-if (Object.keys(patch).length > 0){set(patch);}},syncFromServer:({players,foods,bloodTrails,events,chats,worldTime,weather,})=>{if (typeof worldTime==="number"){worldTimeMutable.value=worldTime;}
+if (Object.keys(patch).length > 0){set(patch);}},syncFromServer:({players,roster,foods,nests,nestMaterials,wildNests,worldTrophies,bloodTrails,events,chats,worldTime,weather,migrationZone,worldEvents,quests,})=>{if (typeof worldTime==="number"){worldTimeMutable.value=worldTime;}
 const state=get();const patch:Partial<GameStore>={};if (weather&&weather!==state.weather){patch.weather=weather;}
-if (players){for (const key in playersMutable){if (!(key in players)) delete playersMutable[key];}
-const incomingIds:string[]=[];for (const id in players){const prev=playersMutable[id];const next=players[id];if (prev){if (!next.name) next.name=prev.name;if (!next.model) next.model=prev.model;if (!next.diet) next.diet=prev.diet;}
-playersMutable[id]=next;incomingIds.push(id);}
-const myId=state.myId;if (myId&&players[myId]){const me=players[myId];const nextHp=typeof me.hp==="number" ? me.hp :state.health;const nextMaxHp=typeof me.maxHp==="number" ? me.maxHp :state.maxHealth;const nextHunger=typeof me.hunger==="number" ? Math.round(me.hunger) :state.hunger;const nextThirst=typeof me.thirst==="number" ? Math.round(me.thirst) :state.thirst;const nextGrowth=typeof me.growth==="number" ? Math.round(me.growth * 100) / 100 :state.growth;const nextBleed=typeof me.bleed==="number" ? Math.ceil(me.bleed) :state.bleed;const nextBoneBreak=typeof me.boneBreak==="number" ? Math.ceil(me.boneBreak) :state.boneBreak;const nextSpecialCd=typeof me.specialCd==="number" ? Math.max(0,Math.round(me.specialCd * 10) / 10) :0;const nextKills=typeof me.kills==="number" ? me.kills :state.kills;const nextResting=Boolean(me.isResting);const nextRestUnlock=typeof me.restUnlockLeft==="number" ? Math.max(0,Math.round(me.restUnlockLeft * 10) / 10) :0;const nextCombatTimer=typeof me.combatTimerLeft==="number" ? Math.max(0,Math.ceil(me.combatTimerLeft)) :0;const nextRegenRate=typeof me.regenRate==="number" ? me.regenRate :0;const nextCrouching=Boolean(me.isCrouching);const nextPackId=me.packId||"";const nextInviteFrom=me.packInviteFrom||"";const nextInviteName=me.packInviteName||"";const nextRespawnSeq=typeof me.respawnSeq==="number" ? me.respawnSeq :state.respawnSeq;if (nextHp!==state.health) patch.health=nextHp;if (nextMaxHp!==state.maxHealth) patch.maxHealth=nextMaxHp;if (nextHunger!==state.hunger) patch.hunger=nextHunger;if (nextThirst!==state.thirst) patch.thirst=nextThirst;if (nextGrowth!==state.growth) patch.growth=nextGrowth;if (nextBleed!==state.bleed) patch.bleed=nextBleed;if (nextBoneBreak!==state.boneBreak)
+if (roster){rosterMutable.list=roster;patch.rosterVersion=state.rosterVersion + 1;}
+if (players){let playerKeysChanged=false;for (const key in playersMutable){if (!(key in players)){delete playersMutable[key];playerKeysChanged=true;}}
+for (const id in players){const prev=playersMutable[id];const next=players[id];if (prev){if (!next.name) next.name=prev.name;if (!next.model) next.model=prev.model;if (!next.diet) next.diet=prev.diet;if (!next.skinId&&prev.skinId) next.skinId=prev.skinId;if (!next.mutations&&prev.mutations) next.mutations=prev.mutations;} else{playerKeysChanged=true;}
+playersMutable[id]=next;}
+const myId=state.myId;if (myId&&players[myId]){const me=players[myId];const nextHp=typeof me.hp==="number" ? me.hp :state.health;const nextMaxHp=typeof me.maxHp==="number" ? me.maxHp :state.maxHealth;const nextHunger=typeof me.hunger==="number" ? Math.round(me.hunger) :state.hunger;const nextThirst=typeof me.thirst==="number" ? Math.round(me.thirst) :state.thirst;const nextGrowth=typeof me.growth==="number" ? Math.round(me.growth * 100) / 100 :state.growth;const nextAgePct=typeof me.agePct==="number" ? Math.round(me.agePct * 10) / 10 :state.agePct;const nextLevel=typeof me.level==="number"&&me.level>=1 ? me.level :state.level;const nextXpPct=typeof me.xpPct==="number" ? Math.round(me.xpPct * 100) / 100 :state.xpPct;const nextGen=typeof me.generation==="number"&&me.generation > 0 ? me.generation :state.generation;const nextGenePoints=typeof me.genePoints==="number" ? me.genePoints :state.genePoints;const nextSafeLog=typeof me.safeLogProgress==="number" ? Math.round(me.safeLogProgress * 10) / 10 :0;const nextMutations=me.mutations??[];const nextTraits=me.traits??[];const nextDualMods=me.dualMods??[];const nextPendingChoices=me.pendingDualChoices??[];const nextBleed=typeof me.bleed==="number" ? Math.ceil(me.bleed) :state.bleed;const nextBoneBreak=typeof me.boneBreak==="number" ? Math.ceil(me.boneBreak) :state.boneBreak;const nextSpecialCd=typeof me.specialCd==="number" ? Math.max(0,Math.round(me.specialCd * 10) / 10) :0;const nextKills=typeof me.kills==="number" ? me.kills :state.kills;const nextResting=Boolean(me.isResting);const nextRestUnlock=typeof me.restUnlockLeft==="number" ? Math.max(0,Math.round(me.restUnlockLeft * 10) / 10) :0;const nextCombatTimer=typeof me.combatTimerLeft==="number" ? Math.max(0,Math.ceil(me.combatTimerLeft)) :0;const nextRegenRate=typeof me.regenRate==="number" ? me.regenRate :0;const nextCrouching=Boolean(me.isCrouching);const nextPackId=me.packId||"";const nextInviteFrom=me.packInviteFrom||"";const nextInviteName=me.packInviteName||"";const nextRespawnSeq=typeof me.respawnSeq==="number" ? me.respawnSeq :state.respawnSeq;if (nextHp!==state.health) patch.health=nextHp;if (nextMaxHp!==state.maxHealth) patch.maxHealth=nextMaxHp;if (nextHunger!==state.hunger) patch.hunger=nextHunger;if (nextThirst!==state.thirst) patch.thirst=nextThirst;const nextHoldingMat=Boolean(me.holdingBuildMat);if (nextHoldingMat!==state.holdingBuildMat){patch.holdingBuildMat=nextHoldingMat;}
+if (nextGrowth!==state.growth) patch.growth=nextGrowth;if (nextLevel!==state.level) patch.level=nextLevel;if (nextXpPct!==state.xpPct) patch.xpPct=nextXpPct;if (nextAgePct!==state.agePct) patch.agePct=nextAgePct;if (nextGen!==state.generation) patch.generation=nextGen;if (nextGenePoints!==state.genePoints) patch.genePoints=nextGenePoints;if (nextSafeLog!==state.safeLogProgress) patch.safeLogProgress=nextSafeLog;if (!arraysEqual(nextMutations,state.mutations)) patch.mutations=nextMutations;if (!arraysEqual(nextDualMods,state.dualMods)) patch.dualMods=nextDualMods;if (JSON.stringify(nextTraits)!==JSON.stringify(state.traits)) patch.traits=nextTraits;if (JSON.stringify(nextPendingChoices)!==JSON.stringify(state.pendingDualChoices)){patch.pendingDualChoices=nextPendingChoices;}
+if (nextBleed!==state.bleed) patch.bleed=nextBleed;if (nextBoneBreak!==state.boneBreak)
 patch.boneBreak=nextBoneBreak;if (nextSpecialCd!==state.specialCd)
 patch.specialCd=nextSpecialCd;if (nextKills!==state.kills) patch.kills=nextKills;if (nextResting!==state.isResting) patch.isResting=nextResting;if (nextRestUnlock!==state.restUnlockLeft)
 patch.restUnlockLeft=nextRestUnlock;if (nextCombatTimer!==state.combatTimerLeft)
@@ -1680,76 +1870,108 @@ patch.regenRate=nextRegenRate;if (nextCrouching!==state.isCrouching)
 patch.isCrouching=nextCrouching;if (nextPackId!==state.packId) patch.packId=nextPackId;if (nextInviteFrom!==state.packInviteFrom)
 patch.packInviteFrom=nextInviteFrom;if (nextInviteName!==state.packInviteName)
 patch.packInviteName=nextInviteName;if (nextRespawnSeq > state.respawnSeq){patch.respawnSeq=nextRespawnSeq;if (me.isDead){patch.deathInfo={killedBy:me.lastKilledBy||"Thiên nhiên khắc nghiệt",diedAt:performance.now(),};} else if (state.deathInfo!==null){patch.deathInfo=null;}} else if (!me.isDead&&state.deathInfo!==null){patch.deathInfo=null;}}
-if (!arraysEqual(state.playerIds,incomingIds)){patch.playerIds=incomingIds;}}
-if (foods){for (const key in foodsMutable){if (!(key in foods)) delete foodsMutable[key];}
-const incomingFoodIds:string[]=[];for (const id in foods){foodsMutable[id]=foods[id];incomingFoodIds.push(id);}
-localEngineMutable.foodsVersion++;if (!arraysEqual(state.foodIds,incomingFoodIds)){patch.foodIds=incomingFoodIds;}}
+if (playerKeysChanged){patch.playerIds=Object.keys(playersMutable);}}
+if (foods){let foodKeysChanged=false;for (const key in foodsMutable){if (!(key in foods)){delete foodsMutable[key];foodKeysChanged=true;}}
+for (const id in foods){if (!(id in foodsMutable)){foodKeysChanged=true;}
+foodsMutable[id]=foods[id];}
+localEngineMutable.foodsVersion++;if (foodKeysChanged){patch.foodIds=Object.keys(foodsMutable);}}
+if (nests||nestMaterials||wildNests||worldTrophies){if (nests||nestMaterials){if (nests){for (const k in nestsMutable){if (!(k in nests)) delete nestsMutable[k];}
+for (const id in nests){nestsMutable[id]=nests[id];}}
+if (nestMaterials){for (const k in nestMaterialsMutable){if (!(k in nestMaterials)) delete nestMaterialsMutable[k];}
+for (const id in nestMaterials){nestMaterialsMutable[id]=nestMaterials[id];}}
+localEngineMutable.nestsVersion++;}
+if (wildNests){for (const k in wildNestsMutable){if (!(k in wildNests)) delete wildNestsMutable[k];}
+for (const id in wildNests){wildNestsMutable[id]=wildNests[id];}
+localEngineMutable.wildNestsVersion++;}
+if (worldTrophies){for (const k in worldTrophiesMutable){if (!(k in worldTrophies)) delete worldTrophiesMutable[k];}
+for (const id in worldTrophies){worldTrophiesMutable[id]=worldTrophies[id];}
+localEngineMutable.trophiesVersion++;}
+patch.nestsVersion=state.nestsVersion + 1;}
 if (bloodTrails){bloodTrailsMutable.length=0;for (let i=0;i < bloodTrails.length;i++){bloodTrailsMutable.push(bloodTrails[i]);}
 localEngineMutable.bloodVersion++;patch.bloodTrailsVersion=state.bloodTrailsVersion + 1;}
 if (events&&events.length > 0){const now=performance.now();for (const evt of events){combatEventsQueue.push({...evt,createdAt:now});if (state.myId&&evt.targetId===state.myId&&evt.attackType!=="heal"&&evt.attackType!=="roar"){patch.lastDamagedAt=now;}}
 if (combatEventsQueue.length > 45){combatEventsQueue.splice(0,combatEventsQueue.length - 45);}}
 if (chats&&chats.length > 0){patch.chatMessages=[...state.chatMessages,...chats].slice(-30);}
+if (migrationZone){migrationZoneMutable.value=migrationZone;const mSig=`${migrationZone.active}:${migrationZone.x}:${migrationZone.z}:${Math.floor(migrationZone.timeLeftSec)}`;if (mSig!==lastMigrationSig){lastMigrationSig=mSig;patch.migrationZone=migrationZone;}}
+if (worldEvents){Object.assign(worldEventsMutable,worldEvents);const weSig=`${worldEvents.bloodMoonActive}:${worldEvents.bossId ?? ""}:${worldEvents.bossHp ?? 0}`;if (weSig!==lastWorldEventsSig){lastWorldEventsSig=weSig;patch.worldEvents=worldEvents;}}
+if (quests){const qSig=quests.map((q)=>`${q.id}:${q.progress}:${q.completed}`).join("|");if (qSig!==lastQuestsSig){lastQuestsSig=qSig;patch.quests=quests;}}
 if (Object.keys(patch).length > 0){set(patch);}},};});
 ```
-### `client_v2/web/src/store/slices/connectionSlice.ts` | 2712B | 2026-11-30 00:29:36
+### `web/src/store/slices/connectionSlice.ts` | 4569B | 2026-12-07 16:22:35
 ```typescript
-import type{StateCreator} from "zustand";import type{DinoModelType} from "../../types";import{bloodTrailsMutable,combatEventsQueue,foodsMutable,localEngineMutable,playersMutable,syncGuardsMutable,} from "../mutableCache";import type{GameStore} from "../useGameStore";export interface ConnectionSlice{ipcConnected:boolean;serverConnected:boolean;isJoined:boolean;myId:string | null;myName:string;selectedModel:DinoModelType;fps:number;setIpcConnected:(connected:boolean)=>void;setMyId:(id:string)=>void;setMyName:(name:string)=>void;setSelectedModel:(model:DinoModelType)=>void;setJoined:(joined:boolean)=>void;}
-export const createConnectionSlice:StateCreator< GameStore,[],[],ConnectionSlice>=(set)=>({ipcConnected:false,serverConnected:false,isJoined:false,myId:null,myName:"Apex Predator",selectedModel:"trex",fps:60,setIpcConnected:(connected)=>set({ipcConnected:connected,serverConnected:connected}),setMyId:(id)=>set({myId:id}),setMyName:(name)=>set({myName:name}),setSelectedModel:(model)=>set({selectedModel:model}),setJoined:(joined)=>{if (joined){syncGuardsMutable.leaveIgnoreUntil=0;localEngineMutable.inputBlockedByUi=false;set({isJoined:true,deathInfo:null});return;}
-syncGuardsMutable.leaveIgnoreUntil=performance.now() + 450;localEngineMutable.inputBlockedByUi=false;localEngineMutable.scentRemaining=0;localEngineMutable.pendingVfxEvents.length=0;for (const k in playersMutable) delete playersMutable[k];for (const k in foodsMutable) delete foodsMutable[k];bloodTrailsMutable.length=0;combatEventsQueue.length=0;localEngineMutable.foodsVersion++;localEngineMutable.bloodVersion++;set({isJoined:false,myId:null,respawnSeq:0,stamina:100,health:100,maxHealth:100,hunger:90,thirst:90,growth:0.45,kills:0,bleed:0,playerIds:[],foodIds:[],bloodTrailsVersion:0,actionHint:null,isResting:false,restUnlockLeft:0,combatTimerLeft:0,regenRate:0,isCrouching:false,boneBreak:0,specialCd:0,packId:"",packInviteFrom:"",packInviteName:"",deathInfo:null,showLeaderboard:false,isMapOpen:false,isSettingsOpen:false,mapWaypoint:null,scentRemaining:0,});},});
+import type{StateCreator} from "zustand";import type{AccountProfile,DinoModelType} from "../../types";import{bloodTrailsMutable,combatEventsQueue,foodsMutable,localEngineMutable,migrationZoneMutable,nestMaterialsMutable,nestsMutable,playersMutable,syncGuardsMutable,wildNestsMutable,worldEventsMutable,worldTrophiesMutable,} from "../mutableCache";import type{GameStore} from "../useGameStore";export interface ConnectionSlice{ipcConnected:boolean;serverConnected:boolean;isJoined:boolean;myId:string | null;myName:string;accountKey:string;selectedSlot:number;selectedSkin:string;selectedModel:DinoModelType;profile:AccountProfile | null;profileNotice:string | null;fps:number;setIpcConnected:(connected:boolean)=>void;setMyId:(id:string)=>void;setMyName:(name:string)=>void;setAccountKey:(key:string)=>void;setSelectedSlot:(slot:number)=>void;setSelectedSkin:(skinId:string)=>void;setSelectedModel:(model:DinoModelType)=>void;setProfile:(profile:AccountProfile | null)=>void;setProfileNotice:(msg:string | null)=>void;setJoined:(joined:boolean)=>void;}
+export const createConnectionSlice:StateCreator< GameStore,[],[],ConnectionSlice>=(set)=>({ipcConnected:false,serverConnected:false,isJoined:false,myId:null,myName:"Apex Predator",accountKey:"Apex Predator",selectedSlot:0,selectedSkin:"",selectedModel:"trex",profile:null,profileNotice:null,fps:60,setIpcConnected:(connected)=>set({ipcConnected:connected,serverConnected:connected}),setMyId:(id)=>set({myId:id}),setMyName:(name)=>set({myName:name}),setAccountKey:(accountKey)=>set({accountKey}),setSelectedSlot:(selectedSlot)=>set({selectedSlot}),setSelectedSkin:(selectedSkin)=>set({selectedSkin}),setSelectedModel:(model)=>set({selectedModel:model}),setProfile:(profile)=>set({profile}),setProfileNotice:(profileNotice)=>set({profileNotice}),setJoined:(joined)=>{if (joined){syncGuardsMutable.leaveIgnoreUntil=0;localEngineMutable.inputBlockedByUi=false;set({isJoined:true,deathInfo:null});return;}
+syncGuardsMutable.leaveIgnoreUntil=performance.now() + 450;localEngineMutable.inputBlockedByUi=false;localEngineMutable.scentRemaining=0;localEngineMutable.pendingVfxEvents.length=0;for (const k in playersMutable) delete playersMutable[k];for (const k in foodsMutable) delete foodsMutable[k];for (const k in nestsMutable) delete nestsMutable[k];for (const k in nestMaterialsMutable) delete nestMaterialsMutable[k];for (const k in wildNestsMutable) delete wildNestsMutable[k];for (const k in worldTrophiesMutable) delete worldTrophiesMutable[k];migrationZoneMutable.value=null;worldEventsMutable.bloodMoonActive=false;worldEventsMutable.bloodMoonLeft=0;worldEventsMutable.bossId=undefined;bloodTrailsMutable.length=0;combatEventsQueue.length=0;localEngineMutable.foodsVersion++;localEngineMutable.nestsVersion++;localEngineMutable.wildNestsVersion++;localEngineMutable.trophiesVersion++;localEngineMutable.bloodVersion++;set({isJoined:false,myId:null,respawnSeq:0,stamina:100,health:100,maxHealth:100,hunger:90,thirst:90,growth:0.43,agePct:15,generation:1,mutations:[],traits:[],dualMods:[],pendingDualChoices:[],safeLogProgress:0,holdingBuildMat:false,nestsVersion:0,eggInvite:null,isNestPanelOpen:false,migrationZone:null,worldEvents:null,quests:[],kills:0,bleed:0,playerIds:[],foodIds:[],bloodTrailsVersion:0,actionHint:null,isResting:false,restUnlockLeft:0,combatTimerLeft:0,regenRate:0,isCrouching:false,boneBreak:0,specialCd:0,packId:"",packInviteFrom:"",packInviteName:"",deathInfo:null,showLeaderboard:false,isMapOpen:false,isSettingsOpen:false,mapWaypoint:null,scentRemaining:0,});},});
 ```
-### `client_v2/web/src/store/slices/settingsSlice.ts` | 2074B | 2026-11-29 21:40:21
+### `web/src/store/slices/settingsSlice.ts` | 2074B | 2026-12-12 15:55:49
 ```typescript
 import type{StateCreator} from "zustand";import type{GraphicsQuality} from "../../types";import{ipcSocket} from "../../services/ipcSocket";import{soundEngine} from "../../services/soundEngine";import{syncGuardsMutable} from "../mutableCache";import type{GameStore} from "../useGameStore";export interface SettingsSlice{nightVision:boolean;brightness:number;graphicsQuality:GraphicsQuality;dinoScaleMultiplier:number;soundEnabled:boolean;toggleNightVision:()=>void;setBrightness:(val:number)=>void;setGraphicsQuality:(q:GraphicsQuality)=>void;setDinoScaleMultiplier:(val:number)=>void;setSoundEnabled:(enabled:boolean)=>void;rotateModel90:()=>void;}
 export const createSettingsSlice:StateCreator< GameStore,[],[],SettingsSlice>=(set,get)=>({nightVision:false,brightness:1.25,graphicsQuality:"low",dinoScaleMultiplier:1.0,soundEnabled:true,toggleNightVision:()=>{syncGuardsMutable.settingsIgnoreUntil=performance.now() + 400;set({nightVision:!get().nightVision});ipcSocket.toggleNightVision();},setBrightness:(val)=>{syncGuardsMutable.settingsIgnoreUntil=performance.now() + 400;const clamped=Math.round(Math.max(0.8,Math.min(2.2,val)) * 100) / 100;set({brightness:clamped});ipcSocket.setBrightness(clamped);},setGraphicsQuality:(q)=>{syncGuardsMutable.settingsIgnoreUntil=performance.now() + 400;set({graphicsQuality:q});ipcSocket.setQuality(q);},setDinoScaleMultiplier:(val)=>{syncGuardsMutable.settingsIgnoreUntil=performance.now() + 400;const clamped=Math.round(Math.max(0.3,Math.min(2.5,val)) * 10) / 10;set({dinoScaleMultiplier:clamped});ipcSocket.setDinoScale(clamped);},setSoundEnabled:(enabled)=>{soundEngine.setEnabled(enabled);set({soundEnabled:enabled});},rotateModel90:()=>{ipcSocket.rotateModel90();},});
 ```
-### `client_v2/web/src/store/slices/uiSlice.ts` | 2737B | 2026-11-27 00:17:05
+### `web/src/store/slices/uiSlice.ts` | 3262B | 2026-12-11 22:54:00
 ```typescript
-import type{StateCreator} from "zustand";import{ipcSocket} from "../../services/ipcSocket";import type{GameStore} from "../useGameStore";export interface UiSlice{isSettingsOpen:boolean;isMapOpen:boolean;isChatVisible:boolean;isChatOpen:boolean;showHelp:boolean;showLeaderboard:boolean;setSettingsOpen:(open:boolean)=>void;setMapOpen:(open:boolean)=>void;toggleMapOpen:()=>void;toggleChatVisible:()=>void;setChatOpen:(open:boolean)=>void;toggleHelp:()=>void;setShowLeaderboard:(open:boolean)=>void;}
+import type{StateCreator} from "zustand";import{ipcSocket} from "../../services/ipcSocket";import type{GameStore} from "../useGameStore";export type SettingsTabId="graphics" | "controls" | "profile";export interface UiSlice{isSettingsOpen:boolean;settingsTab:SettingsTabId;isMapOpen:boolean;isChatVisible:boolean;isChatOpen:boolean;showHelp:boolean;showLeaderboard:boolean;setSettingsOpen:(open:boolean,tab?:SettingsTabId)=>void;setSettingsTab:(tab:SettingsTabId)=>void;setMapOpen:(open:boolean)=>void;toggleMapOpen:()=>void;toggleChatVisible:()=>void;setChatOpen:(open:boolean)=>void;toggleHelp:()=>void;setShowLeaderboard:(open:boolean)=>void;}
 function syncFocus(next:{isSettingsOpen:boolean;isMapOpen:boolean;isChatOpen:boolean;}):void{ipcSocket.setUiFocus(next.isSettingsOpen||next.isMapOpen||next.isChatOpen,);}
-export const createUiSlice:StateCreator<GameStore,[],[],UiSlice>=(set,get,)=>({isSettingsOpen:false,isMapOpen:false,isChatVisible:true,isChatOpen:false,showHelp:false,showLeaderboard:false,setSettingsOpen:(open)=>{const nextMap=open ? false :get().isMapOpen;set({isSettingsOpen:open,isMapOpen:nextMap});syncFocus({isSettingsOpen:open,isMapOpen:nextMap,isChatOpen:get().isChatOpen,});},setMapOpen:(open)=>{const nextSettings=open ? false :get().isSettingsOpen;set({isMapOpen:open,isSettingsOpen:nextSettings});syncFocus({isSettingsOpen:nextSettings,isMapOpen:open,isChatOpen:get().isChatOpen,});},toggleMapOpen:()=>{const nextMap=!get().isMapOpen;const nextSettings=nextMap ? false :get().isSettingsOpen;set({isMapOpen:nextMap,isSettingsOpen:nextSettings});syncFocus({isSettingsOpen:nextSettings,isMapOpen:nextMap,isChatOpen:get().isChatOpen,});},toggleChatVisible:()=>{const nextVisible=!get().isChatVisible;const nextOpen=nextVisible ? get().isChatOpen :false;set({isChatVisible:nextVisible,isChatOpen:nextOpen});syncFocus({isSettingsOpen:get().isSettingsOpen,isMapOpen:get().isMapOpen,isChatOpen:nextOpen,});},setChatOpen:(open)=>{set({isChatOpen:open,isChatVisible:open ? true :get().isChatVisible});syncFocus({isSettingsOpen:get().isSettingsOpen,isMapOpen:get().isMapOpen,isChatOpen:open,});},toggleHelp:()=>set((s)=>({showHelp:!s.showHelp})),setShowLeaderboard:(open)=>{if (get().showLeaderboard!==open){set({showLeaderboard:open});}},});
+export const createUiSlice:StateCreator<GameStore,[],[],UiSlice>=(set,get,)=>({isSettingsOpen:false,settingsTab:"graphics",isMapOpen:false,isChatVisible:true,isChatOpen:false,showHelp:false,showLeaderboard:false,setSettingsOpen:(open,tab)=>{const nextMap=open ? false :get().isMapOpen;set({isSettingsOpen:open,isMapOpen:nextMap,...(tab ?{settingsTab:tab} :{}),...(open ?{showHelp:false} :{}),});syncFocus({isSettingsOpen:open,isMapOpen:nextMap,isChatOpen:get().isChatOpen,});},setSettingsTab:(settingsTab)=>set({settingsTab}),setMapOpen:(open)=>{const nextSettings=open ? false :get().isSettingsOpen;set({isMapOpen:open,isSettingsOpen:nextSettings});syncFocus({isSettingsOpen:nextSettings,isMapOpen:open,isChatOpen:get().isChatOpen,});},toggleMapOpen:()=>{const nextMap=!get().isMapOpen;const nextSettings=nextMap ? false :get().isSettingsOpen;set({isMapOpen:nextMap,isSettingsOpen:nextSettings});syncFocus({isSettingsOpen:nextSettings,isMapOpen:nextMap,isChatOpen:get().isChatOpen,});},toggleChatVisible:()=>{const nextVisible=!get().isChatVisible;const nextOpen=nextVisible ? get().isChatOpen :false;set({isChatVisible:nextVisible,isChatOpen:nextOpen});syncFocus({isSettingsOpen:get().isSettingsOpen,isMapOpen:get().isMapOpen,isChatOpen:nextOpen,});},setChatOpen:(open)=>{set({isChatOpen:open,isChatVisible:open ? true :get().isChatVisible});syncFocus({isSettingsOpen:get().isSettingsOpen,isMapOpen:get().isMapOpen,isChatOpen:open,});},toggleHelp:()=>{const st=get();if (st.isSettingsOpen&&st.settingsTab==="controls"){st.setSettingsOpen(false);} else{st.setSettingsOpen(true,"controls");}},setShowLeaderboard:(open)=>{if (get().showLeaderboard!==open){set({showLeaderboard:open});}},});
 ```
-### `client_v2/web/src/store/slices/vitalsSlice.ts` | 1296B | 2026-11-27 00:17:30
+### `web/src/store/slices/vitalsSlice.ts` | 2533B | 2026-12-12 14:47:32
 ```typescript
-import type{StateCreator} from "zustand";import type{DeathInfo} from "../../types";import type{GameStore} from "../useGameStore";export interface VitalsSlice{stamina:number;health:number;maxHealth:number;hunger:number;thirst:number;growth:number;bleed:number;boneBreak:number;specialCd:number;kills:number;isResting:boolean;restUnlockLeft:number;combatTimerLeft:number;regenRate:number;isCrouching:boolean;packId:string;packInviteFrom:string;packInviteName:string;respawnSeq:number;deathInfo:DeathInfo | null;lastDamagedAt:number;actionHint:string | null;dismissDeathOverlay:()=>void;}
-export const createVitalsSlice:StateCreator<GameStore,[],[],VitalsSlice>=(set,)=>({stamina:100,health:100,maxHealth:100,hunger:90,thirst:90,growth:0.45,bleed:0,boneBreak:0,specialCd:0,kills:0,isResting:false,restUnlockLeft:0,combatTimerLeft:0,regenRate:0,isCrouching:false,packId:"",packInviteFrom:"",packInviteName:"",respawnSeq:0,deathInfo:null,lastDamagedAt:0,actionHint:null,dismissDeathOverlay:()=>set({deathInfo:null}),});
+import type{StateCreator} from "zustand";import type{DeathInfo,DualModChoice,EggInvite,MigrationZone,PlayerQuest,TraitSlot,WorldEventState,} from "../../types";import type{GameStore} from "../useGameStore";export interface VitalsSlice{stamina:number;oxygen:number;isInWater:boolean;health:number;maxHealth:number;hunger:number;thirst:number;growth:number;level:number;xpPct:number;agePct:number;generation:number;mutations:string[];traits:TraitSlot[];dualMods:string[];pendingDualChoices:DualModChoice[];genePoints:number;safeLogProgress:number;holdingBuildMat:boolean;nestsVersion:number;eggInvite:EggInvite | null;isNestPanelOpen:boolean;migrationZone:MigrationZone | null;worldEvents:WorldEventState | null;quests:PlayerQuest[];bleed:number;boneBreak:number;specialCd:number;kills:number;isResting:boolean;restUnlockLeft:number;combatTimerLeft:number;regenRate:number;isCrouching:boolean;isFlying:boolean;packId:string;packInviteFrom:string;packInviteName:string;respawnSeq:number;deathInfo:DeathInfo | null;lastDamagedAt:number;actionHint:string | null;dismissDeathOverlay:()=>void;setEggInvite:(invite:EggInvite | null)=>void;setNestPanelOpen:(open:boolean)=>void;}
+export const createVitalsSlice:StateCreator<GameStore,[],[],VitalsSlice>=(set,)=>({stamina:100,oxygen:100,isInWater:false,health:100,maxHealth:100,hunger:90,thirst:90,growth:0.4,level:1,xpPct:0,agePct:10,generation:1,mutations:[],traits:[],dualMods:[],pendingDualChoices:[],genePoints:0,safeLogProgress:0,holdingBuildMat:false,nestsVersion:0,eggInvite:null,isNestPanelOpen:false,migrationZone:null,worldEvents:null,quests:[],bleed:0,boneBreak:0,specialCd:0,kills:0,isResting:false,restUnlockLeft:0,combatTimerLeft:0,regenRate:0,isCrouching:false,isFlying:false,packId:"",packInviteFrom:"",packInviteName:"",respawnSeq:0,deathInfo:null,lastDamagedAt:0,actionHint:null,dismissDeathOverlay:()=>set({deathInfo:null}),setEggInvite:(eggInvite)=>set({eggInvite}),setNestPanelOpen:(isNestPanelOpen)=>set({isNestPanelOpen}),});
 ```
-### `client_v2/web/src/store/slices/worldSlice.ts` | 1069B | 2026-11-27 22:14:54
+### `web/src/store/slices/worldSlice.ts` | 1116B | 2026-12-12 14:58:29
 ```typescript
-import type{StateCreator} from "zustand";import type{ChatMessage,MapWaypoint,WeatherType} from "../../types";import{ipcSocket} from "../../services/ipcSocket";import{syncGuardsMutable} from "../mutableCache";import type{GameStore} from "../useGameStore";export interface WorldSlice{playerIds:string[];foodIds:string[];bloodTrailsVersion:number;weather:WeatherType;scentRemaining:number;mapWaypoint:MapWaypoint | null;chatMessages:ChatMessage[];setMapWaypoint:(wp:MapWaypoint | null)=>void;}
-export const createWorldSlice:StateCreator<GameStore,[],[],WorldSlice>=(set,)=>({playerIds:[],foodIds:[],bloodTrailsVersion:0,weather:"clear",scentRemaining:0,mapWaypoint:null,chatMessages:[],setMapWaypoint:(wp)=>{syncGuardsMutable.waypointIgnoreUntil=performance.now() + 400;set({mapWaypoint:wp});if (wp){ipcSocket.setWaypoint(wp.x,wp.z);} else{ipcSocket.clearWaypoint();}},});
+import type{StateCreator} from "zustand";import type{ChatMessage,MapWaypoint,WeatherType} from "../../types";import{ipcSocket} from "../../services/ipcSocket";import{syncGuardsMutable} from "../mutableCache";import type{GameStore} from "../useGameStore";export interface WorldSlice{playerIds:string[];rosterVersion:number;foodIds:string[];bloodTrailsVersion:number;weather:WeatherType;scentRemaining:number;mapWaypoint:MapWaypoint | null;chatMessages:ChatMessage[];setMapWaypoint:(wp:MapWaypoint | null)=>void;}
+export const createWorldSlice:StateCreator<GameStore,[],[],WorldSlice>=(set,)=>({playerIds:[],rosterVersion:0,foodIds:[],bloodTrailsVersion:0,weather:"clear",scentRemaining:0,mapWaypoint:null,chatMessages:[],setMapWaypoint:(wp)=>{syncGuardsMutable.waypointIgnoreUntil=performance.now() + 400;set({mapWaypoint:wp});if (wp){ipcSocket.setWaypoint(wp.x,wp.z);} else{ipcSocket.clearWaypoint();}},});
 ```
-### `client_v2/web/src/styles/global.css` | 1285B | 2026-11-30 01:22:15
+### `web/src/styles/global.css` | 1398B | 2026-12-11 22:54:00
 ```css
-@import "./theme.css";*{box-sizing:border-box;} html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--text-primary);user-select:none;-webkit-user-select:none;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;} button,input{font-family:inherit;}.hud-glass{background-image:linear-gradient(180deg,rgba(255,255,255,0.05) 0%,rgba(255,255,255,0) 48%);}.hud-icon-btn{transition:transform 0.12s ease,border-color 0.15s ease,background 0.15s ease;}.hud-icon-btn:hover{transform:translateY(-1px);border-color:rgba(52,211,153,0.7) !important;}.hud-icon-btn:active{transform:scale(0.95);} @keyframes pulseCritical{0%,100%{border-color:rgba(239,68,68,0.45);} 50%{border-color:rgba(248,113,113,1);}}.hud-critical-pulse{animation:pulseCritical 1.2s ease-in-out infinite;}::-webkit-scrollbar{width:6px;height:6px;}::-webkit-scrollbar-track{background:rgba(15,23,42,0.4);}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.35);border-radius:999px;}
+@import "./theme.css";@import "./primalTheme.css";*{box-sizing:border-box;} html,body,#root{margin:0;padding:0;width:100%;height:100%;overflow:hidden;background:transparent;color:var(--text-primary);user-select:none;-webkit-user-select:none;font-family:Inter,system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,sans-serif;} button,input{font-family:inherit;}.hud-glass{background-image:linear-gradient(180deg,rgba(255,255,255,0.05) 0%,rgba(255,255,255,0) 48%);}.hud-icon-btn{transition:transform 0.12s ease,border-color 0.15s ease,background 0.15s ease;}.hud-icon-btn:hover{transform:translateY(-1px);border-color:rgba(52,211,153,0.7) !important;}.hud-icon-btn:active{transform:scale(0.95);} @keyframes pulseCritical{0%,100%{border-color:rgba(239,68,68,0.45);} 50%{border-color:rgba(248,113,113,1);}}.hud-critical-pulse{animation:pulseCritical 1.2s ease-in-out infinite;}::-webkit-scrollbar{width:6px;height:6px;}::-webkit-scrollbar-track{background:rgba(15,23,42,0.4);}::-webkit-scrollbar-thumb{background:rgba(148,163,184,0.35);border-radius:999px;}
 ```
-### `client_v2/web/src/styles/theme.css` | 799B | 2026-11-27 23:05:14
+### `web/src/styles/primalTheme.css` | 4433B | 2026-12-11 22:54:00
+```css
+:root{--primal-obsidian:rgba(15,13,11,0.62);--primal-card:rgba(22,19,16,0.86);--primal-card-solid:rgba(22,19,16,0.96);--primal-border:rgba(214,195,165,0.24);--primal-border-amber:rgba(245,158,11,0.55);--primal-text:#f5efe6;--primal-text-muted:#b8ab96;--primal-amber:#d97706;--primal-amber-bright:#f59e0b;--primal-crimson:#dc2626;--primal-sand:#eab308;--primal-aqua:#38bdf8;--primal-moss:#22c55e;--primal-shadow:0 8px 24px rgba(6,5,4,0.55),inset 0 1px 0 rgba(214,195,165,0.08);--primal-shadow-modal:0 24px 64px rgba(4,3,2,0.88),inset 0 1px 0 rgba(214,195,165,0.1);/* Đồng bộ các biến theme hiện có sang bảng màu Tiền sử */ --bg-panel:var(--primal-obsidian);--bg-panel-solid:var(--primal-card-solid);--bg-glass:rgba(18,15,12,0.74);--bg-dark:rgba(12,10,8,0.78);--border-subtle:var(--primal-border);--border-emerald:var(--primal-border-amber);--border-sky:rgba(214,195,165,0.34);--accent-emerald:var(--primal-amber);--accent-emerald-bright:var(--primal-amber-bright);--accent-amber:var(--primal-sand);--accent-red:var(--primal-crimson);--text-primary:var(--primal-text);--text-secondary:#e2d8c8;--text-muted:var(--primal-text-muted);--shadow-panel:var(--primal-shadow);--shadow-modal:var(--primal-shadow-modal);}.primal-panel{background:linear-gradient(180deg,rgba(28,24,20,0.72) 0%,var(--primal-obsidian) 100%);border:1px solid var(--primal-border);border-radius:10px;box-shadow:var(--primal-shadow);color:var(--primal-text);}.primal-card{background:linear-gradient(180deg,rgba(30,26,22,0.94) 0%,var(--primal-card) 100%);border:1px solid var(--primal-border);border-radius:12px;box-shadow:var(--primal-shadow-modal);color:var(--primal-text);}.primal-pill{background:linear-gradient(180deg,rgba(26,22,18,0.76) 0%,var(--primal-obsidian) 100%);border:1px solid var(--primal-border);border-radius:999px;box-shadow:0 4px 14px rgba(0,0,0,0.42);color:var(--primal-text);}.primal-btn{background:linear-gradient(180deg,rgba(36,31,26,0.9) 0%,rgba(20,17,14,0.92) 100%);border:1px solid var(--primal-border);border-radius:8px;color:var(--primal-text);cursor:pointer;transition:border-color 0.14s ease,transform 0.1s ease,background 0.14s ease;}.primal-btn:hover:not(:disabled){border-color:var(--primal-amber-bright);background:linear-gradient(180deg,rgba(52,43,32,0.94) 0%,rgba(28,23,18,0.96) 100%);}.primal-btn:active:not(:disabled){transform:scale(0.95);}.primal-btn--active{background:linear-gradient(135deg,rgba(217,119,6,0.42) 0%,rgba(146,64,14,0.52) 100%);border-color:var(--primal-amber-bright);color:#fef3c7;}.primal-vitals-shell{transition:opacity 0.22s ease;}.primal-vitals-shell--dim{opacity:0.55;}.primal-vitals-shell--dim:hover{opacity:1;}.primal-badge-wrap{position:relative;display:inline-flex;align-items:center;}.primal-badge-tooltip{position:absolute;bottom:calc(100% + 6px);left:0;min-width:150px;max-width:220px;padding:6px 8px;border-radius:7px;background:var(--primal-card-solid);border:1px solid var(--primal-border);color:var(--primal-text);font-size:10.5px;line-height:1.35;box-shadow:0 8px 20px rgba(0,0,0,0.65);opacity:0;visibility:hidden;pointer-events:none;z-index:50;transition:opacity 0.12s ease;}.primal-badge-wrap:hover.primal-badge-tooltip{opacity:1;visibility:visible;}.primal-kbd{display:inline-flex;align-items:center;justify-content:center;min-width:26px;padding:2px 6px;border-radius:5px;background:rgba(15,13,11,0.85);border:1px solid var(--primal-border);color:var(--primal-amber-bright);font-family:ui-monospace,SFMono-Regular,Menlo,Monaco,Consolas,monospace;font-size:10.5px;font-weight:700;line-height:1.2;}
+```
+### `web/src/styles/theme.css` | 799B | 2026-11-27 23:05:14
 ```css
 :root{--bg-panel:rgba(11,18,32,0.78);--bg-panel-solid:rgba(11,18,32,0.94);--bg-glass:rgba(15,23,42,0.68);--bg-dark:rgba(2,6,23,0.74);--border-subtle:rgba(255,255,255,0.14);--border-emerald:rgba(52,211,153,0.45);--border-sky:rgba(56,189,248,0.48);--accent-emerald:#10b981;--accent-emerald-bright:#4ade80;--accent-sky:#38bdf8;--accent-amber:#facc15;--accent-red:#ef4444;--accent-orange:#fb923c;--text-primary:#f8fafc;--text-secondary:#cbd5e1;--text-muted:#94a3b8;--shadow-panel:0 10px 32px rgba(0,0,0,0.55),inset 0 1px 0 rgba(255,255,255,0.06);--shadow-modal:0 28px 72px rgba(0,0,0,0.85),inset 0 1px 0 rgba(255,255,255,0.08);--radius-sm:6px;--radius-md:10px;--radius-lg:14px;}
 ```
-### `client_v2/web/src/types/entity.ts` | 1736B | 2026-11-29 23:37:01
+### `web/src/types/entity.ts` | 3943B | 2026-12-12 14:58:29
 ```typescript
 export type DinoModelType=string;export type DietType="carnivore" | "herbivore";export type AnimState=| "idle"
 | "walk"
 | "run"
+| "swim"
 | "bite"
+| "special"
 | "roar"
 | "tail"
-| "rest";export interface SpecialSkillSpec{name:string;desc:string;cooldown:number;damage:number;rangeBonus:number;is360:boolean;bleedSec:number;boneBreakSec:number;knockback:number;dashDist:number;anim:string;}
+| "rest"
+| "eat"
+| "drink"
+| "hit"
+| "death";export interface AnimClipsSpec{idle?:string;walk?:string;walkBack?:string;walkLeft?:string;walkRight?:string;turnLeft?:string;turnRight?:string;crouchWalk?:string;crouchRun?:string;run?:string;runLeft?:string;runRight?:string;swim?:string;bite?:string;biteSpeed?:number;special?:string;tail?:string;roar?:string;sniff?:string;rest?:string;restReverseClip?:string;eat?:string;drink?:string;hit?:string;hurt?:string;wounded?:string;death?:string;}
+export interface SpecialSkillSpec{name:string;desc:string;cooldown:number;damage:number;rangeBonus:number;is360:boolean;bleedSec:number;boneBreakSec:number;knockback:number;dashDist:number;anim:string;}
 export interface ClientDinoParams{targetSize:number;rotationOffset:number;nametagHeight:number;camDistance:number;camHeight:number;lookAtY:number;turnSpeed:number;walkSpeed:number;sprintSpeed:number;backSpeed:number;}
-export interface DinoSpec{id:DinoModelType;name:string;species:string;diet:DietType;fileName:string;badge:string;icon:string;description:string;baseMaxHp:number;biteDamage:number;bleedSec:number;special:SpecialSkillSpec;client:ClientDinoParams;}
-export interface PlayerData{id:string;name:string;model?:DinoModelType;diet?:DietType;x:number;y?:number;z:number;rot:number;anim:string;hp?:number;maxHp?:number;hunger?:number;thirst?:number;growth?:number;bleed?:number;boneBreak?:number;specialCd?:number;kills?:number;isResting?:boolean;restUnlockLeft?:number;combatTimerLeft?:number;regenRate?:number;isCrouching?:boolean;packId?:string;packInviteFrom?:string;packInviteName?:string;respawnSeq?:number;lastKilledBy?:string;isDead?:boolean;isAi?:boolean;aiState?:string;}
+export interface DinoSpec{id:DinoModelType;name:string;species:string;diet:DietType;fileName:string;tintColor?:string;badge:string;icon:string;description:string;isMythic?:boolean;canFly?:boolean;unlockCostDna?:number;mythicElement?:string;baseMaxHp:number;biteDamage:number;bleedSec:number;tailMult?:number;maxStamina?:number;special:SpecialSkillSpec;client:ClientDinoParams;animClips?:AnimClipsSpec;}
+export interface TraitSlot{key:string;name:string;tier:number;value:number;}
+export interface DualModChoice{id:string;name:string;buffDesc:string;debuffDesc:string;}
+export interface DinoSlotSnapshot{slotIndex:number;model:string;name:string;skinId?:string;level?:number;xpPct?:number;agePct:number;generation:number;mutations?:string[];traits?:TraitSlot[];dualMods?:string[];hp:number;hunger:number;thirst:number;kills:number;updatedAt:number;}
+export interface AccountProfile{accountKey:string;genePoints:number;unlockedSkins:string[];maxSlots:number;slots:DinoSlotSnapshot[];}
+export interface RosterEntry{id:string;name:string;model:DinoModelType;diet?:DietType;growth:number;hp:number;maxHp:number;kills?:number;isResting?:boolean;packId?:string;}
+export interface PlayerData{id:string;name:string;model?:DinoModelType;diet?:DietType;x:number;y?:number;z:number;rot:number;anim:string;hp?:number;maxHp?:number;hunger?:number;thirst?:number;growth?:number;bleed?:number;boneBreak?:number;specialCd?:number;kills?:number;isResting?:boolean;restUnlockLeft?:number;combatTimerLeft?:number;regenRate?:number;isCrouching?:boolean;canFly?:boolean;isFlying?:boolean;packId?:string;packInviteFrom?:string;packInviteName?:string;respawnSeq?:number;lastKilledBy?:string;isDead?:boolean;isAi?:boolean;aiState?:string;level?:number;xpPct?:number;agePct?:number;generation?:number;mutations?:string[];traits?:TraitSlot[];dualMods?:string[];pendingDualChoices?:DualModChoice[];genePoints?:number;safeLogProgress?:number;holdingBuildMat?:boolean;carryingKind?:string;skinId?:string;}
 ```
-### `client_v2/web/src/types/index.ts` | 82B | 2026-11-27 00:12:55
+### `web/src/types/index.ts` | 82B | 2026-11-27 00:12:55
 ```typescript
 export * from "./entity";export * from "./world";export * from "./protocol";
 ```
-### `client_v2/web/src/types/protocol.ts` | 1039B | 2026-12-04 01:24:33
+### `web/src/types/protocol.ts` | 1641B | 2026-12-12 14:58:29
 ```typescript
-import type{PlayerData} from "./entity";import type{BloodTrail,ChatMessage,CombatEvent,FoodItem,GraphicsQuality,WeatherType,} from "./world";export interface ServerInboundMsg{type:"INIT" | "SYNC";id?:string;worldSeed?:number;players?:Record<string,PlayerData>;foods?:Record<string,FoodItem>;bloodTrails?:BloodTrail[];events?:CombatEvent[];chats?:ChatMessage[];worldTime?:number;weather?:WeatherType;}
+import type{AccountProfile,PlayerData,RosterEntry} from "./entity";import type{BloodTrail,ChatMessage,CombatEvent,EggInvite,FoodItem,GraphicsQuality,MigrationZone,NestMaterialNode,PlayerNest,PlayerQuest,WeatherType,WildNest,WorldEventState,WorldTrophy,} from "./world";export interface ServerInboundMsg{type:"INIT" | "SYNC" | "PROFILE" | "PROFILE_STATE" | "SAFE_LOG_OK" | "EGG_INVITE";id?:string;worldSeed?:number;players?:Record<string,PlayerData>;roster?:RosterEntry[];foods?:Record<string,FoodItem>;nests?:Record<string,PlayerNest>;nestMaterials?:Record<string,NestMaterialNode>;wildNests?:Record<string,WildNest>;worldTrophies?:Record<string,WorldTrophy>;bloodTrails?:BloodTrail[];events?:CombatEvent[];chats?:ChatMessage[];worldTime?:number;weather?:WeatherType;migrationZone?:MigrationZone;worldEvents?:WorldEventState;quests?:PlayerQuest[];profile?:AccountProfile;eggInvite?:EggInvite;message?:string;}
 export interface LocalTelemetryMsg{type:"LOCAL_TELEMETRY";serverConnected:boolean;isJoined:boolean;myId:string | null;myName:string;myModel:string;x:number;y:number;z:number;rot:number;stamina:number;fps:number;nightVision:boolean;scentRemaining:number;quality:GraphicsQuality;brightness:number;dinoScale:number;actionHint:string | null;waypoint:[number,number] | null;}
 export type IpcInboundMessage=ServerInboundMsg | LocalTelemetryMsg;
 ```
-### `client_v2/web/src/types/world.ts` | 1236B | 2026-12-04 01:24:31
+### `web/src/types/world.ts` | 3227B | 2026-12-07 16:05:45
 ```typescript
 export type GraphicsQuality="low" | "medium" | "high";export type WeatherType="clear" | "fog" | "rain" | "storm";export interface WorldConfig{worldSeed:number;chunkSize:number;infiniteWorld:boolean;oasisX:number;oasisZ:number;oasisRadius:number;highlandLakeX:number;highlandLakeZ:number;highlandLakeRadius:number;islandLimit:number;waterLevel:number;terrainSize:number;terrainSegments:number;rockCount:number;initialPlantCount:number;}
 export interface FoodItem{id:string;type:"meat" | "plant";x:number;z:number;amount:number;maxAmount:number;}
@@ -1758,2800 +1980,13 @@ export interface CombatEvent{id:string;attackerId:string;targetId:string;damage:
 export interface ChatMessage{id:string;sender:string;text:string;ts:number;isSystem?:boolean;}
 export interface MapWaypoint{x:number;z:number;}
 export interface DeathInfo{killedBy:string;diedAt:number;}
-```
-### `server_v2/go.mod` | 76B | 2026-11-26 23:24:28
-```mod
-module dino-server-v2
-go 1.22
-require github.com/gorilla/websocket v1.5.3
-```
-### `server_v2/cmd/server/main.go` | 3296B | 2026-12-04 00:19:49
-```go
-package main
-import ("context"
-"errors"
-"fmt"
-"log"
-"net"
-"net/http"
-"os"
-"os/signal"
-"path/filepath"
-"strings"
-"syscall"
-"time"
-"dino-server-v2/internal/ai"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/engine"
-"dino-server-v2/internal/store"
-"dino-server-v2/internal/transport"
-"dino-server-v2/internal/world")
-func getLocalLANIPs() []string{var ips []string
-addrs,err:=net.InterfaceAddrs()
-if err!=nil{return ips}
-for _,addr:=range addrs{if ipNet,ok:=addr.(*net.IPNet);ok&&!ipNet.IP.IsLoopback(){if ip4:=ipNet.IP.To4();ip4!=nil{ips=append(ips,ip4.String())}}}
-return ips}
-func formatPortSuffix(addr string) string{if _,port,err:=net.SplitHostPort(addr);err==nil&&port!=""{return ":" + port}
-if strings.HasPrefix(addr,":"){return addr}
-return ":" + addr}
-func displayMountedDir(dir string) string{if dir==""{return "(not found)"}
-if abs,err:=filepath.Abs(dir);err==nil{return abs}
-return dir}
-func main(){ctx,stop:=signal.NotifyContext(context.Background(),os.Interrupt,syscall.SIGTERM)
-defer stop()
-cfg:=config.LoadServerConfig()
-reg:=config.LoadRegistry(cfg.SharedDir)
-wld:=world.NewWorld(reg.World)
-memStore:=store.NewMemoryStore(wld.CreateInitialPlants(),cfg.DefaultDay)
-botCtrl:=ai.NewController(reg,wld)
-gameEngine:=engine.NewGameEngine(cfg,reg,wld,memStore,botCtrl)
-router:=transport.NewWSRouter(gameEngine)
-hub:=transport.NewHub(router)
-go hub.Run(ctx)
-gameEngine.Start(ctx,hub)
-mux:=http.NewServeMux()
-mux.HandleFunc("/ws",func(w http.ResponseWriter,r *http.Request){transport.ServeWs(hub,w,r)})
-mux.HandleFunc("/api/status",func(w http.ResponseWriter,r *http.Request){entitiesCount,foodsCount,worldTime,weather:=gameEngine.StatusSummary()
-w.Header().Set("Content-Type","application/json")
-w.Header().Set("Access-Control-Allow-Origin","*")
-fmt.Fprintf(w,`{"status":"ok","name":"Dino Isle Server v2","onlineClients":%d,"entitiesCount":%d,"foodsCount":%d,"worldTime":%.2f,"weather":"%s"}`,hub.ClientCount(),entitiesCount,foodsCount,worldTime,weather,)})
-transport.RegisterStaticRoutes(mux,cfg.PublicDir,cfg.WebDistDir)
-srv:=&http.Server{Addr: cfg.Port,Handler: mux,ReadHeaderTimeout: 5 * time.Second,}
-portSuffix:=formatPortSuffix(cfg.Port)
-go func(){log.Printf("📦 [Static] PublicDir=%q | WebDistDir=%q\n",displayMountedDir(cfg.PublicDir),displayMountedDir(cfg.WebDistDir))
-log.Printf("🦖 [DINO ISLE SERVER v2] Local: http://localhost%s\n",portSuffix)
-for _,ip:=range getLocalLANIPs(){log.Printf("🌐 [LAN MULTIPLAYER] Máy khác cùng Wi-Fi mở link: http://%s%s\n",ip,portSuffix)}
-if err:=srv.ListenAndServe();err!=nil&&!errors.Is(err,http.ErrServerClosed){log.Fatalf("Fatal server error: %v",err)}}()
-<-ctx.Done()
-log.Println("[Main] Đang tắt server an toàn...")
-shutdownCtx,cancel:=context.WithTimeout(context.Background(),5*time.Second)
-defer cancel()
-_=srv.Shutdown(shutdownCtx)}
-```
-### `server_v2/internal/ai/bot_spawner.go` | 1445B | 2026-12-04 15:09:10
-```go
-package ai
-type botSpawnDef struct{id string
-name string
-model string
-x float64
-z float64
-rot float64
-growth float64}
-var initialBotRoster=[]botSpawnDef{// 6 Bot Ăn Thịt
-{"bot-baby-rex","Baby Rex [Nhỏ]","tyranno",26,22,0.4,0.38},{"bot-juvie-hunter","Juvie Stalker","t-rex",-36,30,1.2,0.58},{"bot-adult-vicious","Vicious Hunter","dino_hunter_deadly_shores_vicious",95,-25,-0.7,0.92},{"bot-apex-rex","Gorgon-Rex [Khổng Lồ]","trex",-75,-65,1.5,1.32},{"bot-roam-tyranno","Swift Tyranno","tyranno",145,95,2.2,0.78},{"bot-valley-rex","Valley Tyrant","trex",-155,-105,-1.1,1.15},// 6 Bot Ăn Cỏ
-{"bot-baby-tricera","Baby Tricera [Nhỏ]","tricera",-24,-22,0.8,0.40},{"bot-juvie-stego","Young Stego","stego",42,48,-0.5,0.65},{"bot-adult-stego","Stego-Guardian","stego",-95,95,1.9,1.02},{"bot-adult-tricera","Tricera-Bull","tricera",125,-125,2.4,1.08},{"bot-baby-mammoth","Calf Mammoth [Nhỏ]","mammoth",-55,65,0.2,0.48},{"bot-titan-mammoth","Titan Mammoth [Khổng Lồ]","mammoth",-135,165,-2.0,1.30},}
-func (c *Controller) SpawnInitial(spawnFn func(id,name,model string,x,z,rot,growth float64)){if c.world!=nil&&c.world.Cfg.InfiniteWorld{return}
-for _,b:=range initialBotRoster{spawnFn(b.id,b.name,b.model,b.x,b.z,b.rot,b.growth)}}
-```
-### `server_v2/internal/ai/dynamic_spawner.go` | 7201B | 2026-12-04 21:01:36
-```go
-package ai
-import ("fmt"
-"math"
-"math/rand"
-"sort"
-"strings"
-"time"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/world")
-const (dynamicSpawnerInterval=2.5
-dynPlayerLocalRadius=155.0
-dynPlayerLocalRadiusSq=dynPlayerLocalRadius * dynPlayerLocalRadius
-dynMaxBotsNearPlayer=9
-dynMaxServerBots=60
-dynSpawnMinR=65.0
-dynSpawnMaxR=140.0
-dynMinHumanClearance=52.0
-dynMinHumanClearanceSq=dynMinHumanClearance * dynMinHumanClearance
-dynMaxGroundHeight=26.0
-dynDespawnRadius=210.0
-dynDespawnRadiusSq=dynDespawnRadius * dynDespawnRadius
-dynIdleBotCap=12
-dynCombatProtectSeconds=30.0
-dynMaxSpawnAttempts=6
-dynMaxSpawnPerPass=2)
-var biomeSpeciesPools=map[world.BiomeId][]string{world.BiomePlains:{"tricera","stego","tyranno","t-rex"},world.BiomePineForest:{"stego","trex","tyranno","dino_hunter_deadly_shores_vicious"},world.BiomeSwamp:{"dino_hunter_deadly_shores_vicious","tyranno","stego"},world.BiomeDesert:{"t-rex","dino_hunter_deadly_shores_vicious","tricera"},world.BiomeHighlands:{"mammoth","trex","tricera"},}
-var shortSpeciesNames=map[string]string{"trex": "Rex","t-rex": "Rex","tyranno": "Tyranno","dino_hunter_deadly_shores_vicious": "Stalker","tricera": "Tricera","stego": "Stego","mammoth": "Mammoth",}
-func (c *Controller) stepDynamicSpawner(entities map[string]*domain.Entity,humans []*domain.Entity,now time.Time,){if c.world==nil||!c.world.Cfg.InfiniteWorld{return}
-// Phòng trống người chơi: tạm dừng spawn mới và dọn Bot vượt quá 12 con.
-if len(humans)==0{c.trimExcessIdleBots(entities,dynIdleBotCap,now)
-return}
-livingHumans:=make([]*domain.Entity,0,len(humans))
-for _,h:=range humans{if !h.IsDead{livingHumans=append(livingHumans,h)}}
-// Hủy Bot cách TẤT CẢ người chơi sống > 210m (giữ Bot đang giao chiến / bị khiêu khích < 30s).
-totalBots:=0
-for id,bot:=range entities{if !bot.IsAI{continue}
-if isBotProtectedInCombat(bot,now)||isWithinRadiusOfAny(bot.X,bot.Z,humans,dynDespawnRadiusSq){totalBots++
-continue}
-delete(entities,id)}
-if len(livingHumans)==0||totalBots>=dynMaxServerBots{return}
-for _,player:=range livingHumans{if totalBots>=dynMaxServerBots{break}
-localCount:=countLivingBotsWithinRadius(entities,player.X,player.Z,dynPlayerLocalRadiusSq)
-spawned:=0
-for localCount < dynMaxBotsNearPlayer&&spawned < dynMaxSpawnPerPass&&totalBots < dynMaxServerBots{bot:=c.trySpawnBotNearPlayer(player,livingHumans)
-if bot==nil{break}
-entities[bot.ID]=bot
-localCount++
-totalBots++
-spawned++}}}
-func (c *Controller) trimExcessIdleBots(entities map[string]*domain.Entity,maxKeep int,now time.Time){var bots []*domain.Entity
-for _,e:=range entities{if e.IsAI{bots=append(bots,e)}}
-if len(bots)<=maxKeep{return}
-// Ưu tiên giữ Bot đang giao chiến hoặc ở gần gốc (0, 0).
-sort.Slice(bots,func(i,j int) bool{pi:=isBotProtectedInCombat(bots[i],now)
-pj:=isBotProtectedInCombat(bots[j],now)
-if pi!=pj{return pi}
-di:=bots[i].X*bots[i].X + bots[i].Z*bots[i].Z
-dj:=bots[j].X*bots[j].X + bots[j].Z*bots[j].Z
-return di < dj})
-for i:=maxKeep;i < len(bots);i++{delete(entities,bots[i].ID)}}
-func isBotProtectedInCombat(bot *domain.Entity,now time.Time) bool{if bot.AI.ProvokedTimer > 0{return true}
-return !bot.Timers.LastCombat.IsZero()&&now.Sub(bot.Timers.LastCombat).Seconds() < dynCombatProtectSeconds}
-func isWithinRadiusOfAny(x,z float64,list []*domain.Entity,radiusSq float64) bool{for _,target:=range list{dx:=x - target.X
-dz:=z - target.Z
-if dx*dx+dz*dz<=radiusSq{return true}}
-return false}
-func countLivingBotsWithinRadius(entities map[string]*domain.Entity,x,z,radiusSq float64) int{count:=0
-for _,e:=range entities{if !e.IsAI||e.IsDead{continue}
-dx:=e.X - x
-dz:=e.Z - z
-if dx*dx+dz*dz<=radiusSq{count++}}
-return count}
-func (c *Controller) trySpawnBotNearPlayer(player *domain.Entity,humans []*domain.Entity) *domain.Entity{for attempt:=0;attempt < dynMaxSpawnAttempts;attempt++{angle:=rand.Float64() * 2 * math.Pi
-dist:=dynSpawnMinR + rand.Float64()* (dynSpawnMaxR-dynSpawnMinR)
-cx:=player.X + math.Cos(angle)*dist
-cz:=player.Z + math.Sin(angle)*dist
-if c.world.IsUnderWater(cx,cz)||c.world.GetTerrainHeight(cx,cz) > dynMaxGroundHeight{continue}
-if isWithinRadiusOfAny(cx,cz,humans,dynMinHumanClearanceSq){continue}
-biome:=c.world.SampleBiome(cx,cz)
-spec:=c.pickSpeciesForBiome(biome.ID)
-growth:=math.Round((0.42+rand.Float64()* (1.28-0.42))*1000) / 1000
-radius,stepH:=domain.CalcEntityBody(spec.Client.TargetSize,growth)
-rx,rz,ry:=c.world.ResolveObstacleCollision3D(cx,cz,radius,stepH)
-if c.world.IsUnderWater(rx,rz)||ry > dynMaxGroundHeight{continue}
-if isWithinRadiusOfAny(rx,rz,humans,dynMinHumanClearanceSq){continue}
-c.spawnSeq++
-scaledHP:=domain.ScaleMaxHP(spec.BaseMaxHP,growth)
-bot:=&domain.Entity{ID: fmt.Sprintf("bot-dyn-%d",c.spawnSeq),Name: formatDynamicBotName(spec,growth),Model: spec.ID,Diet: spec.Diet,IsAI: true,X: rx,Y: ry,Z: rz,Rotation: rand.Float64() * 2 * math.Pi,AnimState: "idle",HP: scaledHP,MaxHP: scaledHP,BaseMaxHP: spec.BaseMaxHP,Hunger: 90.0,Thirst: 90.0,Growth: growth,AI: domain.AIControl{State: StateWander,},}
-c.pickRandomWaypoint(bot)
-return bot}
-return nil}
-func (c *Controller) pickSpeciesForBiome(biomeID world.BiomeId) domain.SpeciesSpec{pool,ok:=biomeSpeciesPools[biomeID]
-if !ok{pool=biomeSpeciesPools[world.BiomePlains]}
-valid:=make([]domain.SpeciesSpec,0,len(pool))
-for _,id:=range pool{if spec,exists:=c.reg.Species[strings.ToLower(id)];exists{valid=append(valid,spec)}}
-if len(valid) > 0{return valid[rand.Intn(len(valid))]}
-return c.reg.DefaultSpec}
-func formatDynamicBotName(spec domain.SpeciesSpec,growth float64) string{shortName,ok:=shortSpeciesNames[strings.ToLower(spec.ID)]
-if !ok{shortName=spec.Name}
-stage:="Wild"
-switch{case growth < 0.56:stage="Young"
-case growth < 0.88:stage="Wild"
-case growth < 1.12:stage="Fierce"
-default:stage="Alpha"}
-return stage + " " + shortName}
-```
-### `server_v2/internal/ai/dynamic_spawner_test.go` | 5136B | 2026-12-04 15:09:10
-```go
-package ai
-import ("math"
-"testing"
-"time"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/world")
-func testAIRegistry() *config.Registry{return config.LoadRegistry("")}
-func TestDynamicMobSpawnerAndSteerInfiniteWorld(t *testing.T){reg:=testAIRegistry()
-reg.World.InfiniteWorld=true
-wld:=world.NewWorld(reg.World)
-ctrl:=NewController(reg,wld)
-spawnInitialCalled:=0
-ctrl.SpawnInitial(func(id,name,model string,x,z,rot,growth float64){spawnInitialCalled++})
-if spawnInitialCalled!=0{t.Fatalf("expected SpawnInitial to skip fixed bots in InfiniteWorld, got %d",spawnInitialCalled)}
-px,pz:=0.0,0.0
-for probe:=800.0;probe<=4000.0;probe+=64.0{if !wld.IsUnderWater(probe,-probe)&&wld.GetTerrainHeight(probe,-probe) < 12.0{px,pz=probe,-probe
-break}}
-entities:=map[string]*domain.Entity{"human-1":{ID: "human-1",Name: "Explorer",Model: "trex",Diet: domain.DietCarnivore,IsAI: false,X: px,Z: pz},"bot-far":{ID: "bot-far",Name: "Old Bot",Model: "trex",Diet: domain.DietCarnivore,IsAI: true,X: px + 500,Z: pz + 500},"bot-provoked":{ID: "bot-provoked",Name: "Fighting Bot",Model: "stego",Diet: domain.DietHerbivore,IsAI: true,X: px + 500,Z: pz + 510,AI: domain.AIControl{ProvokedTimer: 10.0},},"bot-recent-combat":{ID: "bot-recent-combat",Name: "Recent Combat Bot",Model: "trex",Diet: domain.DietCarnivore,IsAI: true,X: px + 520,Z: pz + 500,Timers: domain.Timers{LastCombat: time.Now().Add(-15 * time.Second)},},"bot-old-combat":{ID: "bot-old-combat",Name: "Expired Combat Bot",Model: "trex",Diet: domain.DietCarnivore,IsAI: true,X: px + 540,Z: pz + 500,Timers: domain.Timers{LastCombat: time.Now().Add(-35 * time.Second)},},}
-// Nhịp 1 (2.5s): bot xa ngoài combat & bot hết bảo vệ 30s bị hủy; bot provoked/trong 30s combat được giữ lại.
-ctrl.Step(entities,map[string]*domain.WorldFood{},2.5,nil)
-if _,exists:=entities["bot-far"];exists{t.Fatal("expected distant non-combat bot (>210m) to despawn")}
-if _,exists:=entities["bot-old-combat"];exists{t.Fatal("expected distant bot with combat >30s ago to despawn")}
-if _,exists:=entities["bot-provoked"];!exists{t.Fatal("expected provoked bot to be protected from despawn")}
-if _,exists:=entities["bot-recent-combat"];!exists{t.Fatal("expected bot within 30s combat to be protected from despawn")}
-// Kiểm tra trực tiếp trySpawnBotNearPlayer giữ vành đai 65..140m (cách mọi player >= 52m)
-sampleBot:=ctrl.trySpawnBotNearPlayer(entities["human-1"],[]*domain.Entity{entities["human-1"]})
-if sampleBot!=nil{sd:=math.Hypot(sampleBot.X-px,sampleBot.Z-pz)
-if sd < dynMinHumanClearance||sd > dynSpawnMaxR+12.0{t.Fatalf("unexpected direct spawn distance %.2fm",sd)}}
-// Chạy thêm để đủ số lượng Bot quanh người chơi
-for step:=0;step < 5;step++{ctrl.Step(entities,map[string]*domain.WorldFood{},2.5,nil)}
-nearCount:=0
-for _,e:=range entities{if !e.IsAI||e.ID=="bot-provoked"||e.ID=="bot-recent-combat"{continue}
-d:=math.Hypot(e.X-px,e.Z-pz)
-if d > 210.0{t.Fatalf("unexpected bot outside 210m %.2fm around player: %+v",d,e)}
-if e.Growth < 0.42||e.Growth > 1.28{t.Fatalf("unexpected bot growth %.3f",e.Growth)}
-nearCount++}
-if nearCount==0||nearCount > dynMaxBotsNearPlayer{t.Fatalf("expected 1..%d spawned bots near player, got %d",dynMaxBotsNearPlayer,nearCount)}
-// Khi phòng trống (len(humans) == 0), dọn xuống <= 12 bots và dừng spawn mới
-delete(entities,"human-1")
-for i:=0;i < 15;i++{id:="extra-bot-" + string(rune('a'+i))
-entities[id]=&domain.Entity{ID: id,IsAI: true,X: float64(i * 20),Z: 0,HP: 100,MaxHP: 100}}
-ctrl.stepDynamicSpawner(entities,nil,time.Now())
-aiTotal:=0
-for _,e:=range entities{if e.IsAI{aiTotal++}}
-if aiTotal > dynIdleBotCap{t.Fatalf("expected <= %d idle bots when room is empty, got %d",dynIdleBotCap,aiTotal)}
-// Kiểm tra pickRandomWaypoint không ép bot ở xa về (0,0)
-farBot:=&domain.Entity{ID: "far-wander",IsAI: true,X: 4000,Z: -4000}
-ctrl.pickRandomWaypoint(farBot)
-if math.Hypot(farBot.AI.TargetX-farBot.X,farBot.AI.TargetZ-farBot.Z) > 150.0{t.Fatalf("expected local infinite waypoint near (4000,-4000), got (%.1f, %.1f)",farBot.AI.TargetX,farBot.AI.TargetZ)}
-// Kiểm tra StateFlee không bị steerAndMove ghi đè StateTimer
-fleeBot:=&domain.Entity{ID: "flee-bot",IsAI: true,Model: "tricera",X: 0,Z: 0,Rotation: 0,AI: domain.AIControl{State: StateFlee,StateTimer: 3.0},}
-ctrl.steerAndMove(fleeBot,0,50000,10.0,4.0,0.1)
-if fleeBot.AI.StateTimer!=3.0{t.Fatalf("expected StateFlee StateTimer untouched by steerAndMove, got %.2f",fleeBot.AI.StateTimer)}}
-```
-### `server_v2/internal/ai/fsm.go` | 8578B | 2026-12-04 15:09:10
-```go
-package ai
-import ("fmt"
-"math"
-"math/rand"
-"time"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/engine"
-"dino-server-v2/internal/world")
-const (StateIdle="IDLE"
-StateWander="WANDER"
-StateGraze="GRAZE"
-StateChase="CHASE"
-StateAttack="ATTACK"
-StateFlee="FLEE")
-type Controller struct{reg *config.Registry
-world *world.World
-spawnerAccum float64
-spawnSeq uint64}
-func NewController(reg *config.Registry,wld *world.World) *Controller{return &Controller{reg: reg,world: wld,}}
-func (c *Controller) Step(entities map[string]*domain.Entity,foods map[string]*domain.WorldFood,dt float64,onDeath engine.DeathCallback,) []domain.CombatEvent{var events []domain.CombatEvent
-now:=time.Now()
-humans:=make([]*domain.Entity,0,8)
-for _,e:=range entities{if !e.IsAI{humans=append(humans,e)}}
-if c.world!=nil&&c.world.Cfg.InfiniteWorld{c.spawnerAccum+=dt
-if c.spawnerAccum>=dynamicSpawnerInterval{c.spawnerAccum=0
-c.stepDynamicSpawner(entities,humans,now)}}
-for _,bot:=range entities{if !bot.IsAI{continue}
-if bot.AI.State==""{bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}
-if bot.MaxHP<=0{bot.MaxHP=120
-bot.HP=120}
-spec:=c.reg.GetSpecies(bot.Model)
-bot.AI.StateTimer-=dt
-if bot.AI.ProvokedTimer > 0{bot.AI.ProvokedTimer-=dt
-if bot.AI.ProvokedTimer<=0{bot.AI.ProvokedByID=""}}
-nearestPlayer,nearestDist:=findNearestHuman(bot,humans)
-c.evaluateTransitions(bot,spec,entities,nearestPlayer,nearestDist)
-if evt:=c.executeState(bot,spec,entities,foods,nearestPlayer,dt,now,onDeath);evt!=nil{events=append(events,*evt)}
-// Bot tự hồi +5 HP/s sau 30s ngoài giao chiến khi không truy đuổi
-if (bot.AI.State==StateIdle||bot.AI.State==StateWander||bot.AI.State==StateGraze)&&bot.HP < bot.MaxHP&&(bot.Timers.LastCombat.IsZero()||now.Sub(bot.Timers.LastCombat).Seconds()>=engine.OutOfCombatSeconds){bot.Timers.RegenTickAccum+=dt
-if bot.Timers.RegenTickAccum>=1.0{bot.Timers.RegenTickAccum-=1.0
-bot.HP=int(math.Min(float64(bot.MaxHP),float64(bot.HP+engine.OutOfCombatHealPS)))}} else{bot.Timers.RegenTickAccum=0}}
-return events}
-func (c *Controller) evaluateTransitions(bot *domain.Entity,spec domain.SpeciesSpec,entities map[string]*domain.Entity,nearestPlayer *domain.Entity,nearestDist float64,){hpRatio:=float64(bot.HP) / float64(bot.MaxHP)
-isBaby:=bot.Growth < 0.50
-if (hpRatio < 0.25||(isBaby&&nearestPlayer!=nil&&nearestPlayer.Growth > bot.Growth+0.2))&&nearestPlayer!=nil&&nearestDist < 28.0{if bot.AI.State!=StateFlee{bot.AI.State=StateFlee
-bot.AI.StateTimer=5.0}
-return}
-if bot.Diet==domain.DietHerbivore{if bot.AI.ProvokedByID!=""{if aggressor,ok:=entities[bot.AI.ProvokedByID];ok&&!aggressor.IsDead{d:=math.Hypot(aggressor.X-bot.X,aggressor.Z-bot.Z)
-if d<=7.2{bot.AI.State=StateAttack
-bot.AI.TargetPlayerID=aggressor.ID} else if d<=28.0{bot.AI.State=StateChase
-bot.AI.TargetPlayerID=aggressor.ID} else{bot.AI.ProvokedByID=""
-bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}} else{bot.AI.ProvokedByID=""
-bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander}} else if bot.AI.State==StateChase||bot.AI.State==StateAttack{bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}
-return}
-if bot.AI.State==StateFlee{return}
-aggroRange:=spec.Bot.AggroRange
-if nearestPlayer!=nil&&nearestPlayer.IsCrouching{aggroRange*=0.5}
-biteRange:=6.0 + bot.Growth*1.2
-if nearestPlayer!=nil&&nearestDist<=biteRange{bot.AI.State=StateAttack
-bot.AI.TargetPlayerID=nearestPlayer.ID} else if nearestPlayer!=nil&&nearestDist<=aggroRange{bot.AI.State=StateChase
-bot.AI.TargetPlayerID=nearestPlayer.ID} else if bot.AI.State==StateChase||bot.AI.State==StateAttack{bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}}
-func (c *Controller) executeState(bot *domain.Entity,spec domain.SpeciesSpec,entities map[string]*domain.Entity,foods map[string]*domain.WorldFood,nearestPlayer *domain.Entity,dt float64,now time.Time,onDeath engine.DeathCallback,) *domain.CombatEvent{switch bot.AI.State{case StateIdle:bot.AnimState="idle"
-bot.Rotation+=math.Sin(float64(now.UnixMilli())*0.001) * 0.2 * dt
-if bot.AI.StateTimer<=0{desiredFood:="plant"
-if bot.Diet==domain.DietCarnivore{desiredFood="meat"}
-if rand.Float64() < 0.45{if foodNode:=findNearestFood(bot,foods,desiredFood);foodNode!=nil{bot.AI.TargetX=foodNode.X + (rand.Float64()-0.5)*3.5
-bot.AI.TargetZ=foodNode.Z + (rand.Float64()-0.5)*3.5
-bot.AI.StateTimer=14.0
-bot.AI.State=StateGraze
-return nil}}
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}
-case StateGraze:dx,dz:=bot.AI.TargetX-bot.X,bot.AI.TargetZ-bot.Z
-if dx*dx+dz*dz < 12.25||bot.AI.StateTimer<=0{bot.AI.State=StateIdle
-bot.AI.StateTimer=3.0 + rand.Float64()*3.0
-bot.AnimState="idle"
-if bot.HP < bot.MaxHP{bot.HP=int(math.Min(float64(bot.MaxHP),float64(bot.HP+15)))}} else{c.steerAndMove(bot,bot.AI.TargetX,bot.AI.TargetZ,4.6,2.0,dt)
-bot.AnimState="walk"}
-case StateWander:dx,dz:=bot.AI.TargetX-bot.X,bot.AI.TargetZ-bot.Z
-if dx*dx+dz*dz < 20.25||bot.AI.StateTimer<=0{bot.AI.State=StateIdle
-bot.AI.StateTimer=2.0 + rand.Float64()*3.0
-bot.AnimState="idle"} else{c.steerAndMove(bot,bot.AI.TargetX,bot.AI.TargetZ,spec.Bot.WalkSpeed,2.1,dt)
-bot.AnimState="walk"}
-case StateChase:target,ok:=entities[bot.AI.TargetPlayerID]
-if !ok||target.IsDead{bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)
-return nil}
-c.steerAndMove(bot,target.X,target.Z,spec.Bot.SprintSpeed,3.5,dt)
-bot.AnimState="run"
-case StateAttack:target,ok:=entities[bot.AI.TargetPlayerID]
-if !ok||target.IsDead{bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)
-return nil}
-desiredYaw:=math.Atan2(target.X-bot.X,target.Z-bot.Z)
-bot.Rotation=lerpAngle(bot.Rotation,desiredYaw,math.Min(1.0,dt*5.0))
-const cooldown=1650 * time.Millisecond
-if now.Sub(bot.Timers.LastAttack)>=cooldown{bot.Timers.LastAttack=now
-bot.AnimState="bite"
-dmgFloat:=spec.Bot.BaseDamage * (0.55 + 0.55*bot.Growth)
-if target.IsResting{dmgFloat*=1.4}
-dmg:=int(math.Round(dmgFloat))
-hitX,hitY,hitZ:=target.X,target.Y,target.Z
-target.Timers.LastCombat=now
-target.CombatTimerLeft=engine.OutOfCombatSeconds
-bot.Timers.LastCombat=now
-target.HP-=dmg
-if bot.Diet==domain.DietCarnivore{target.BleedTimer=math.Max(target.BleedTimer,5.0)}
-isKill:=false
-if target.HP<=0{isKill=true
-if onDeath!=nil{onDeath(target,bot,bot.Name,now)}
-bot.AI.TargetPlayerID=""
-bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}
-return &domain.CombatEvent{ID: fmt.Sprintf("evt-%d-%s",now.UnixNano(),bot.ID),AttackerID: bot.ID,TargetID: target.ID,Damage: dmg,TargetHP: target.HP,IsKill: isKill,AttackType: "bite",X: hitX,Y: hitY + 2.8,Z: hitZ,}} else if now.Sub(bot.Timers.LastAttack) > 550*time.Millisecond{bot.AnimState="idle"}
-case StateFlee:if nearestPlayer!=nil{awayX:=bot.X + (bot.X - nearestPlayer.X)
-awayZ:=bot.Z + (bot.Z - nearestPlayer.Z)
-c.steerAndMove(bot,awayX,awayZ,11.2,4.0,dt)
-bot.AnimState="run"}
-if bot.AI.StateTimer<=0{bot.AI.State=StateWander
-c.pickRandomWaypoint(bot)}}
-return nil}
-```
-### `server_v2/internal/ai/perception.go` | 1009B | 2026-12-04 15:09:10
-```go
-package ai
-import ("math"
-"dino-server-v2/internal/domain")
-func findNearestHuman(bot *domain.Entity,humans []*domain.Entity) (*domain.Entity,float64){var closest *domain.Entity
-minDistSq:=math.MaxFloat64
-for _,p:=range humans{if p.IsDead{continue}
-dx:=p.X - bot.X
-dz:=p.Z - bot.Z
-dSq:=dx*dx + dz*dz
-if dSq < minDistSq{minDistSq=dSq
-closest=p}}
-if closest==nil{return nil,math.MaxFloat64}
-return closest,math.Sqrt(minDistSq)}
-const maxFoodSenseDistSq=180.0 * 180.0
-func findNearestFood(bot *domain.Entity,foods map[string]*domain.WorldFood,foodType string,) *domain.WorldFood{var closest *domain.WorldFood
-minDistSq:=maxFoodSenseDistSq
-for _,f:=range foods{if f.Type!=foodType||f.Amount<=0{continue}
-dx:=f.X - bot.X
-dz:=f.Z - bot.Z
-dSq:=dx*dx + dz*dz
-if dSq < minDistSq{minDistSq=dSq
-closest=f}}
-return closest}
-```
-### `server_v2/internal/ai/steering.go` | 3452B | 2026-12-04 15:09:10
-```go
-package ai
-import ("math"
-"math/rand"
-"dino-server-v2/internal/domain")
-func (c *Controller) pickRandomWaypoint(bot *domain.Entity){if c.world==nil{return}
-isInfinite:=c.world.Cfg.InfiniteWorld
-for i:=0;i < 10;i++{angle:=rand.Float64() * 2 * math.Pi
-step:=30.0 + rand.Float64()*85.0
-wx:=bot.X + math.Cos(angle)*step
-wz:=bot.Z + math.Sin(angle)*step
-if isInfinite{if !c.world.IsUnderWater(wx,wz)&&c.world.GetEntityGroundHeight(wx,wz)<=26.0{bot.AI.TargetX=wx
-bot.AI.TargetZ=wz
-bot.AI.StateTimer=10.0 + rand.Float64()*10.0
-return}
-continue}
-if math.Abs(wx) < 350.0&&math.Abs(wz) < 350.0&&!c.world.IsNearWater(wx,wz)&&c.world.GetEntityGroundHeight(wx,wz) < 22.0{bot.AI.TargetX=wx
-bot.AI.TargetZ=wz
-bot.AI.StateTimer=10.0 + rand.Float64()*10.0
-return}}
-if isInfinite{bot.AI.TargetX=bot.X + (rand.Float64()-0.5)*70.0
-bot.AI.TargetZ=bot.Z + (rand.Float64()-0.5)*70.0
-bot.AI.StateTimer=8.0 + rand.Float64()*4.0
-return}
-bot.AI.TargetX=(rand.Float64() - 0.5) * 140.0
-bot.AI.TargetZ=(rand.Float64() - 0.5) * 140.0
-bot.AI.StateTimer=12.0}
-func (c *Controller) isSteerHazard(bot *domain.Entity,nx,nz float64) bool{if c.world.GetEntityGroundHeight(nx,nz) > 26.0{return true}
-if c.world.Cfg.InfiniteWorld&&bot.AI.State!=StateChase&&!c.world.IsUnderWater(bot.X,bot.Z)&&c.world.IsUnderWater(nx,nz){return true}
-return false}
-func (c *Controller) steerAndMove(bot *domain.Entity,targetX,targetZ,speed,turnRate,dt float64){if c.world==nil{return}
-if bot.BoneBreakTimer > 0{speed*=0.45
-turnRate*=0.70}
-dx:=targetX - bot.X
-dz:=targetZ - bot.Z
-desiredYaw:=math.Atan2(dx,dz)
-yaw:=lerpAngle(bot.Rotation,desiredYaw,math.Min(1.0,dt*turnRate))
-nextX:=bot.X + math.Sin(yaw)*speed*dt
-nextZ:=bot.Z + math.Cos(yaw)*speed*dt
-if c.isSteerHazard(bot,nextX,nextZ){if bot.AI.State==StateFlee||bot.AI.State==StateChase{// Lệch hướng dọc bờ biển/vách núi để tránh đóng băng hoặc reset Flee StateTimer
-solved:=false
-for _,offset:=range []float64{math.Pi / 3,-math.Pi / 3,math.Pi / 2,-math.Pi / 2,2 * math.Pi / 3,-2 * math.Pi / 3}{altYaw:=lerpAngle(bot.Rotation,desiredYaw+offset,math.Min(1.0,dt*turnRate*1.4))
-ax:=bot.X + math.Sin(altYaw)*speed*dt
-az:=bot.Z + math.Cos(altYaw)*speed*dt
-if !c.isSteerHazard(bot,ax,az){yaw=altYaw
-nextX=ax
-nextZ=az
-solved=true
-break}}
-if !solved{bot.Rotation=lerpAngle(bot.Rotation,desiredYaw+math.Pi/2,math.Min(1.0,dt*turnRate))
-return}} else{c.pickRandomWaypoint(bot)
-return}}
-bot.Rotation=yaw
-spec:=c.reg.GetSpecies(bot.Model)
-radius,stepH:=domain.CalcEntityBody(spec.Client.TargetSize,bot.Growth)
-bot.X,bot.Z,bot.Y=c.world.ResolveObstacleCollision3D(nextX,nextZ,radius,stepH)
-if !c.world.Cfg.InfiniteWorld&&(math.Abs(bot.X)>=380.0||math.Abs(bot.Z)>=380.0){c.pickRandomWaypoint(bot)}}
-func lerpAngle(a,b,t float64) float64{diff:=math.Mod(b-a,2*math.Pi)
-if diff > math.Pi{diff-=2 * math.Pi}
-if diff < -math.Pi{diff+=2 * math.Pi}
-return a + diff*t}
-```
-### `server_v2/internal/config/config.go` | 1511B | 2026-12-04 00:18:41
-```go
-package config
-import ("os"
-"path/filepath"
-"strings"
-"time")
-type ServerConfig struct{Port string
-TickRate time.Duration
-SharedDir string
-WebDistDir string
-PublicDir string
-DefaultDay float64}
-func resolveDir(envKey string,candidates ...string) string{if v:=strings.TrimSpace(os.Getenv(envKey));v!=""{return v}
-for _,c:=range candidates{if st,err:=os.Stat(c);err==nil&&st.IsDir(){return c}}
-return ""}
-func LoadServerConfig() ServerConfig{port:=strings.TrimSpace(os.Getenv("DINO_PORT"))
-if port==""{port=":8080"} else if !strings.Contains(port,":"){port=":" + port}
-sharedDir:=resolveDir("DINO_SHARED_DIR",filepath.Join("..","client_v2","shared"),filepath.Join("client_v2","shared"),filepath.Join("..","..","client_v2","shared"),)
-webDistDir:=resolveDir("DINO_WEB_DIST_DIR",filepath.Join("..","client_v2","web","dist"),filepath.Join("client_v2","web","dist"),filepath.Join("..","..","client_v2","web","dist"),)
-publicDir:=resolveDir("DINO_PUBLIC_DIR",filepath.Join("..","public"),"public",filepath.Join("..","client","public"),filepath.Join("..","..","public"),)
-return ServerConfig{Port: port,TickRate: 50 * time.Millisecond, // 20 Hz
-SharedDir: sharedDir,WebDistDir: webDistDir,PublicDir: publicDir,DefaultDay: 0.36, // ~08:38 sáng
-}}
-```
-### `server_v2/internal/config/config_test.go` | 2446B | 2026-12-04 01:27:27
-```go
-package config
-import ("os"
-"path/filepath"
-"testing")
-func TestLoadServerConfigEnvOverrides(t *testing.T){t.Setenv("DINO_PORT","9090")
-t.Setenv("DINO_SHARED_DIR","/custom/shared")
-t.Setenv("DINO_WEB_DIST_DIR","/custom/dist")
-t.Setenv("DINO_PUBLIC_DIR","/custom/public")
-cfg:=LoadServerConfig()
-if cfg.Port!=":9090"{t.Fatalf("expected :9090, got %q",cfg.Port)}
-if cfg.SharedDir!="/custom/shared"{t.Fatalf("expected /custom/shared, got %q",cfg.SharedDir)}
-if cfg.WebDistDir!="/custom/dist"{t.Fatalf("expected /custom/dist, got %q",cfg.WebDistDir)}
-if cfg.PublicDir!="/custom/public"{t.Fatalf("expected /custom/public, got %q",cfg.PublicDir)}}
-func TestLoadServerConfigAutoDetectsCandidates(t *testing.T){tmp:=t.TempDir()
-origWD,err:=os.Getwd()
-if err!=nil{t.Fatal(err)}
-t.Cleanup(func(){_=os.Chdir(origWD)})
-sub:=filepath.Join(tmp,"server_v2")
-distDir:=filepath.Join(tmp,"client_v2","web","dist")
-pubDir:=filepath.Join(tmp,"client","public")
-if err:=os.MkdirAll(sub,0o755);err!=nil{t.Fatal(err)}
-if err:=os.MkdirAll(distDir,0o755);err!=nil{t.Fatal(err)}
-if err:=os.MkdirAll(pubDir,0o755);err!=nil{t.Fatal(err)}
-if err:=os.Chdir(sub);err!=nil{t.Fatal(err)}
-t.Setenv("DINO_WEB_DIST_DIR","")
-t.Setenv("DINO_PUBLIC_DIR","")
-cfg:=LoadServerConfig()
-wantDist:=filepath.Join("..","client_v2","web","dist")
-if cfg.WebDistDir!=wantDist{t.Fatalf("expected WebDistDir=%q, got %q",wantDist,cfg.WebDistDir)}
-wantPub:=filepath.Join("..","client","public")
-if cfg.PublicDir!=wantPub{t.Fatalf("expected PublicDir=%q, got %q",wantPub,cfg.PublicDir)}}
-func TestLoadRegistryWorldSeedEnvOverrideAndZeroRandom(t *testing.T){t.Setenv("DINO_WORLD_SEED","987654321")
-reg1:=LoadRegistry("")
-if reg1.World.WorldSeed!=987654321{t.Fatalf("expected WorldSeed=987654321, got %d",reg1.World.WorldSeed)}
-if reg1.World.ChunkSize!=64.0||!reg1.World.InfiniteWorld{t.Fatalf("expected ChunkSize=64.0 and InfiniteWorld=true, got %+v",reg1.World)}
-t.Setenv("DINO_WORLD_SEED","0")
-reg2:=LoadRegistry("")
-if reg2.World.WorldSeed==0{t.Fatal("expected random non-zero WorldSeed when DINO_WORLD_SEED=0")}
-if reg2.World.WorldSeed > 0x001FFFFFFFFFFFFF{t.Fatalf("expected WorldSeed within 53-bit JS safe range, got %d",reg2.World.WorldSeed)}}
-```
-### `server_v2/internal/config/registry.go` | 6767B | 2026-12-04 01:01:34
-```go
-package config
-import ("crypto/rand"
-"encoding/binary"
-"encoding/json"
-"log"
-"os"
-"path/filepath"
-"strconv"
-"strings"
-"time"
-"dino-server-v2/internal/domain")
-const DefaultWorldSeed uint64=20261130
-type Registry struct{Species map[string]domain.SpeciesSpec
-DefaultSpec domain.SpeciesSpec
-World domain.WorldConfig}
-func LoadRegistry(sharedDir string) *Registry{reg:=&Registry{Species: make(map[string]domain.SpeciesSpec),World: defaultWorldConfig(),}
-for _,spec:=range defaultSpeciesList(){reg.Species[strings.ToLower(spec.ID)]=spec}
-if sharedDir!=""{reg.loadWorldJSON(filepath.Join(sharedDir,"world_config.json"))
-reg.loadSpeciesJSON(filepath.Join(sharedDir,"species.json"))}
-applyWorldSeedEnv(&reg.World)
-if def,ok:=reg.Species["trex"];ok{reg.DefaultSpec=def} else{reg.DefaultSpec=defaultSpeciesList()[0]}
-log.Printf("[Config] Loaded %d species (sharedDir=%q, worldSeed=%d, infiniteWorld=%v)",len(reg.Species),sharedDir,reg.World.WorldSeed,reg.World.InfiniteWorld)
-return reg}
-func (r *Registry) GetSpecies(modelID string) domain.SpeciesSpec{if spec,ok:=r.Species[strings.ToLower(strings.TrimSpace(modelID))];ok{return spec}
-return r.DefaultSpec}
-func (r *Registry) loadWorldJSON(path string){raw,err:=os.ReadFile(path)
-if err!=nil{log.Printf("[Config] Using fallback world_config (%v)",err)
-return}
-cfg:=defaultWorldConfig()
-if err:=json.Unmarshal(raw,&cfg);err!=nil{log.Printf("[Config] Invalid world_config.json (%v), using fallback",err)
-return}
-if cfg.ChunkSize<=0{cfg.ChunkSize=64.0}
-if cfg.IslandLimit > 0||cfg.InfiniteWorld{r.World=cfg}}
-func applyWorldSeedEnv(cfg *domain.WorldConfig){if raw:=strings.TrimSpace(os.Getenv("DINO_WORLD_SEED"));raw!=""{parsed,err:=strconv.ParseUint(raw,10,64)
-if err!=nil{log.Printf("[Config] Invalid DINO_WORLD_SEED=%q (%v), keeping %d",raw,err,cfg.WorldSeed)} else{cfg.WorldSeed=parsed}}
-if cfg.WorldSeed==0{cfg.WorldSeed=generateRandomWorldSeed()}}
-func generateRandomWorldSeed() uint64{var buf [8]byte
-var seed uint64
-if _,err:=rand.Read(buf[:]);err==nil{seed=binary.LittleEndian.Uint64(buf[:])} else{seed=uint64(time.Now().UnixNano())}
-// Giữ trong phạm vi 53-bit an toàn cho IEEE-754 number bên JS/TS
-seed &=0x001FFFFFFFFFFFFF
-if seed==0{return DefaultWorldSeed}
-return seed}
-func (r *Registry) loadSpeciesJSON(path string){raw,err:=os.ReadFile(path)
-if err!=nil{log.Printf("[Config] Using fallback species list (%v)",err)
-return}
-var list []domain.SpeciesSpec
-if err:=json.Unmarshal(raw,&list);err!=nil{log.Printf("[Config] Invalid species.json (%v), using fallback",err)
-return}
-if len(list)==0{return}
-loaded:=make(map[string]domain.SpeciesSpec,len(list))
-for _,s:=range list{if s.ID==""{continue}
-if s.TailMult<=0{s.TailMult=0.85}
-if s.Special.Cooldown<=0{s.Special.Cooldown=8.0}
-if s.Bot.WalkSpeed<=0{s.Bot.WalkSpeed=5.0}
-if s.Bot.SprintSpeed<=0{s.Bot.SprintSpeed=9.0}
-if s.Bot.AggroRange<=0{s.Bot.AggroRange=26.0}
-if s.Bot.BaseDamage<=0{s.Bot.BaseDamage=14.0}
-loaded[strings.ToLower(s.ID)]=s}
-if len(loaded) > 0{r.Species=loaded}}
-func defaultWorldConfig() domain.WorldConfig{return domain.WorldConfig{WorldSeed: DefaultWorldSeed,ChunkSize: 64.0,InfiniteWorld: true,OasisX: 60.0,OasisZ: -60.0,OasisRadius: 26.0,HighlandLakeX: -160.0,HighlandLakeZ: 140.0,HighlandLakeRadius: 32.0,IslandLimit: 450.0,WaterLevel: -0.35,TerrainSize: 1200.0,TerrainSegments: 128,RockCount: 140,InitialPlantCount: 24,}}
-func defaultSpeciesList() []domain.SpeciesSpec{return []domain.SpeciesSpec{{ID: "trex",Name: "T-Rex Apex",Diet: domain.DietCarnivore,BaseMaxHP: 150,BiteDamage: 26,BleedSec: 4.0,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 12,Damage: 38,BleedSec: 5,BoneBreakSec: 6,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.0,SprintSpeed: 9.2,AggroRange: 32,BaseDamage: 21},},{ID: "t-rex",Name: "T-Rex Alpha",Diet: domain.DietCarnivore,BaseMaxHP: 135,BiteDamage: 24,BleedSec: 4.0,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 12,Damage: 38,BleedSec: 5,BoneBreakSec: 6,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.2,SprintSpeed: 9.6,AggroRange: 28,BaseDamage: 18},},{ID: "tyranno",Name: "Tyranno Juvie",Diet: domain.DietCarnivore,BaseMaxHP: 110,BiteDamage: 17,BleedSec: 5.0,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 8,Damage: 29,BleedSec: 7.5,DashDist: 10,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 6.2,SprintSpeed: 10.8,AggroRange: 26,BaseDamage: 14},},{ID: "dino_hunter_deadly_shores_vicious",Name: "Vicious Predator",Diet: domain.DietCarnivore,BaseMaxHP: 130,BiteDamage: 21,BleedSec: 6.5,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 8,Damage: 29,BleedSec: 7.5,DashDist: 10,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.6,SprintSpeed: 10.0,AggroRange: 26,BaseDamage: 16},},{ID: "tricera",Name: "Triceratops",Diet: domain.DietHerbivore,BaseMaxHP: 175,BiteDamage: 25,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 10,Damage: 36,RangeBonus: 1.5,BoneBreakSec: 4.5,Knockback: 7.5,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.0,SprintSpeed: 8.0,AggroRange: 26,BaseDamage: 17},},{ID: "stego",Name: "Stegosaurus",Diet: domain.DietHerbivore,BaseMaxHP: 165,BiteDamage: 23,TailMult: 1.25,Special: domain.SpecialSkillSpec{Cooldown: 9,Damage: 34,RangeBonus: 2.6,Is360: true,BleedSec: 10,Anim: "tail"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.0,SprintSpeed: 8.0,AggroRange: 26,BaseDamage: 17},},{ID: "mammoth",Name: "Woolly Mammoth",Diet: domain.DietHerbivore,BaseMaxHP: 210,BiteDamage: 28,TailMult: 0.85,Special: domain.SpecialSkillSpec{Cooldown: 10,Damage: 36,RangeBonus: 1.5,Is360: true,BoneBreakSec: 4.5,Knockback: 7.5,Anim: "bite"},Bot: domain.BotBehaviorSpec{WalkSpeed: 5.0,SprintSpeed: 8.0,AggroRange: 26,BaseDamage: 21},},}}
-```
-### `server_v2/internal/domain/entity.go` | 1979B | 2026-11-29 23:35:52
-```go
-package domain
-import "time"
-type Timers struct{LastAttack time.Time
-LastSpecial time.Time
-LastEat time.Time
-LastCombat time.Time
-RestStarted time.Time
-LastRoar time.Time
-BleedTickAccum float64
-BloodTrailAccum float64
-StarveTickAccum float64
-RegenTickAccum float64}
-type AIControl struct{State string
-TargetX float64
-TargetZ float64
-TargetPlayerID string
-ProvokedByID string
-ProvokedTimer float64
-StateTimer float64}
-type Entity struct{ID string
-Name string
-Model string
-Diet string
-IsAI bool
-X float64
-Y float64
-Z float64
-Rotation float64
-AnimState string
-HP int
-MaxHP int
-BaseMaxHP int
-Hunger float64
-Thirst float64
-Growth float64
-BleedTimer float64
-BoneBreakTimer float64
-SpecialCDLeft float64
-Kills int
-IsResting bool
-RestUnlockLeft float64
-CombatTimerLeft float64
-RegenRate int
-IsCrouching bool
-PackID string
-PackInviteFrom string
-PackInviteName string
-RespawnSeq int
-LastKilledBy string
-IsDead bool
-Timers Timers
-AI AIControl}
-// ResetCombatAndStatus dọn sạch toàn bộ debuff/timer dùng chung cho cả AI & Player khi hồi sinh.
-func (e *Entity) ResetCombatAndStatus(){e.IsResting=false
-e.RestUnlockLeft=0
-e.IsCrouching=false
-e.CombatTimerLeft=0
-e.RegenRate=0
-e.BleedTimer=0
-e.BoneBreakTimer=0
-e.SpecialCDLeft=0
-e.AnimState="idle"
-e.Timers.LastCombat=time.Time{}
-e.Timers.LastSpecial=time.Time{}
-e.Timers.RestStarted=time.Time{}
-e.Timers.BleedTickAccum=0
-e.Timers.BloodTrailAccum=0
-e.Timers.StarveTickAccum=0
-e.Timers.RegenTickAccum=0
-e.AI.ProvokedByID=""
-e.AI.ProvokedTimer=0
-e.AI.TargetPlayerID=""
-e.AI.TargetX=0
-e.AI.TargetZ=0}
-```
-### `server_v2/internal/domain/species.go` | 2073B | 2026-11-30 01:11:41
-```go
-package domain
-import "math"
-const (DietCarnivore="carnivore"
-DietHerbivore="herbivore")
-type SpecialSkillSpec struct{Name string `json:"name"`
-Desc string `json:"desc"`
-Cooldown float64 `json:"cooldown"`
-Damage float64 `json:"damage"`
-RangeBonus float64 `json:"rangeBonus"`
-Is360 bool `json:"is360"`
-BleedSec float64 `json:"bleedSec"`
-BoneBreakSec float64 `json:"boneBreakSec"`
-Knockback float64 `json:"knockback"`
-DashDist float64 `json:"dashDist"`
-Anim string `json:"anim"`}
-type BotBehaviorSpec struct{WalkSpeed float64 `json:"walkSpeed"`
-SprintSpeed float64 `json:"sprintSpeed"`
-AggroRange float64 `json:"aggroRange"`
-BaseDamage float64 `json:"baseDamage"`}
-type ClientRenderSpec struct{TargetSize float64 `json:"targetSize"`}
-type SpeciesSpec struct{ID string `json:"id"`
-Name string `json:"name"`
-Species string `json:"species"`
-Diet string `json:"diet"`
-BaseMaxHP int `json:"baseMaxHp"`
-BiteDamage int `json:"biteDamage"`
-BleedSec float64 `json:"bleedSec"`
-TailMult float64 `json:"tailMult"`
-Special SpecialSkillSpec `json:"special"`
-Bot BotBehaviorSpec `json:"bot"`
-Client ClientRenderSpec `json:"client"`}
-func ScaleMaxHP(baseHP int,growth float64) int{if baseHP<=0{baseHP=100}
-return int(math.Round(float64(baseHP) * (0.45 + 0.65*growth)))}
-// CalcEntityBody tính bán kính va chạm và chiều cao bước lên đá (stepHeight) khớp 100% với Client.
-func CalcEntityBody(targetSize,growth float64) (radius,stepHeight float64){if targetSize<=0{targetSize=4.2}
-g:=math.Max(0.3,math.Min(1.35,growth))
-visualScale:=0.17 + 1.15*g
-sizeFactor:=math.Max(0.72,math.Min(1.25,targetSize/4.2))
-radius=0.85 * visualScale * sizeFactor
-stepHeight=1.15 * visualScale * sizeFactor
-return radius,stepHeight}
-```
-### `server_v2/internal/domain/world_state.go` | 1623B | 2026-12-04 01:01:13
-```go
-package domain
-const (WeatherClear="clear"
-WeatherFog="fog"
-WeatherRain="rain"
-WeatherStorm="storm")
-type WorldConfig struct{WorldSeed uint64 `json:"worldSeed"`
-ChunkSize float64 `json:"chunkSize"`
-InfiniteWorld bool `json:"infiniteWorld"`
-OasisX float64 `json:"oasisX"`
-OasisZ float64 `json:"oasisZ"`
-OasisRadius float64 `json:"oasisRadius"`
-HighlandLakeX float64 `json:"highlandLakeX"`
-HighlandLakeZ float64 `json:"highlandLakeZ"`
-HighlandLakeRadius float64 `json:"highlandLakeRadius"`
-IslandLimit float64 `json:"islandLimit"`
-WaterLevel float64 `json:"waterLevel"`
-TerrainSize float64 `json:"terrainSize"`
-TerrainSegments int `json:"terrainSegments"`
-RockCount int `json:"rockCount"`
-InitialPlantCount int `json:"initialPlantCount"`}
-type WorldFood struct{ID string
-Type string // "meat" | "plant"
-X float64
-Z float64
-Amount int
-MaxAmount int
-ExpiresAt int64}
-type BloodTrail struct{ID string
-X float64
-Z float64
-ExpiresAt int64}
-type CombatEvent struct{ID string
-AttackerID string
-TargetID string
-Damage int
-TargetHP int
-IsKill bool
-AttackType string // "bite" | "tail" | "special" | "bleed" | "heal" | "roar" | "bonebreak"
-X float64
-Y float64
-Z float64}
-type ChatMessage struct{ID string
-Sender string
-Text string
-IsSystem bool
-Timestamp int64}
-```
-### `server_v2/internal/engine/combat.go` | 6221B | 2026-12-03 19:18:22
-```go
-package engine
-import ("fmt"
-"math"
-"time"
-"dino-server-v2/internal/domain")
-func (e *GameEngine) ProcessPlayerAttack(attackerID,attackType string){e.store.Lock()
-defer e.store.Unlock()
-attacker,exists:=e.store.Entities[attackerID]
-if !exists||attacker.IsDead||attacker.IsResting{return}
-now:=time.Now()
-if attackType!="tail"{attackType="bite"}
-cooldown:=750 * time.Millisecond
-if attackType=="tail"{cooldown=1100 * time.Millisecond}
-if now.Sub(attacker.Timers.LastAttack) < cooldown{return}
-attacker.Timers.LastAttack=now
-attacker.AnimState=attackType
-spec:=e.reg.GetSpecies(attacker.Model)
-baseDamage:=float64(spec.BiteDamage)
-attackRange:=7.2 + attacker.Growth*1.5
-bleedSec:=spec.BleedSec
-if attackType=="tail"{baseDamage*=spec.TailMult
-attackRange+=1.5}
-growthScale:=0.55 + 0.55*math.Max(0.35,attacker.Growth)
-baseFinalDamage:=baseDamage * growthScale
-attackRangeSq:=attackRange * attackRange
-forwardX:=math.Sin(attacker.Rotation)
-forwardZ:=math.Cos(attacker.Rotation)
-for id,target:=range e.store.Entities{if id==attackerID||target.IsDead||IsSamePack(attacker,target){continue}
-dx:=target.X - attacker.X
-dz:=target.Z - attacker.Z
-distSq:=dx*dx + dz*dz
-if distSq > attackRangeSq||distSq < 0.000001{continue}
-if attackType!="tail"{dist:=math.Sqrt(distSq)
-dot:=forwardX* (dx/dist) + forwardZ* (dz/dist)
-if dot < 0.25{continue}}
-attacker.Timers.LastCombat=now
-attacker.CombatTimerLeft=OutOfCombatSeconds
-target.Timers.LastCombat=now
-target.CombatTimerLeft=OutOfCombatSeconds
-dmgFloat:=baseFinalDamage
-if target.IsResting{dmgFloat*=1.4}
-finalDamage:=int(math.Round(dmgFloat))
-hitX,hitY,hitZ:=target.X,target.Y,target.Z
-target.HP-=finalDamage
-if bleedSec > 0&&attackType=="bite"{target.BleedTimer=math.Max(target.BleedTimer,bleedSec)}
-if target.IsAI&&target.Diet==domain.DietHerbivore{target.AI.ProvokedByID=attacker.ID
-target.AI.ProvokedTimer=12.0}
-isKill:=false
-if target.HP<=0{isKill=true
-e.HandleDeathLocked(target,attacker,attacker.Name,now)}
-e.store.AppendCombatEventLocked(domain.CombatEvent{ID: fmt.Sprintf("hit-%d-%s",now.UnixNano(),target.ID),AttackerID: attacker.ID,TargetID: target.ID,Damage: finalDamage,TargetHP: target.HP,IsKill: isKill,AttackType: attackType,X: hitX,Y: hitY + 3.0,Z: hitZ,})}}
-// ProcessPlayerSpecial xử lý chiêu đặc trưng [V] hoàn toàn data-driven từ species.json (va chạm đá 3D).
-func (e *GameEngine) ProcessPlayerSpecial(attackerID string){e.store.Lock()
-defer e.store.Unlock()
-attacker,exists:=e.store.Entities[attackerID]
-if !exists||attacker.IsDead||attacker.IsResting{return}
-spec:=e.reg.GetSpecies(attacker.Model)
-sp:=spec.Special
-now:=time.Now()
-if !attacker.Timers.LastSpecial.IsZero()&&now.Sub(attacker.Timers.LastSpecial).Seconds() < sp.Cooldown{return}
-attacker.Timers.LastSpecial=now
-attacker.SpecialCDLeft=sp.Cooldown
-forwardX:=math.Sin(attacker.Rotation)
-forwardZ:=math.Cos(attacker.Rotation)
-if sp.DashDist > 0{aRad,aStepH:=domain.CalcEntityBody(spec.Client.TargetSize,attacker.Growth)
-dashX,dashZ,dashY:=e.world.ResolveObstacleCollision3D(attacker.X+forwardX*sp.DashDist,attacker.Z+forwardZ*sp.DashDist,aRad,aStepH,)
-attacker.X=dashX
-attacker.Z=dashZ
-attacker.Y=dashY}
-if sp.Anim!=""{attacker.AnimState=sp.Anim} else{attacker.AnimState="bite"}
-attackRange:=8.5 + attacker.Growth*1.8 + sp.RangeBonus
-growthScale:=0.55 + 0.55*math.Max(0.35,attacker.Growth)
-baseFinalDamage:=sp.Damage * growthScale
-rangeSq:=attackRange * attackRange
-for id,target:=range e.store.Entities{if id==attackerID||target.IsDead||IsSamePack(attacker,target){continue}
-dx:=target.X - attacker.X
-dz:=target.Z - attacker.Z
-distSq:=dx*dx + dz*dz
-if distSq > rangeSq||distSq < 0.000001{continue}
-dist:=math.Sqrt(distSq)
-if !sp.Is360{dot:=forwardX* (dx/dist) + forwardZ* (dz/dist)
-if dot < 0.15{continue}}
-attacker.Timers.LastCombat=now
-attacker.CombatTimerLeft=OutOfCombatSeconds
-target.Timers.LastCombat=now
-target.CombatTimerLeft=OutOfCombatSeconds
-dmgFloat:=baseFinalDamage
-if target.IsResting{dmgFloat*=1.4}
-finalDamage:=int(math.Round(dmgFloat))
-hitX,hitY,hitZ:=target.X,target.Y,target.Z
-target.HP-=finalDamage
-if sp.BleedSec > 0{target.BleedTimer=math.Max(target.BleedTimer,sp.BleedSec)}
-if sp.BoneBreakSec > 0{target.BoneBreakTimer=math.Max(target.BoneBreakTimer,sp.BoneBreakSec)}
-if sp.Knockback > 0{targetSpec:=e.reg.GetSpecies(target.Model)
-tRad,tStepH:=domain.CalcEntityBody(targetSpec.Client.TargetSize,target.Growth)
-kx,kz,ky:=e.world.ResolveObstacleCollision3D(target.X+ (dx/dist)*sp.Knockback,target.Z+ (dz/dist)*sp.Knockback,tRad,tStepH,)
-target.X=kx
-target.Z=kz
-target.Y=ky}
-if target.IsAI&&target.Diet==domain.DietHerbivore{target.AI.ProvokedByID=attacker.ID
-target.AI.ProvokedTimer=14.0}
-isKill:=false
-if target.HP<=0{isKill=true
-e.HandleDeathLocked(target,attacker,attacker.Name,now)}
-evtType:="special"
-if sp.BoneBreakSec > 0&&!isKill{evtType="bonebreak"}
-e.store.AppendCombatEventLocked(domain.CombatEvent{ID: fmt.Sprintf("spec-%d-%s",now.UnixNano(),target.ID),AttackerID: attacker.ID,TargetID: target.ID,Damage: finalDamage,TargetHP: target.HP,IsKill: isKill,AttackType: evtType,X: hitX,Y: hitY + 3.2,Z: hitZ,})}}
-```
-### `server_v2/internal/engine/engine_infinite_test.go` | 3856B | 2026-12-04 15:09:10
-```go
-package engine
-import ("encoding/json"
-"math"
-"sync"
-"testing"
-"time"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/protocol"
-"dino-server-v2/internal/store"
-"dino-server-v2/internal/world")
-type mockBroadcaster struct{mu sync.Mutex
-clients []string
-inbox map[string][][]byte}
-func (m *mockBroadcaster) Broadcast(_ []byte){}
-func (m *mockBroadcaster) ClientCount() int{m.mu.Lock()
-defer m.mu.Unlock()
-return len(m.clients)}
-func (m *mockBroadcaster) ForEachClient(fn func(clientID string,send func([]byte))){m.mu.Lock()
-ids:=append([]string(nil),m.clients...)
-m.mu.Unlock()
-for _,id:=range ids{cid:=id
-fn(cid,func(b []byte){m.mu.Lock()
-if m.inbox==nil{m.inbox=make(map[string][][]byte)}
-m.inbox[cid]=append(m.inbox[cid],append([]byte(nil),b...))
-m.mu.Unlock()})}}
-func TestInfiniteLifecycleRespawnAndAOIStepTick(t *testing.T){cfg:=config.ServerConfig{DefaultDay: 0.36}
-reg:=config.LoadRegistry("")
-reg.World.InfiniteWorld=true
-wld:=world.NewWorld(reg.World)
-st:=store.NewMemoryStore(wld.CreateInitialPlants(),cfg.DefaultDay)
-eng:=NewGameEngine(cfg,reg,wld,st,nil)
-eng.AddPlayer("p1","RexOne","trex")
-initMsg:=eng.BuildClientInit("p1")
-if initMsg.Type!="INIT"||initMsg.Players["p1"]==nil{t.Fatalf("unexpected INIT: %+v",initMsg)}
-if len(initMsg.Foods) < 10{t.Fatalf("expected dynamic initial plants in INIT for p1, got %d",len(initMsg.Foods))}
-farX,farZ:=700.0,700.0
-for probe:=600.0;probe<=2000.0;probe+=64.0{if !wld.IsUnderWater(probe,probe)&&wld.GetTerrainHeight(probe,probe) < 12.0{farX,farZ=probe,probe
-break}}
-eng.store.Lock()
-eng.SpawnBotLocked("bot-prey","Prey","stego",5,5,0,0.8)
-eng.SpawnBotLocked("bot-far","FarBot","trex",farX-50,farZ-50,0,1.0)
-eng.HandleDeathLocked(eng.store.Entities["bot-prey"],eng.store.Entities["p1"],"RexOne",time.Now())
-if _,ok:=eng.store.Entities["bot-prey"];ok{eng.store.Unlock()
-t.Fatal("expected dead AI bot deleted in InfiniteWorld")}
-hasCarcass:=false
-for _,f:=range eng.store.Foods{if f.Type=="meat"{hasCarcass=true
-break}}
-eng.store.Unlock()
-if !hasCarcass{t.Fatal("expected carcass left behind after AI bot death")}
-eng.AddPlayer("p2","FarPlayer","trex")
-eng.store.Lock()
-p2:=eng.store.Entities["p2"]
-p2.X=farX
-p2.Z=farZ
-p2.IsDead=true
-eng.store.Unlock()
-eng.RespawnPlayer("p2")
-eng.store.RLock()
-respawnDist:=math.Hypot(eng.store.Entities["p2"].X-farX,eng.store.Entities["p2"].Z-farZ)
-isWater:=eng.world.IsUnderWater(eng.store.Entities["p2"].X,eng.store.Entities["p2"].Z)
-eng.store.RUnlock()
-if isWater{t.Fatal("expected respawn on dry land")}
-if respawnDist > 160.0{t.Fatalf("expected respawn near death anchor, got dist=%.2f",respawnDist)}
-hub:=&mockBroadcaster{clients: []string{"p1","p2"}}
-eng.stepTick(hub,0.05)
-if len(hub.inbox["p1"])!=1||len(hub.inbox["p2"])!=1{t.Fatalf("expected 1 SYNC per client, got p1=%d p2=%d",len(hub.inbox["p1"]),len(hub.inbox["p2"]))}
-var syncP1,syncP2 protocol.OutboundMessage
-if err:=json.Unmarshal(hub.inbox["p1"][0],&syncP1);err!=nil{t.Fatal(err)}
-if err:=json.Unmarshal(hub.inbox["p2"][0],&syncP2);err!=nil{t.Fatal(err)}
-if syncP1.Players["bot-far"]!=nil{t.Fatal("expected p1 AOI to exclude bot-far")}
-if syncP2.Players["bot-far"]==nil{t.Fatalf("expected p2 AOI near (%.1f,%.1f) to include bot-far",farX,farZ)}
-if syncP1.Players["p2"]==nil||syncP2.Players["p1"]==nil{t.Fatal("expected both human players always visible in Players")}}
-```
-### `server_v2/internal/engine/interact.go` | 2830B | 2026-11-29 23:42:17
-```go
-package engine
-import ("fmt"
-"math"
-"time"
-"dino-server-v2/internal/domain")
-func (e *GameEngine) ProcessRoar(playerID string,callType int){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[playerID]
-if !ok||p.IsDead||p.IsResting{return}
-now:=time.Now()
-if now.Sub(p.Timers.LastRoar) < 1200*time.Millisecond{return}
-if callType < 1||callType > 4{callType=1}
-p.Timers.LastRoar=now
-p.AnimState="roar"
-icon:="📢"
-desc:="gầm vang lãnh thổ"
-switch callType{case 2:icon="💚"
-desc="gọi bầy thân thiện"
-case 3:icon="💢"
-desc="gầm đe dọa"
-case 4:icon="🆘"
-desc="kêu cứu khẩn cấp"}
-e.store.AppendCombatEventLocked(domain.CombatEvent{ID: fmt.Sprintf("roar-%d-%s",now.UnixNano(),p.ID),AttackerID: p.ID,TargetID: p.ID,Damage: callType,TargetHP: p.HP,IsKill: false,AttackType: "roar",X: p.X,Y: p.Y + 3.0,Z: p.Z,})
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("roar-msg-%d-%s",now.UnixNano(),p.ID),Sender: "ISLE",Text: fmt.Sprintf("%s %s %s!",icon,p.Name,desc),IsSystem: true,Timestamp: now.UnixMilli(),})}
-func (e *GameEngine) ProcessInteract(playerID string){e.store.Lock()
-defer e.store.Unlock()
-p,exists:=e.store.Entities[playerID]
-if !exists||p.IsDead||p.IsResting{return}
-now:=time.Now()
-if now.Sub(p.Timers.LastEat) < 850*time.Millisecond{return}
-// Ưu tiên uống nước nếu đang ở gần hồ và còn khát
-if e.world.IsNearWater(p.X,p.Z)&&p.Thirst < 99{p.Timers.LastEat=now
-p.Thirst=math.Min(100,p.Thirst+35)
-p.BleedTimer=math.Max(0,p.BleedTimer-2.5)
-return}
-desiredType:="meat"
-if p.Diet==domain.DietHerbivore{desiredType="plant"}
-var bestFood *domain.WorldFood
-bestDistSq:=64.0 // bán kính 8m
-for _,f:=range e.store.Foods{if f.Type!=desiredType||f.Amount<=0{continue}
-dx:=f.X - p.X
-dz:=f.Z - p.Z
-dSq:=dx*dx + dz*dz
-if dSq < bestDistSq{bestDistSq=dSq
-bestFood=f}}
-if bestFood==nil{return}
-p.Timers.LastEat=now
-biteAmount:=25
-if bestFood.Amount < biteAmount{biteAmount=bestFood.Amount}
-bestFood.Amount-=biteAmount
-e.store.FoodsDirty=true
-p.Hunger=math.Min(100,p.Hunger+float64(biteAmount)*1.4)
-p.HP=int(math.Min(float64(p.MaxHP),float64(p.HP+16)))
-if p.Growth < 1.25{p.Growth=math.Min(1.25,p.Growth+0.11)
-newMax:=domain.ScaleMaxHP(p.BaseMaxHP,p.Growth)
-if newMax > p.MaxHP{p.HP+=newMax - p.MaxHP
-p.MaxHP=newMax}}}
-```
-### `server_v2/internal/engine/lifecycle.go` | 6710B | 2026-12-04 23:09:25
-```go
-package engine
-import ("fmt"
-"math"
-"time"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/protocol")
-func (e *GameEngine) SpawnBotLocked(id,name,model string,x,z,rot,growth float64){spec:=e.reg.GetSpecies(model)
-scaledHP:=domain.ScaleMaxHP(spec.BaseMaxHP,growth)
-y:=e.world.GetEntityGroundHeight(x,z)
-e.store.Entities[id]=&domain.Entity{ID: id,Name: name,Model: spec.ID,Diet: spec.Diet,IsAI: true,X: x,Y: y,Z: z,Rotation: rot,AnimState: "idle",HP: scaledHP,MaxHP: scaledHP,BaseMaxHP: spec.BaseMaxHP,Hunger: 90.0,Thirst: 90.0,Growth: growth,AI: domain.AIControl{State: "WANDER",},}}
-func (e *GameEngine) HasPlayer(id string) bool{e.store.Lock()
-defer e.store.Unlock()
-_,exists:=e.store.Entities[id]
-return exists}
-func (e *GameEngine) AddPlayer(id,name,model string){e.store.Lock()
-defer e.store.Unlock()
-e.addPlayerLocked(id,name,model)}
-func (e *GameEngine) AddPlayerAndBuildInit(id,name,model string) protocol.OutboundMessage{e.store.Lock()
-defer e.store.Unlock()
-e.addPlayerLocked(id,name,model)
-return e.buildClientInitLocked(id)}
-func (e *GameEngine) addPlayerLocked(id,name,model string){if _,exists:=e.store.Entities[id];exists{return}
-spec:=e.reg.GetSpecies(model)
-const startGrowth=0.45
-maxHP:=domain.ScaleMaxHP(spec.BaseMaxHP,startGrowth)
-radius,stepH:=domain.CalcEntityBody(spec.Client.TargetSize,startGrowth)
-spawnX,spawnZ:=0.0,0.0
-spawnY:=e.world.GetEntityGroundHeight(0.0,0.0)
-const minPlayerClearanceSq=3.5 * 3.5
-for attempt:=0;attempt < 16;attempt++{ang:=float64(attempt) * (2.0 * math.Pi / 16.0)
-dist:=4.0 + float64(attempt%4)*5.5
-cx:=math.Cos(ang) * dist
-cz:=math.Sin(ang) * dist
-rx,rz,ry:=e.world.ResolveObstacleCollision3D(cx,cz,radius,stepH)
-if e.world.IsUnderWater(rx,rz){continue}
-tooClose:=false
-for _,ent:=range e.store.Entities{if ent.IsAI||ent.IsDead{continue}
-dx:=rx - ent.X
-dz:=rz - ent.Z
-if dx*dx+dz*dz < minPlayerClearanceSq{tooClose=true
-break}}
-if !tooClose{spawnX,spawnY,spawnZ=rx,ry,rz
-break}}
-p:=&domain.Entity{ID: id,Name: name,Model: spec.ID,Diet: spec.Diet,IsAI: false,X: spawnX,Y: spawnY,Z: spawnZ,Rotation: 0.0,AnimState: "idle",HP: maxHP,MaxHP: maxHP,BaseMaxHP: spec.BaseMaxHP,Hunger: 90.0,Thirst: 90.0,Growth: startGrowth,}
-e.store.Entities[p.ID]=p
-if e.world.Cfg.InfiniteWorld{e.maintainDynamicPlantsLocked()}
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("join-%d-%s",time.Now().UnixNano(),p.ID),Sender: "ISLE",Text: fmt.Sprintf("🦖 %s vừa tiến vào hòn đảo!",p.Name),IsSystem: true,Timestamp: time.Now().UnixMilli(),})}
-func (e *GameEngine) RemovePlayer(id string){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[id]
-e.store.DeleteViewerStateLocked(id)
-if !ok{return}
-delete(e.store.Entities,id)
-if !p.IsAI&&p.Name!=""{e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("leave-%d-%s",time.Now().UnixNano(),id),Sender: "ISLE",Text: fmt.Sprintf("👋 %s đã rời khỏi hòn đảo.",p.Name),IsSystem: true,Timestamp: time.Now().UnixMilli(),})}}
-func (e *GameEngine) UpdatePlayerMove(id string,x,z,rot float64,anim string){if math.IsNaN(x)||math.IsInf(x,0)||math.IsNaN(z)||math.IsInf(z,0)||math.IsNaN(rot)||math.IsInf(rot,0){return}
-e.store.Lock()
-defer e.store.Unlock()
-p,exists:=e.store.Entities[id]
-if !exists||p.IsDead{return}
-if p.IsResting{p.AnimState="rest"
-return}
-spec:=e.reg.GetSpecies(p.Model)
-radius,stepH:=domain.CalcEntityBody(spec.Client.TargetSize,p.Growth)
-cx,cz,cy:=e.world.ResolveObstacleCollision3D(x,z,radius,stepH)
-p.X=cx
-p.Z=cz
-p.Y=cy
-p.Rotation=rot
-p.AnimState=anim}
-// HandleDeathLocked là điểm xử lý chết/hồi sinh duy nhất cho cả Player lẫn AI Bot.
-func (e *GameEngine) HandleDeathLocked(target,attacker *domain.Entity,cause string,now time.Time){carcass:=e.world.CreateCarcass(target.ID,target.X,target.Z,now)
-e.store.Foods[carcass.ID]=carcass
-e.store.FoodsDirty=true
-killerName:=cause
-if attacker!=nil{attacker.Kills++
-killerName=attacker.Name
-prefix:="⚔️"
-verb:="đã hạ gục"
-if attacker.IsAI{prefix="🦖"
-verb="đã săn hạ"}
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("kill-%d-%s",now.UnixNano(),target.ID),Sender: "ISLE",Text: fmt.Sprintf("%s %s %s %s!",prefix,attacker.Name,verb,target.Name),IsSystem: true,Timestamp: now.UnixMilli(),})} else{e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("death-%d-%s",now.UnixNano(),target.ID),Sender: "ISLE",Text: fmt.Sprintf("💀 %s đã gục ngã vì %s!",target.Name,cause),IsSystem: true,Timestamp: now.UnixMilli(),})}
-if target.IsAI{if e.world.Cfg.InfiniteWorld{delete(e.store.Entities,target.ID)} else{target.HP=target.MaxHP
-target.ResetCombatAndStatus()
-target.X,target.Y,target.Z=e.world.PickSafeRespawn(55.0,195.0,2.0)}} else{// Người chơi chờ bấm "Tiếp tục sinh tồn" mới hồi sinh
-target.IsDead=true
-target.HP=0
-target.RespawnSeq++
-target.LastKilledBy=killerName
-target.ResetCombatAndStatus()
-target.AnimState="rest"}}
-func (e *GameEngine) RespawnPlayer(id string){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[id]
-if !ok||p.IsAI||!p.IsDead{return}
-p.IsDead=false
-p.Growth=0.45
-p.MaxHP=domain.ScaleMaxHP(p.BaseMaxHP,p.Growth)
-p.HP=p.MaxHP
-p.Hunger=85.0
-p.Thirst=85.0
-p.RespawnSeq++
-p.ResetCombatAndStatus()
-spec:=e.reg.GetSpecies(p.Model)
-radius,_:=domain.CalcEntityBody(spec.Client.TargetSize,p.Growth)
-if e.world.Cfg.InfiniteWorld{p.X,p.Y,p.Z=e.world.PickSafeRespawnAround(p.X,p.Z,45.0,130.0,radius)
-e.maintainDynamicPlantsLocked()} else{p.X,p.Y,p.Z=e.world.PickSafeRespawn(55.0,195.0,radius)}}
-```
-### `server_v2/internal/engine/loop.go` | 5651B | 2026-12-04 23:33:35
-```go
-package engine
-import ("context"
-"encoding/json"
-"fmt"
-"log"
-"strings"
-"time"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/protocol"
-"dino-server-v2/internal/store"
-"dino-server-v2/internal/world")
-type Broadcaster interface{Broadcast(msg []byte)
-ForEachClient(fn func(clientID string,send func([]byte)))
-ClientCount() int}
-type SyncBroadcaster interface{Broadcaster
-ForEachSyncClient(fn func(clientID string,queueLen func() int,send func([]byte)))}
-type DeathCallback func(target,attacker *domain.Entity,cause string,now time.Time)
-type BotController interface{SpawnInitial(spawnFn func(id,name,model string,x,z,rot,growth float64))
-Step(entities map[string]*domain.Entity,foods map[string]*domain.WorldFood,dt float64,onDeath DeathCallback,) []domain.CombatEvent}
-type GameEngine struct{cfg config.ServerConfig
-reg *config.Registry
-world *world.World
-store *store.MemoryStore
-bots BotController
-plantRegenAccum float64
-plantSpawnAccum float64
-plantSeq uint64
-tickCount uint64}
-func NewGameEngine(cfg config.ServerConfig,reg *config.Registry,wld *world.World,st *store.MemoryStore,bots BotController,) *GameEngine{eng:=&GameEngine{cfg: cfg,reg: reg,world: wld,store: st,bots: bots,}
-if bots!=nil{st.Lock()
-bots.SpawnInitial(eng.SpawnBotLocked)
-st.Unlock()}
-return eng}
-func (e *GameEngine) BuildClientInit(viewerID string) protocol.OutboundMessage{e.store.Lock()
-defer e.store.Unlock()
-return e.buildClientInitLocked(viewerID)}
-func (e *GameEngine) buildClientInitLocked(viewerID string) protocol.OutboundMessage{msg:=e.store.BuildClientSyncLocked(viewerID,true)
-msg.Type="INIT"
-msg.ID=viewerID
-msg.WorldSeed=e.world.WorldSeed()
-msg.Events=nil
-msg.Chats=nil
-return msg}
-func (e *GameEngine) GetFullSnapshot() (map[string]*protocol.PlayerDTO,map[string]*protocol.WorldFoodDTO,[]protocol.BloodTrailDTO,float64,string,){return e.store.GetFullSnapshot()}
-func (e *GameEngine) StatusSummary() (entitiesCount,foodsCount int,worldTime float64,weather string){return e.store.StatusSummary()}
-func (e *GameEngine) WorldSeed() uint64{return e.world.WorldSeed()}
-func (e *GameEngine) AddChatMessage(sender,text string,isSystem bool){trimmed:=strings.TrimSpace(text)
-if trimmed==""{return}
-if runes:=[]rune(trimmed);len(runes) > 140{trimmed=string(runes[:140])}
-e.store.Lock()
-defer e.store.Unlock()
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("chat-%d",time.Now().UnixNano()),Sender: sender,Text: trimmed,IsSystem: isSystem,Timestamp: time.Now().UnixMilli(),})}
-func (e *GameEngine) Start(ctx context.Context,hub Broadcaster){tickRate:=e.cfg.TickRate
-if tickRate<=0{tickRate=50 * time.Millisecond}
-ticker:=time.NewTicker(tickRate)
-lastTime:=time.Now()
-log.Printf("[Engine] Loop started at %v/tick (Weather + Skills + BoneBreak + Pack + BloodTrails)",tickRate)
-go func(){defer ticker.Stop()
-for{select{case<-ctx.Done():log.Println("[Engine] Loop stopped gracefully")
-return
-case<-ticker.C:now:=time.Now()
-dt:=now.Sub(lastTime).Seconds()
-lastTime=now
-if dt > 0.15{dt=0.15}
-e.stepTick(hub,dt)}}}()}
-type clientSyncTarget struct{id string
-queueLen func() int
-send func([]byte)}
-type queuedClientSync struct{queueLen func() int
-send func([]byte)
-msg protocol.OutboundMessage}
-func (e *GameEngine) stepTick(hub Broadcaster,dt float64){e.tickCount++
-var targets []clientSyncTarget
-if hub.ClientCount() > 0{targets=make([]clientSyncTarget,0,hub.ClientCount())
-if sb,ok:=hub.(SyncBroadcaster);ok{sb.ForEachSyncClient(func(clientID string,queueLen func() int,send func([]byte)){targets=append(targets,clientSyncTarget{id: clientID,queueLen: queueLen,send: send})})} else{hub.ForEachClient(func(clientID string,send func([]byte)){targets=append(targets,clientSyncTarget{id: clientID,send: send})})}}
-e.store.Lock()
-e.store.WorldTime+=dt / 600.0
-if e.store.WorldTime>=1.0{e.store.WorldTime-=1.0}
-e.stepWeatherLocked(dt)
-e.stepSurvivalLocked(dt)
-if e.bots!=nil{aiEvents:=e.bots.Step(e.store.Entities,e.store.Foods,dt,e.HandleDeathLocked)
-for _,ev:=range aiEvents{e.store.AppendCombatEventLocked(ev)}}
-if len(targets)==0{e.store.ClearPendingTickBuffersLocked()
-e.store.Unlock()
-return}
-forceAux:=e.tickCount%100==0
-e.store.CommitAuxVersionsLocked()
-outbound:=make([]queuedClientSync,0,len(targets))
-for _,t:=range targets{outbound=append(outbound,queuedClientSync{queueLen: t.queueLen,send: t.send,msg: e.store.BuildClientSyncLocked(t.id,forceAux),})}
-e.store.ClearPendingTickBuffersLocked()
-e.store.Unlock()
-for i:=range outbound{hasPriority:=len(outbound[i].msg.Events) > 0||len(outbound[i].msg.Chats) > 0
-if !hasPriority&&outbound[i].queueLen!=nil&&outbound[i].queueLen() > 4{continue}
-payload,err:=json.Marshal(outbound[i].msg)
-if err!=nil{continue}
-outbound[i].send(payload)}}
-```
-### `server_v2/internal/engine/pack.go` | 2486B | 2026-11-26 23:17:29
-```go
-package engine
-import ("fmt"
-"time"
-"dino-server-v2/internal/domain")
-func IsSamePack(a,b *domain.Entity) bool{return !a.IsAI&&!b.IsAI&&a.PackID!=""&&a.PackID==b.PackID}
-func makePackID(leaderID string) string{if len(leaderID) > 8{return fmt.Sprintf("pack-%s",leaderID[:8])}
-return fmt.Sprintf("pack-%s",leaderID)}
-func (e *GameEngine) InviteToPack(inviterID,targetID string){e.store.Lock()
-defer e.store.Unlock()
-if inviterID==targetID{return}
-inviter,ok1:=e.store.Entities[inviterID]
-target,ok2:=e.store.Entities[targetID]
-if !ok1||!ok2||target.IsAI||inviter.Diet!=target.Diet{return}
-if inviter.PackID==""{inviter.PackID=makePackID(inviter.ID)}
-target.PackInviteFrom=inviter.ID
-target.PackInviteName=inviter.Name
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("pack-inv-%d",time.Now().UnixNano()),Sender: "ISLE",Text: fmt.Sprintf("🐾 %s đã mời %s gia nhập Bầy Đàn!",inviter.Name,target.Name),IsSystem: true,Timestamp: time.Now().UnixMilli(),})}
-func (e *GameEngine) AcceptPackInvite(playerID string){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[playerID]
-if !ok||p.PackInviteFrom==""{return}
-inviter,okInv:=e.store.Entities[p.PackInviteFrom]
-if !okInv||inviter.Diet!=p.Diet{p.PackInviteFrom=""
-p.PackInviteName=""
-return}
-if inviter.PackID==""{inviter.PackID=makePackID(inviter.ID)}
-p.PackID=inviter.PackID
-p.PackInviteFrom=""
-p.PackInviteName=""
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("pack-acc-%d",time.Now().UnixNano()),Sender: "ISLE",Text: fmt.Sprintf("🤝 %s đã gia nhập Bầy Đàn cùng %s!",p.Name,inviter.Name),IsSystem: true,Timestamp: time.Now().UnixMilli(),})}
-func (e *GameEngine) LeavePack(playerID string){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[playerID]
-if !ok{return}
-p.PackInviteFrom=""
-p.PackInviteName=""
-if p.PackID!=""{p.PackID=""
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("pack-lv-%d",time.Now().UnixNano()),Sender: "ISLE",Text: fmt.Sprintf("🐾 %s đã rời khỏi Bầy Đàn.",p.Name),IsSystem: true,Timestamp: time.Now().UnixMilli(),})}}
-```
-### `server_v2/internal/engine/survival.go` | 8253B | 2026-12-04 21:01:36
-```go
-package engine
-import ("fmt"
-"math"
-"time"
-"dino-server-v2/internal/domain")
-const (OutOfCombatSeconds=30.0
-RestUnlockSeconds=3.0
-OutOfCombatHealPS=5
-RestHealPS=20)
-func (e *GameEngine) ToggleRest(playerID string){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[playerID]
-if !ok||p.IsDead{return}
-now:=time.Now()
-if !p.IsResting{p.IsResting=true
-p.IsCrouching=false
-p.Timers.RestStarted=now
-p.RestUnlockLeft=RestUnlockSeconds
-p.Timers.RegenTickAccum=0
-p.AnimState="rest"
-return}
-if now.Sub(p.Timers.RestStarted).Seconds() < RestUnlockSeconds{return}
-p.IsResting=false
-p.RestUnlockLeft=0
-p.Timers.RegenTickAccum=0
-p.AnimState="idle"}
-func (e *GameEngine) SetCrouch(playerID string,crouching bool){e.store.Lock()
-defer e.store.Unlock()
-p,ok:=e.store.Entities[playerID]
-if !ok||p.IsDead||p.IsResting{return}
-p.IsCrouching=crouching}
-func (e *GameEngine) stepSurvivalLocked(dt float64){now:=time.Now()
-nowUnix:=now.Unix()
-// 1. Dọn vệt máu quá 45s
-if len(e.store.BloodTrails) > 0{kept:=e.store.BloodTrails[:0]
-for _,bt:=range e.store.BloodTrails{if nowUnix < bt.ExpiresAt{kept=append(kept,bt)} else{e.store.BloodDirty=true}}
-e.store.BloodTrails=kept}
-// 2. Hồi phục bụi quả, dọn xác thịt hết hạn & duy trì bụi quả động quanh người chơi
-e.plantRegenAccum+=dt
-shouldRegenPlants:=false
-if e.plantRegenAccum>=0.5{e.plantRegenAccum-=0.5
-shouldRegenPlants=true}
-for id,food:=range e.store.Foods{if food.Type=="meat"&&(food.Amount<=0||(food.ExpiresAt > 0&&nowUnix>=food.ExpiresAt)){delete(e.store.Foods,id)
-e.store.FoodsDirty=true} else if food.Type=="plant"&&shouldRegenPlants&&food.Amount < food.MaxAmount{food.Amount++
-e.store.FoodsDirty=true}}
-if e.world.Cfg.InfiniteWorld{e.plantSpawnAccum+=dt
-if e.plantSpawnAccum>=3.0{e.plantSpawnAccum=0
-e.maintainDynamicPlantsLocked()}}
-isRaining:=e.store.Weather==domain.WeatherRain||e.store.Weather==domain.WeatherStorm
-for _,p:=range e.store.Entities{// Giảm hiệu ứng gãy xương & rải vệt máu cho cả AI và Người chơi
-if p.BoneBreakTimer > 0{decay:=dt
-if p.IsResting{decay=dt * 1.8}
-p.BoneBreakTimer=math.Max(0,p.BoneBreakTimer-decay)}
-if p.BleedTimer > 0{p.Timers.BloodTrailAccum+=dt
-if p.Timers.BloodTrailAccum>=2.2{p.Timers.BloodTrailAccum=0
-e.store.AddBloodTrailLocked(domain.BloodTrail{ID: fmt.Sprintf("bld-%d-%s",now.UnixNano(),p.ID),X: math.Round(p.X*100) / 100,Z: math.Round(p.Z*100) / 100,ExpiresAt: nowUnix + 45,})}} else{p.Timers.BloodTrailAccum=0}
-if p.IsAI{if p.BleedTimer > 0{p.BleedTimer=math.Max(0,p.BleedTimer-dt)}
-continue}
-e.stepPlayerSurvivalLocked(p,dt,now,isRaining)}}
-func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity,dt float64,now time.Time,isRaining bool){if p.IsDead{return}
-// Cooldown chiêu đặc trưng [V]
-if !p.Timers.LastSpecial.IsZero(){cd:=e.reg.GetSpecies(p.Model).Special.Cooldown
-elapsed:=now.Sub(p.Timers.LastSpecial).Seconds()
-if elapsed < cd{p.SpecialCDLeft=math.Round((cd-elapsed)*10) / 10} else{p.SpecialCDLeft=0}} else{p.SpecialCDLeft=0}
-// Khóa đứng dậy 3s đầu khi nghỉ ngơi
-if p.IsResting{elapsedRest:=now.Sub(p.Timers.RestStarted).Seconds()
-if elapsedRest < RestUnlockSeconds{p.RestUnlockLeft=math.Round((RestUnlockSeconds-elapsedRest)*10) / 10} else{p.RestUnlockLeft=0}
-p.AnimState="rest"} else{p.RestUnlockLeft=0}
-// Đếm ngược 30s ngoài giao chiến
-if !p.Timers.LastCombat.IsZero(){sinceCombat:=now.Sub(p.Timers.LastCombat).Seconds()
-if sinceCombat < OutOfCombatSeconds{p.CombatTimerLeft=math.Round((OutOfCombatSeconds-sinceCombat)*10) / 10} else{p.CombatTimerLeft=0}} else{p.CombatTimerLeft=0}
-// Tiêu hao Đói / Khát (mưa/bão giảm 55% tốc độ tụt khát)
-drainMult:=1.0
-if p.IsResting{drainMult=0.5} else if p.IsCrouching{drainMult=0.8}
-thirstWeatherMult:=1.0
-if isRaining{thirstWeatherMult=0.45}
-// 1 phút (60 giây) chỉ giảm 1% Đói và 1% Khát
-const baseDrainPerSec=1.0 / 60.0
-p.Hunger=math.Max(0,p.Hunger-dt*baseDrainPerSec*drainMult)
-p.Thirst=math.Max(0,p.Thirst-dt*baseDrainPerSec*drainMult*thirstWeatherMult)
-// Tăng trưởng tự nhiên tới Apex Titan (125%)
-if p.Growth < 1.25&&p.Hunger > 20&&p.Thirst > 20{growRate:=0.0065
-if p.IsResting{growRate=0.0105}
-p.Growth=math.Min(1.25,p.Growth+dt*growRate)
-newMax:=domain.ScaleMaxHP(p.BaseMaxHP,p.Growth)
-if newMax > p.MaxHP{diff:=newMax - p.MaxHP
-p.MaxHP=newMax
-p.HP=int(math.Min(float64(p.MaxHP),float64(p.HP+diff)))}}
-// Sát thương chảy máu
-if p.BleedTimer > 0{bleedDecay:=dt
-if p.IsResting{bleedDecay=dt * 3.0}
-p.BleedTimer=math.Max(0,p.BleedTimer-bleedDecay)
-p.Timers.BleedTickAccum+=dt
-if p.Timers.BleedTickAccum>=1.0{p.Timers.BleedTickAccum-=1.0
-bleedDmg:=3
-if p.AnimState=="run"{bleedDmg=5} else if p.IsResting{bleedDmg=1}
-hitX,hitY,hitZ:=p.X,p.Y,p.Z
-p.HP-=bleedDmg
-isKill:=p.HP<=0
-if isKill{e.HandleDeathLocked(p,nil,"Mất máu",now)}
-e.store.AppendCombatEventLocked(domain.CombatEvent{ID: fmt.Sprintf("bleed-%d-%s",now.UnixNano(),p.ID),AttackerID: "bleed",TargetID: p.ID,Damage: bleedDmg,TargetHP: p.HP,IsKill: isKill,AttackType: "bleed",X: hitX,Y: hitY + 2.6,Z: hitZ,})
-if isKill{return}}} else{p.Timers.BleedTickAccum=0}
-// Chết đói/khát hoặc Hồi máu (+20 HP/s nghỉ | +5 HP/s sau 30s không giao chiến)
-p.RegenRate=0
-if p.Hunger<=0||p.Thirst<=0{p.Timers.RegenTickAccum=0
-p.Timers.StarveTickAccum+=dt
-if p.Timers.StarveTickAccum>=2.0{p.Timers.StarveTickAccum-=2.0
-p.HP-=4
-if p.HP<=0{cause:="Đói lả"
-if p.Thirst<=0{cause="Khát nước"}
-e.HandleDeathLocked(p,nil,cause,now)}}
-return}
-p.Timers.StarveTickAccum=0
-healPerSec:=0
-if p.IsResting{healPerSec=RestHealPS} else if p.CombatTimerLeft<=0&&p.BleedTimer<=0{healPerSec=OutOfCombatHealPS}
-if healPerSec > 0&&p.HP < p.MaxHP{p.RegenRate=healPerSec
-p.Timers.RegenTickAccum+=dt
-if p.Timers.RegenTickAccum>=1.0{p.Timers.RegenTickAccum-=1.0
-actualHeal:=healPerSec
-if p.HP+actualHeal > p.MaxHP{actualHeal=p.MaxHP - p.HP}
-p.HP+=actualHeal
-if actualHeal > 0{e.store.AppendCombatEventLocked(domain.CombatEvent{ID: fmt.Sprintf("heal-%d-%s",now.UnixNano(),p.ID),AttackerID: p.ID,TargetID: p.ID,Damage: actualHeal,TargetHP: p.HP,IsKill: false,AttackType: "heal",X: p.X,Y: p.Y + 2.8,Z: p.Z,})}}} else{p.Timers.RegenTickAccum=0}}
-func (e *GameEngine) maintainDynamicPlantsLocked(){if !e.world.Cfg.InfiniteWorld{return}
-humans:=make([]*domain.Entity,0,8)
-livingHumans:=make([]*domain.Entity,0,8)
-for _,ent:=range e.store.Entities{if ent.IsAI{continue}
-humans=append(humans,ent)
-if !ent.IsDead{livingHumans=append(livingHumans,ent)}}
-if e.world.MaintainDynamicPlants(e.store.Foods,humans,livingHumans,&e.plantSeq){e.store.FoodsDirty=true}}
-```
-### `server_v2/internal/engine/weather.go` | 1796B | 2026-11-26 23:16:34
-```go
-package engine
-import ("fmt"
-"math/rand"
-"time"
-"dino-server-v2/internal/domain")
-func (e *GameEngine) stepWeatherLocked(dt float64){e.store.WeatherTimer-=dt
-if e.store.WeatherTimer > 0{return}
-prev:=e.store.Weather
-r:=rand.Float64()
-switch prev{case domain.WeatherClear:if r < 0.55{e.store.Weather=domain.WeatherFog
-e.store.WeatherTimer=65 + rand.Float64()*40} else{e.store.Weather=domain.WeatherRain
-e.store.WeatherTimer=70 + rand.Float64()*45}
-case domain.WeatherFog:if r < 0.50{e.store.Weather=domain.WeatherRain
-e.store.WeatherTimer=70 + rand.Float64()*45} else{e.store.Weather=domain.WeatherClear
-e.store.WeatherTimer=95 + rand.Float64()*50}
-case domain.WeatherRain:if r < 0.42{e.store.Weather=domain.WeatherStorm
-e.store.WeatherTimer=55 + rand.Float64()*35} else{e.store.Weather=domain.WeatherClear
-e.store.WeatherTimer=95 + rand.Float64()*55}
-default:e.store.Weather=domain.WeatherFog
-e.store.WeatherTimer=55 + rand.Float64()*35}
-if e.store.Weather==prev{return}
-msg:="☀️ Bầu trời đã quang đãng trở lại."
-switch e.store.Weather{case domain.WeatherFog:msg="🌫️ Sương mù dày đặc đang bao phủ khu rừng..."
-case domain.WeatherRain:msg="🌧️ Trời bắt đầu đổ mưa rào (giảm tụt khát)."
-case domain.WeatherStorm:msg="⛈️ Bão giông tiền sử kéo đến kèm sấm chớp!"}
-e.store.AppendChatLocked(domain.ChatMessage{ID: fmt.Sprintf("weather-%d",time.Now().UnixNano()),Sender: "ISLE",Text: msg,IsSystem: true,Timestamp: time.Now().UnixMilli(),})}
-```
-### `server_v2/internal/protocol/mapper.go` | 3448B | 2026-12-04 15:09:10
-```go
-package protocol
-import ("math"
-"dino-server-v2/internal/domain")
-func round2(v float64) float64{return math.Round(v*100) / 100}
-func round3(v float64) float64{return math.Round(v*1000) / 1000}
-func EntityToDTO(src *domain.Entity) *PlayerDTO{return &PlayerDTO{ID: src.ID,Name: src.Name,Model: src.Model,Diet: src.Diet,X: round2(src.X),Y: round2(src.Y),Z: round2(src.Z),Rotation: round3(src.Rotation),AnimState: src.AnimState,HP: src.HP,MaxHP: src.MaxHP,Hunger: round2(src.Hunger),Thirst: round2(src.Thirst),Growth: round3(src.Growth),BleedTimer: round2(src.BleedTimer),BoneBreakTimer: round2(src.BoneBreakTimer),SpecialCDLeft: round2(src.SpecialCDLeft),Kills: src.Kills,IsResting: src.IsResting,RestUnlockLeft: src.RestUnlockLeft,CombatTimerLeft: src.CombatTimerLeft,RegenRate: src.RegenRate,IsCrouching: src.IsCrouching,PackID: src.PackID,PackInviteFrom: src.PackInviteFrom,PackInviteName: src.PackInviteName,RespawnSeq: src.RespawnSeq,LastKilledBy: src.LastKilledBy,IsDead: src.IsDead,IsAI: src.IsAI,AIState: src.AI.State,}}
-func MapPlayersToDTO(entities map[string]*domain.Entity) map[string]*PlayerDTO{out:=make(map[string]*PlayerDTO,len(entities))
-for id,e:=range entities{out[id]=EntityToDTO(e)}
-return out}
-func FoodToDTO(f *domain.WorldFood) *WorldFoodDTO{return &WorldFoodDTO{ID: f.ID,Type: f.Type,X: round2(f.X),Z: round2(f.Z),Amount: f.Amount,MaxAmount: f.MaxAmount,}}
-func MapFoodsToDTO(foods map[string]*domain.WorldFood) map[string]*WorldFoodDTO{out:=make(map[string]*WorldFoodDTO,len(foods))
-for id,f:=range foods{out[id]=FoodToDTO(f)}
-return out}
-func BloodTrailToDTO(bt domain.BloodTrail) BloodTrailDTO{return BloodTrailDTO{ID: bt.ID,X: round2(bt.X),Z: round2(bt.Z),}}
-func MapBloodTrailsToDTO(trails []domain.BloodTrail) []BloodTrailDTO{if len(trails)==0{return nil}
-out:=make([]BloodTrailDTO,len(trails))
-for i,bt:=range trails{out[i]=BloodTrailToDTO(bt)}
-return out}
-func CombatEventToDTO(ev domain.CombatEvent) CombatEventDTO{return CombatEventDTO{ID: ev.ID,AttackerID: ev.AttackerID,TargetID: ev.TargetID,Damage: ev.Damage,TargetHP: ev.TargetHP,IsKill: ev.IsKill,AttackType: ev.AttackType,X: round2(ev.X),Y: round2(ev.Y),Z: round2(ev.Z),}}
-func MapCombatEventsToDTO(events []domain.CombatEvent) []CombatEventDTO{if len(events)==0{return nil}
-out:=make([]CombatEventDTO,len(events))
-for i,ev:=range events{out[i]=CombatEventToDTO(ev)}
-return out}
-func MapChatsToDTO(chats []domain.ChatMessage) []ChatMessageDTO{if len(chats)==0{return nil}
-out:=make([]ChatMessageDTO,len(chats))
-for i,c:=range chats{out[i]=ChatMessageDTO{ID: c.ID,Sender: c.Sender,Text: c.Text,IsSystem: c.IsSystem,Timestamp: c.Timestamp,}}
-return out}
-```
-### `server_v2/internal/protocol/messages.go` | 4771B | 2026-12-04 23:30:47
-```go
-package protocol
-import "encoding/json"
-type PlayerDTO struct{ID string `json:"id"`
-Name string `json:"name,omitempty"`
-Model string `json:"model,omitempty"`
-Diet string `json:"diet,omitempty"`
-X float64 `json:"x"`
-Y float64 `json:"y"`
-Z float64 `json:"z"`
-Rotation float64 `json:"rot"`
-AnimState string `json:"anim"`
-HP int `json:"hp"`
-MaxHP int `json:"maxHp"`
-Hunger float64 `json:"hunger"`
-Thirst float64 `json:"thirst"`
-Growth float64 `json:"growth"`
-BleedTimer float64 `json:"bleed,omitempty"`
-BoneBreakTimer float64 `json:"boneBreak,omitempty"`
-SpecialCDLeft float64 `json:"specialCd,omitempty"`
-Kills int `json:"kills,omitempty"`
-IsResting bool `json:"isResting,omitempty"`
-RestUnlockLeft float64 `json:"restUnlockLeft,omitempty"`
-CombatTimerLeft float64 `json:"combatTimerLeft,omitempty"`
-RegenRate int `json:"regenRate,omitempty"`
-IsCrouching bool `json:"isCrouching,omitempty"`
-PackID string `json:"packId,omitempty"`
-PackInviteFrom string `json:"packInviteFrom,omitempty"`
-PackInviteName string `json:"packInviteName,omitempty"`
-RespawnSeq int `json:"respawnSeq,omitempty"`
-LastKilledBy string `json:"lastKilledBy,omitempty"`
-IsDead bool `json:"isDead,omitempty"`
-IsAI bool `json:"isAi"`
-AIState string `json:"aiState,omitempty"`}
-type WorldFoodDTO struct{ID string `json:"id"`
-Type string `json:"type"`
-X float64 `json:"x"`
-Z float64 `json:"z"`
-Amount int `json:"amount"`
-MaxAmount int `json:"maxAmount"`}
-type BloodTrailDTO struct{ID string `json:"id"`
-X float64 `json:"x"`
-Z float64 `json:"z"`}
-type CombatEventDTO struct{ID string `json:"id"`
-AttackerID string `json:"attackerId"`
-TargetID string `json:"targetId"`
-Damage int `json:"damage"`
-TargetHP int `json:"targetHp"`
-IsKill bool `json:"isKill"`
-AttackType string `json:"attackType"`
-X float64 `json:"x"`
-Y float64 `json:"y"`
-Z float64 `json:"z"`}
-type ChatMessageDTO struct{ID string `json:"id"`
-Sender string `json:"sender"`
-Text string `json:"text"`
-IsSystem bool `json:"isSystem,omitempty"`
-Timestamp int64 `json:"ts"`}
-type InboundMessage struct{Type string `json:"type"`
-Payload json.RawMessage `json:"payload"`}
-type JoinPayload struct{Name string `json:"name"`
-Model string `json:"model,omitempty"`}
-type MovePayload struct{X float64 `json:"x"`
-Y float64 `json:"y,omitempty"`
-Z float64 `json:"z"`
-Rotation float64 `json:"rotation"`
-AnimState string `json:"animState"`}
-type AttackPayload struct{AttackType string `json:"attackType"`}
-type ChatPayload struct{Text string `json:"text"`}
-type CrouchPayload struct{Crouching bool `json:"crouching"`}
-type RoarPayload struct{CallType int `json:"callType"`}
-type PackPayload struct{TargetID string `json:"targetId"`}
-type OutboundMessage struct{Type string `json:"type"`
-ID string `json:"id,omitempty"`
-WorldSeed uint64 `json:"worldSeed,omitempty"`
-Players map[string]*PlayerDTO `json:"players,omitempty"`
-Foods map[string]*WorldFoodDTO `json:"foods,omitempty"`
-BloodTrails []BloodTrailDTO `json:"bloodTrails,omitempty"`
-Events []CombatEventDTO `json:"events,omitempty"`
-Chats []ChatMessageDTO `json:"chats,omitempty"`
-WorldTime float64 `json:"worldTime"`
-Weather string `json:"weather,omitempty"`
-Message string `json:"message,omitempty"`}
-// MarshalJSON giữ nguyên field type trên Go struct nhưng vẫn phát `{}` / `[]` khi non-nil rỗng
-// để client dọn trạng thái Foods / BloodTrails ngoài vùng AOI, còn nil vẫn được omit như cũ.
-func (m OutboundMessage) MarshalJSON() ([]byte,error){type outboundAlias OutboundMessage
-wire:=struct{outboundAlias
-Foods *map[string]*WorldFoodDTO `json:"foods,omitempty"`
-BloodTrails *[]BloodTrailDTO `json:"bloodTrails,omitempty"`}{outboundAlias: outboundAlias(m),}
-if m.Foods!=nil{foods:=m.Foods
-wire.Foods=&foods}
-if m.BloodTrails!=nil{trails:=m.BloodTrails
-wire.BloodTrails=&trails}
-return json.Marshal(wire)}
-```
-### `server_v2/internal/protocol/messages_test.go` | 1358B | 2026-12-04 15:09:10
-```go
-package protocol
-import ("encoding/json"
-"strings"
-"testing")
-func TestOutboundMessageMarshalEmptyVsNilAux(t *testing.T){omittedMsg:=OutboundMessage{Type: "SYNC",WorldTime: 0.5,}
-b1,err:=json.Marshal(omittedMsg)
-if err!=nil{t.Fatal(err)}
-s1:=string(b1)
-if strings.Contains(s1,`"foods"`)||strings.Contains(s1,`"bloodTrails"`){t.Fatalf("expected nil Foods/BloodTrails omitted, got %s",s1)}
-emptyClearedMsg:=OutboundMessage{Type: "SYNC",Foods: make(map[string]*WorldFoodDTO),BloodTrails: make([]BloodTrailDTO,0),WorldTime: 0.5,}
-b2,err:=json.Marshal(emptyClearedMsg)
-if err!=nil{t.Fatal(err)}
-s2:=string(b2)
-if !strings.Contains(s2,`"foods":{}`)||!strings.Contains(s2,`"bloodTrails":[]`){t.Fatalf("expected non-nil empty Foods/BloodTrails encoded as {}/[], got %s",s2)}
-var roundTrip OutboundMessage
-if err:=json.Unmarshal(b2,&roundTrip);err!=nil{t.Fatal(err)}
-if roundTrip.Foods==nil||len(roundTrip.Foods)!=0{t.Fatalf("expected empty non-nil Foods map on roundtrip, got %+v",roundTrip.Foods)}
-if roundTrip.BloodTrails==nil||len(roundTrip.BloodTrails)!=0{t.Fatalf("expected empty non-nil BloodTrails slice on roundtrip, got %+v",roundTrip.BloodTrails)}}
-```
-### `server_v2/internal/store/memory_store.go` | 7499B | 2026-12-04 23:30:47
-```go
-package store
-import ("sync"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/protocol")
-const (MaxBloodTrails=44
-AOIEntityRadius=225.0
-AOIEntityRadiusSq=AOIEntityRadius * AOIEntityRadius
-AOIAuxRadius=225.0
-AOIAuxRadiusSq=AOIAuxRadius * AOIAuxRadius
-AOIMoveRefresh=24.0
-AOIMoveRefreshSq=AOIMoveRefresh * AOIMoveRefresh
-AOICombatRadius=165.0
-AOICombatRadiusSq=AOICombatRadius * AOICombatRadius)
-type ViewerSyncState struct{LastFoodX float64
-LastFoodZ float64
-LastBloodX float64
-LastBloodZ float64
-LastFoodsVersion uint64
-LastBloodVersion uint64
-FoodInitialized bool
-BloodInitialized bool
-KnownEntities map[string]string}
-type MemoryStore struct{mu sync.RWMutex
-Entities map[string]*domain.Entity
-Foods map[string]*domain.WorldFood
-BloodTrails []domain.BloodTrail
-PendingCombatEvents []domain.CombatEvent
-PendingChats []domain.ChatMessage
-WorldTime float64
-Weather string
-WeatherTimer float64
-FoodsDirty bool
-BloodDirty bool
-FoodsVersion uint64
-BloodVersion uint64
-ViewerSync map[string]*ViewerSyncState}
-func NewMemoryStore(initialFoods map[string]*domain.WorldFood,defaultDay float64) *MemoryStore{if initialFoods==nil{initialFoods=make(map[string]*domain.WorldFood)}
-return &MemoryStore{Entities: make(map[string]*domain.Entity,64),Foods: initialFoods,BloodTrails: make([]domain.BloodTrail,0,MaxBloodTrails+4),PendingCombatEvents: make([]domain.CombatEvent,0,16),PendingChats: make([]domain.ChatMessage,0,8),WorldTime: defaultDay,Weather: domain.WeatherClear,WeatherTimer: 95.0,FoodsDirty: true,BloodDirty: true,ViewerSync: make(map[string]*ViewerSyncState,32),}}
-func (s *MemoryStore) Lock(){s.mu.Lock()}
-func (s *MemoryStore) Unlock(){s.mu.Unlock()}
-func (s *MemoryStore) RLock(){s.mu.RLock()}
-func (s *MemoryStore) RUnlock(){s.mu.RUnlock()}
-func (s *MemoryStore) AppendChatLocked(msg domain.ChatMessage){s.PendingChats=append(s.PendingChats,msg)}
-func (s *MemoryStore) AppendCombatEventLocked(evt domain.CombatEvent){s.PendingCombatEvents=append(s.PendingCombatEvents,evt)}
-func (s *MemoryStore) AddBloodTrailLocked(bt domain.BloodTrail){s.BloodTrails=append(s.BloodTrails,bt)
-if len(s.BloodTrails) > MaxBloodTrails{s.BloodTrails=s.BloodTrails[len(s.BloodTrails)-MaxBloodTrails:]}
-s.BloodDirty=true}
-func (s *MemoryStore) DeleteViewerStateLocked(viewerID string){delete(s.ViewerSync,viewerID)}
-func (s *MemoryStore) CommitAuxVersionsLocked(){if s.FoodsDirty{s.FoodsVersion++
-s.FoodsDirty=false}
-if s.BloodDirty{s.BloodVersion++
-s.BloodDirty=false}}
-func (s *MemoryStore) ClearPendingTickBuffersLocked(){s.PendingCombatEvents=s.PendingCombatEvents[:0]
-s.PendingChats=s.PendingChats[:0]}
-func (s *MemoryStore) StatusSummary() (entitiesCount,foodsCount int,worldTime float64,weather string){s.mu.RLock()
-defer s.mu.RUnlock()
-return len(s.Entities),len(s.Foods),s.WorldTime,s.Weather}
-func (s *MemoryStore) GetFullSnapshot() (map[string]*protocol.PlayerDTO,map[string]*protocol.WorldFoodDTO,[]protocol.BloodTrailDTO,float64,string,){s.mu.RLock()
-defer s.mu.RUnlock()
-return protocol.MapPlayersToDTO(s.Entities),protocol.MapFoodsToDTO(s.Foods),protocol.MapBloodTrailsToDTO(s.BloodTrails),s.WorldTime,s.Weather}
-// BuildClientSyncLocked tạo bản tin SYNC đã lọc AOI riêng cho một viewer mà không xóa Pending buffers dùng chung.
-func (s *MemoryStore) BuildClientSyncLocked(viewerID string,forceAux bool) protocol.OutboundMessage{viewer,hasViewer:=s.Entities[viewerID]
-vx,vz:=0.0,0.0
-if hasViewer{vx,vz=viewer.X,viewer.Z}
-// Không tạo ViewerSyncState khi viewer chưa JOIN hoặc vừa bị RemovePlayer (tránh leak bộ nhớ).
-var vs *ViewerSyncState
-needFoods:=forceAux||s.FoodsDirty
-needBlood:=forceAux||s.BloodDirty
-if hasViewer{vs=s.ViewerSync[viewerID]
-if vs==nil{vs=&ViewerSyncState{KnownEntities: make(map[string]string,32),}
-s.ViewerSync[viewerID]=vs} else if vs.KnownEntities==nil{vs.KnownEntities=make(map[string]string,32)}
-movedFood:=!vs.FoodInitialized||(vx-vs.LastFoodX)* (vx-vs.LastFoodX)+ (vz-vs.LastFoodZ)* (vz-vs.LastFoodZ) > AOIMoveRefreshSq
-needFoods=needFoods||vs.LastFoodsVersion!=s.FoodsVersion||movedFood
-movedBlood:=!vs.BloodInitialized||(vx-vs.LastBloodX)* (vx-vs.LastBloodX)+ (vz-vs.LastBloodZ)* (vz-vs.LastBloodZ) > AOIMoveRefreshSq
-needBlood=needBlood||vs.LastBloodVersion!=s.BloodVersion||movedBlood}
-pSnap:=make(map[string]*protocol.PlayerDTO,len(s.Entities))
-for id,e:=range s.Entities{if id!=viewerID&&e.IsAI{dx:=e.X - vx
-dz:=e.Z - vz
-if dx*dx+dz*dz > AOIEntityRadiusSq{continue}}
-dto:=protocol.EntityToDTO(e)
-if vs!=nil{sig:=e.Name + "|" + e.Model + "|" + e.Diet
-if !forceAux{if prevSig,known:=vs.KnownEntities[id];known&&prevSig==sig{dto.Name=""
-dto.Model=""
-dto.Diet=""} else{vs.KnownEntities[id]=sig}} else{vs.KnownEntities[id]=sig}}
-pSnap[id]=dto}
-if vs!=nil{for knownID:=range vs.KnownEntities{if _,ok:=pSnap[knownID];!ok{delete(vs.KnownEntities,knownID)}}}
-var fSnap map[string]*protocol.WorldFoodDTO
-if needFoods{fSnap=make(map[string]*protocol.WorldFoodDTO)
-for id,f:=range s.Foods{dx:=f.X - vx
-dz:=f.Z - vz
-if dx*dx+dz*dz<=AOIAuxRadiusSq{fSnap[id]=protocol.FoodToDTO(f)}}
-if vs!=nil{vs.LastFoodX=vx
-vs.LastFoodZ=vz
-vs.LastFoodsVersion=s.FoodsVersion
-vs.FoodInitialized=true}}
-var bSnap []protocol.BloodTrailDTO
-if needBlood{bSnap=make([]protocol.BloodTrailDTO,0)
-for _,bt:=range s.BloodTrails{dx:=bt.X - vx
-dz:=bt.Z - vz
-if dx*dx+dz*dz<=AOIAuxRadiusSq{bSnap=append(bSnap,protocol.BloodTrailToDTO(bt))}}
-if vs!=nil{vs.LastBloodX=vx
-vs.LastBloodZ=vz
-vs.LastBloodVersion=s.BloodVersion
-vs.BloodInitialized=true}}
-var events []protocol.CombatEventDTO
-if len(s.PendingCombatEvents) > 0{for _,ev:=range s.PendingCombatEvents{if ev.IsKill||ev.AttackerID==viewerID||ev.TargetID==viewerID{events=append(events,protocol.CombatEventToDTO(ev))
-continue}
-dx:=ev.X - vx
-dz:=ev.Z - vz
-if dx*dx+dz*dz<=AOICombatRadiusSq{events=append(events,protocol.CombatEventToDTO(ev))}}}
-var chats []protocol.ChatMessageDTO
-if len(s.PendingChats) > 0{chats=protocol.MapChatsToDTO(s.PendingChats)}
-return protocol.OutboundMessage{Type: "SYNC",Players: pSnap,Foods: fSnap,BloodTrails: bSnap,Events: events,Chats: chats,WorldTime: s.WorldTime,Weather: s.Weather,}}
-```
-### `server_v2/internal/store/memory_store_test.go` | 3422B | 2026-12-04 15:09:10
-```go
-package store
-import ("testing"
-"dino-server-v2/internal/domain")
-func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T){st:=NewMemoryStore(nil,0.4)
-st.Entities["p1"]=&domain.Entity{ID: "p1",X: 0,Z: 0,IsAI: false}
-st.Entities["p2"]=&domain.Entity{ID: "p2",X: 800,Z: 800,IsAI: false}
-st.Entities["bot-near"]=&domain.Entity{ID: "bot-near",X: 220,Z: 0,IsAI: true}
-st.Entities["bot-far"]=&domain.Entity{ID: "bot-far",X: 230,Z: 0,IsAI: true}
-st.Foods["f-near"]=&domain.WorldFood{ID: "f-near",Type: "plant",X: 200,Z: 0,Amount: 100,MaxAmount: 100}
-st.Foods["f-far"]=&domain.WorldFood{ID: "f-far",Type: "plant",X: 240,Z: 0,Amount: 100,MaxAmount: 100}
-st.BloodTrails=append(st.BloodTrails,domain.BloodTrail{ID: "b-near",X: 100,Z: 0,ExpiresAt: 9999999999},domain.BloodTrail{ID: "b-far",X: 300,Z: 0,ExpiresAt: 9999999999},)
-st.AppendCombatEventLocked(domain.CombatEvent{ID: "ev-far",AttackerID: "x",TargetID: "y",X: 170,Z: 0})
-st.AppendCombatEventLocked(domain.CombatEvent{ID: "ev-near",AttackerID: "x",TargetID: "y",X: 160,Z: 0})
-st.AppendCombatEventLocked(domain.CombatEvent{ID: "ev-kill",AttackerID: "x",TargetID: "y",X: 900,Z: 0,IsKill: true})
-st.AppendCombatEventLocked(domain.CombatEvent{ID: "ev-mine",AttackerID: "p1",TargetID: "y",X: 900,Z: 0})
-st.CommitAuxVersionsLocked()
-msg1:=st.BuildClientSyncLocked("p1",false)
-msg2:=st.BuildClientSyncLocked("p2",false)
-// Players: p1 + p2 (far human) + bot-near; bot-far excluded for p1
-if _,ok:=msg1.Players["p1"];!ok{t.Fatal("missing self")}
-if _,ok:=msg1.Players["p2"];!ok{t.Fatal("missing distant human")}
-if _,ok:=msg1.Players["bot-near"];!ok{t.Fatal("missing bot within 225m")}
-if _,ok:=msg1.Players["bot-far"];ok{t.Fatal("unexpected bot outside 225m")}
-// Both viewers got initial Foods/BloodTrails on first sync even after CommitAuxVersionsLocked
-if msg1.Foods==nil||len(msg1.Foods)!=1||msg1.Foods["f-near"]==nil{t.Fatalf("unexpected p1 foods: %+v",msg1.Foods)}
-if msg2.Foods==nil||len(msg2.Foods)!=0{t.Fatalf("expected non-nil empty foods for p2 out of range, got %+v",msg2.Foods)}
-if len(msg1.BloodTrails)!=1||msg1.BloodTrails[0].ID!="b-near"{t.Fatalf("unexpected p1 blood trails: %+v",msg1.BloodTrails)}
-if len(msg1.Events)!=3{t.Fatalf("expected 3 combat events (near/kill/mine), got %+v",msg1.Events)}
-// No movement or dirty -> nil aux on next tick
-st.ClearPendingTickBuffersLocked()
-msg1Next:=st.BuildClientSyncLocked("p1",false)
-if msg1Next.Foods!=nil||msg1Next.BloodTrails!=nil{t.Fatalf("expected omitted Foods/BloodTrails when clean and stationary, got foods=%+v blood=%+v",msg1Next.Foods,msg1Next.BloodTrails)}
-// Move > 24m -> triggers Foods & BloodTrails resend for p1 only
-st.Entities["p1"].X=25.0
-msg1Moved:=st.BuildClientSyncLocked("p1",false)
-if msg1Moved.Foods==nil||msg1Moved.BloodTrails==nil{t.Fatal("expected Foods/BloodTrails resend after moving >24m")}
-// Unjoined / already-removed viewer must NOT leak ViewerSync entry
-_=st.BuildClientSyncLocked("ghost-unjoined",false)
-if _,leaked:=st.ViewerSync["ghost-unjoined"];leaked{t.Fatal("expected no ViewerSync allocation for unjoined/removed viewer")}}
-```
-### `server_v2/internal/transport/client.go` | 2495B | 2026-12-04 23:33:34
-```go
-package transport
-import ("log"
-"sync"
-"time"
-"github.com/gorilla/websocket")
-const (writeWait=10 * time.Second
-pongWait=60 * time.Second
-pingPeriod=(pongWait * 9) / 10
-maxMessageSize=4096)
-type Client struct{Hub *Hub
-Conn *websocket.Conn
-Send chan []byte
-ID string
-Name string
-nameMu sync.RWMutex
-sendMu sync.Mutex
-closed bool}
-func (c *Client) SetName(name string){c.nameMu.Lock()
-c.Name=name
-c.nameMu.Unlock()}
-func (c *Client) GetName() string{c.nameMu.RLock()
-name:=c.Name
-c.nameMu.RUnlock()
-return name}
-func (c *Client) SendQueueLen() int{return len(c.Send)}
-func (c *Client) TrySend(msg []byte) bool{c.sendMu.Lock()
-defer c.sendMu.Unlock()
-if c.closed{return false}
-select{case c.Send<-msg:return true
-default:return false}}
-func (c *Client) IsClosed() bool{c.sendMu.Lock()
-closed:=c.closed
-c.sendMu.Unlock()
-return closed}
-func (c *Client) CloseSend(){c.sendMu.Lock()
-if !c.closed{c.closed=true
-close(c.Send)}
-c.sendMu.Unlock()}
-func (c *Client) ReadPump(){defer func(){c.Hub.Unregister(c)
-_=c.Conn.Close()}()
-c.Conn.SetReadLimit(maxMessageSize)
-_=c.Conn.SetReadDeadline(time.Now().Add(pongWait))
-c.Conn.SetPongHandler(func(string) error{_=c.Conn.SetReadDeadline(time.Now().Add(pongWait))
-return nil})
-sendFn:=func(b []byte) bool{return c.TrySend(b)}
-for{_,message,err:=c.Conn.ReadMessage()
-if err!=nil{if websocket.IsUnexpectedCloseError(err,websocket.CloseGoingAway,websocket.CloseAbnormalClosure){log.Printf("[Client %s] Read error: %v",c.ID,err)}
-break}
-c.Hub.handler.HandleMessage(c.ID,c.SetName,c.GetName,sendFn,message)}}
-func (c *Client) WritePump(){ticker:=time.NewTicker(pingPeriod)
-defer func(){ticker.Stop()
-_=c.Conn.Close()}()
-for{select{case message,ok:=<-c.Send:_=c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
-if !ok{_=c.Conn.WriteMessage(websocket.CloseMessage,[]byte{})
-return}
-if err:=c.Conn.WriteMessage(websocket.TextMessage,message);err!=nil{return}
-case<-ticker.C:_=c.Conn.SetWriteDeadline(time.Now().Add(writeWait))
-if err:=c.Conn.WriteMessage(websocket.PingMessage,nil);err!=nil{return}}}}
-```
-### `server_v2/internal/transport/hub.go` | 4360B | 2026-12-04 23:33:34
-```go
-package transport
-import ("context"
-"crypto/rand"
-"fmt"
-"log"
-"net/http"
-"sync"
-"sync/atomic"
-"github.com/gorilla/websocket")
-var upgrader=websocket.Upgrader{ReadBufferSize: 2048,WriteBufferSize: 4096,CheckOrigin: func(r *http.Request) bool{return true},}
-type MessageHandler interface{HandleMessage(clientID string,setName func(string),getName func() string,sendFn func([]byte) bool,rawMsg []byte)
-HandleDisconnect(clientID string)}
-func GenerateUUID() string{b:=make([]byte,16)
-_,_=rand.Read(b)
-b[6]=(b[6] & 0x0f) | 0x40
-b[8]=(b[8] & 0x3f) | 0x80
-return fmt.Sprintf("%x-%x-%x-%x-%x",b[0:4],b[4:6],b[6:8],b[8:10],b[10:])}
-type Hub struct{clients map[*Client]bool
-broadcast chan []byte
-register chan *Client
-unregister chan *Client
-handler MessageHandler
-mu sync.Mutex
-count atomic.Int32}
-func NewHub(handler MessageHandler) *Hub{return &Hub{clients: make(map[*Client]bool),broadcast: make(chan []byte,256),register: make(chan *Client,64),unregister: make(chan *Client,64),handler: handler,}}
-func (h *Hub) ClientCount() int{return int(h.count.Load())}
-func (h *Hub) Broadcast(msg []byte){if h.count.Load()==0{return}
-select{case h.broadcast<-msg:default:}}
-// ForEachClient duyệt qua snapshot các client đang kết nối mà không giữ khóa Hub lúc gọi callback.
-func (h *Hub) ForEachClient(fn func(clientID string,send func([]byte))){h.ForEachSyncClient(func(clientID string,_ func() int,send func([]byte)){fn(clientID,send)})}
-// ForEachSyncClient duyệt qua snapshot các client kèm hàm đọc độ dài hàng đợi gửi để chống dồn ứ SYNC.
-func (h *Hub) ForEachSyncClient(fn func(clientID string,queueLen func() int,send func([]byte))){h.mu.Lock()
-if len(h.clients)==0{h.mu.Unlock()
-return}
-snapshot:=make([]*Client,0,len(h.clients))
-for client:=range h.clients{snapshot=append(snapshot,client)}
-h.mu.Unlock()
-for _,client:=range snapshot{c:=client
-fn(c.ID,c.SendQueueLen,func(msg []byte){if !c.TrySend(msg)&&!c.IsClosed(){h.Unregister(c)}})}}
-func (h *Hub) Unregister(c *Client){select{case h.unregister<-c:default:}}
-func (h *Hub) Run(ctx context.Context){for{select{case<-ctx.Done():h.closeAllClients()
-return
-case client:=<-h.register:h.mu.Lock()
-h.clients[client]=true
-h.count.Store(int32(len(h.clients)))
-h.mu.Unlock()
-log.Printf("[Hub] Client connected: %s (online=%d)",client.ID,h.ClientCount())
-case client:=<-h.unregister:removed:=false
-h.mu.Lock()
-if _,ok:=h.clients[client];ok{delete(h.clients,client)
-h.count.Store(int32(len(h.clients)))
-removed=true}
-h.mu.Unlock()
-if removed{client.CloseSend()
-h.handler.HandleDisconnect(client.ID)
-log.Printf("[Hub] Client disconnected: %s (%s)",client.GetName(),client.ID)}
-case message:=<-h.broadcast:var dropped []*Client
-h.mu.Lock()
-for client:=range h.clients{if !client.TrySend(message){delete(h.clients,client)
-dropped=append(dropped,client)}}
-if len(dropped) > 0{h.count.Store(int32(len(h.clients)))}
-h.mu.Unlock()
-for _,client:=range dropped{client.CloseSend()
-_=client.Conn.Close()
-h.handler.HandleDisconnect(client.ID)
-log.Printf("[Hub] Dropped slow client: %s",client.ID)}}}}
-func (h *Hub) closeAllClients(){h.mu.Lock()
-all:=make([]*Client,0,len(h.clients))
-for c:=range h.clients{all=append(all,c)
-delete(h.clients,c)}
-h.count.Store(0)
-h.mu.Unlock()
-for _,c:=range all{c.CloseSend()
-_=c.Conn.Close()}}
-func ServeWs(hub *Hub,w http.ResponseWriter,r *http.Request){conn,err:=upgrader.Upgrade(w,r,nil)
-if err!=nil{log.Println("[ServeWs] Upgrade error:",err)
-return}
-client:=&Client{Hub: hub,Conn: conn,Send: make(chan []byte,256),ID: GenerateUUID(),}
-hub.register<-client
-go client.WritePump()
-go client.ReadPump()}
-```
-### `server_v2/internal/transport/router.go` | 3923B | 2026-12-04 23:09:25
-```go
-package transport
-import ("encoding/json"
-"log"
-"strings"
-"sync"
-"time"
-"unicode"
-"dino-server-v2/internal/engine"
-"dino-server-v2/internal/protocol")
-func sanitizePlayerName(raw string) string{trimmed:=strings.TrimSpace(raw)
-runes:=make([]rune,0,20)
-for _,r:=range trimmed{if r < 32||unicode.IsControl(r){continue}
-runes=append(runes,r)
-if len(runes)>=20{break}}
-name:=strings.TrimSpace(string(runes))
-if name==""{return "Wild Raptor"}
-return name}
-type WSRouter struct{engine *engine.GameEngine
-chatMu sync.Mutex
-lastChat map[string]time.Time}
-func NewWSRouter(eng *engine.GameEngine) *WSRouter{return &WSRouter{engine: eng,lastChat: make(map[string]time.Time),}}
-func (r *WSRouter) HandleMessage(clientID string,setName func(string),getName func() string,sendFn func([]byte) bool,rawMsg []byte,){var inbound protocol.InboundMessage
-if err:=json.Unmarshal(rawMsg,&inbound);err!=nil{return}
-switch inbound.Type{case "JOIN":if r.engine.HasPlayer(clientID){return}
-var payload protocol.JoinPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err!=nil{return}
-name:=sanitizePlayerName(payload.Name)
-if setName!=nil{setName(name)}
-modelType:=strings.TrimSpace(payload.Model)
-if modelType==""{modelType="trex"}
-initResp:=r.engine.AddPlayerAndBuildInit(clientID,name,modelType)
-if respBytes,err:=json.Marshal(initResp);err==nil{if !sendFn(respBytes){r.engine.RemovePlayer(clientID)
-return}}
-log.Printf("[Router] Player joined: %s (%s) model=%s",name,clientID,modelType)
-case "LEAVE":r.engine.RemovePlayer(clientID)
-r.chatMu.Lock()
-delete(r.lastChat,clientID)
-r.chatMu.Unlock()
-case "RESPAWN":r.engine.RespawnPlayer(clientID)
-case "MOVE":var payload protocol.MovePayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{r.engine.UpdatePlayerMove(clientID,payload.X,payload.Z,payload.Rotation,payload.AnimState)}
-case "ATTACK":var payload protocol.AttackPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{r.engine.ProcessPlayerAttack(clientID,payload.AttackType)}
-case "SPECIAL":r.engine.ProcessPlayerSpecial(clientID)
-case "INTERACT":r.engine.ProcessInteract(clientID)
-case "CHAT":now:=time.Now()
-r.chatMu.Lock()
-if prev,ok:=r.lastChat[clientID];ok&&now.Sub(prev) < 600*time.Millisecond{r.chatMu.Unlock()
-return}
-r.lastChat[clientID]=now
-r.chatMu.Unlock()
-var payload protocol.ChatPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{sender:=""
-if getName!=nil{sender=getName()}
-if sender==""{sender="Dino"}
-r.engine.AddChatMessage(sender,payload.Text,false)}
-case "REST":r.engine.ToggleRest(clientID)
-case "CROUCH":var payload protocol.CrouchPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{r.engine.SetCrouch(clientID,payload.Crouching)}
-case "ROAR":var payload protocol.RoarPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{r.engine.ProcessRoar(clientID,payload.CallType)}
-case "PACK_INVITE":var payload protocol.PackPayload
-if err:=json.Unmarshal(inbound.Payload,&payload);err==nil{r.engine.InviteToPack(clientID,payload.TargetID)}
-case "PACK_ACCEPT":r.engine.AcceptPackInvite(clientID)
-case "PACK_LEAVE":r.engine.LeavePack(clientID)}}
-func (r *WSRouter) HandleDisconnect(clientID string){r.engine.RemovePlayer(clientID)
-r.chatMu.Lock()
-delete(r.lastChat,clientID)
-r.chatMu.Unlock()}
-```
-### `server_v2/internal/transport/router_test.go` | 1800B | 2026-12-04 15:09:10
-```go
-package transport
-import ("encoding/json"
-"testing"
-"dino-server-v2/internal/config"
-"dino-server-v2/internal/domain"
-"dino-server-v2/internal/engine"
-"dino-server-v2/internal/protocol"
-"dino-server-v2/internal/store"
-"dino-server-v2/internal/world")
-func TestRouterJoinInitIncludesWorldSeed(t *testing.T){cfg:=config.ServerConfig{DefaultDay: 0.36}
-reg:=&config.Registry{Species: map[string]domain.SpeciesSpec{"trex":{ID: "trex",Name: "T-Rex",Diet: domain.DietCarnivore,BaseMaxHP: 150},},DefaultSpec: domain.SpeciesSpec{ID: "trex",Name: "T-Rex",Diet: domain.DietCarnivore,BaseMaxHP: 150},World: domain.WorldConfig{WorldSeed: 4242424242,ChunkSize: 64.0,InfiniteWorld: true,WaterLevel: -0.35,},}
-wld:=world.NewWorld(reg.World)
-st:=store.NewMemoryStore(nil,cfg.DefaultDay)
-eng:=engine.NewGameEngine(cfg,reg,wld,st,nil)
-router:=NewWSRouter(eng)
-clientName:=""
-var sent []byte
-joinMsg,err:=json.Marshal(map[string]any{"type": "JOIN","payload": map[string]string{"name": "Tester","model": "trex"},})
-if err!=nil{t.Fatal(err)}
-router.HandleMessage("cli-1",func(n string){clientName=n},func() string{return clientName},func(b []byte) bool{sent=append([]byte(nil),b...)
-return true},joinMsg,)
-if clientName!="Tester"{t.Fatalf("expected setName Tester, got %q",clientName)}
-var out protocol.OutboundMessage
-if err:=json.Unmarshal(sent,&out);err!=nil{t.Fatalf("invalid INIT json: %v",err)}
-if out.Type!="INIT"||out.WorldSeed!=4242424242{t.Fatalf("expected INIT with WorldSeed=4242424242, got type=%q worldSeed=%d",out.Type,out.WorldSeed)}}
-```
-### `server_v2/internal/transport/static.go` | 6342B | 2026-12-04 23:20:41
-```go
-package transport
-import ("compress/gzip"
-"encoding/json"
-"fmt"
-"mime"
-"net/http"
-"os"
-"path"
-"strings")
-const (immutableCacheControl="public, max-age=31536000, immutable"
-maxGzipAssetSize=15 * 1024 * 1024)
-func init(){_=mime.AddExtensionType(".wasm","application/wasm")
-_=mime.AddExtensionType(".glb","model/gltf-binary")
-_=mime.AddExtensionType(".ktx2","image/ktx2")
-_=mime.AddExtensionType(".js","application/javascript; charset=utf-8")
-_=mime.AddExtensionType(".mjs","application/javascript; charset=utf-8")}
-// noDirFS wraps an http.FileSystem and blocks directory listing.
-type noDirFS struct{root http.FileSystem}
-func (fs noDirFS) Open(name string) (http.File,error){f,err:=fs.root.Open(name)
-if err!=nil{return nil,err}
-info,err:=f.Stat()
-if err!=nil{_=f.Close()
-return nil,err}
-if info.IsDir(){_=f.Close()
-return nil,os.ErrPermission}
-return f,nil}
-// RegisterStaticRoutes mounts public 3D assets (/models/, /textures/, /basis/)
-// and the Vite frontend SPA (/) onto mux.
-func RegisterStaticRoutes(mux *http.ServeMux,publicDir,webDistDir string){publicHandler:=newPublicAssetHandler(publicDir)
-mux.Handle("/models/",publicHandler)
-mux.Handle("/textures/",publicHandler)
-mux.Handle("/basis/",publicHandler)
-mux.Handle("/",newWebDistHandler(webDistDir))}
-func newPublicAssetHandler(publicDir string) http.Handler{if !dirExists(publicDir){return http.NotFoundHandler()}
-fs:=noDirFS{root: http.Dir(publicDir)}
-fileServer:=http.FileServer(fs)
-return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){w.Header().Set("Access-Control-Allow-Origin","*")
-if r.Method==http.MethodOptions{w.Header().Set("Access-Control-Allow-Methods","GET, HEAD, OPTIONS")
-w.WriteHeader(http.StatusNoContent)
-return}
-cleanPath:=sanitizeURLPath(r.URL.Path)
-var gzipSize int64
-if f,info,ok:=openRegularFile(fs,cleanPath);ok{_=f.Close()
-gzipSize=info.Size()
-w.Header().Set("Cache-Control",immutableCacheControl)
-w.Header().Set("ETag",buildETag(info))}
-if shouldGzipAsset(cleanPath,gzipSize,r){gzw:=&gzipAssetResponseWriter{ResponseWriter: w}
-defer gzw.Close()
-fileServer.ServeHTTP(gzw,r)
-return}
-fileServer.ServeHTTP(w,r)})}
-func shouldGzipAsset(cleanPath string,size int64,r *http.Request) bool{if r.Method!=http.MethodGet||size<=0||size>=maxGzipAssetSize{return false}
-if r.Header.Get("Range")!=""{return false}
-if !strings.Contains(r.Header.Get("Accept-Encoding"),"gzip"){return false}
-ext:=strings.ToLower(path.Ext(cleanPath))
-return ext==".glb"||ext==".wasm"}
-type gzipAssetResponseWriter struct{http.ResponseWriter
-gw *gzip.Writer
-wroteHeader bool
-bypass bool}
-func (g *gzipAssetResponseWriter) WriteHeader(statusCode int){if g.wroteHeader{return}
-g.wroteHeader=true
-if statusCode!=http.StatusOK{g.bypass=true
-g.ResponseWriter.WriteHeader(statusCode)
-return}
-g.Header().Del("Content-Length")
-g.Header().Set("Content-Encoding","gzip")
-g.Header().Add("Vary","Accept-Encoding")
-g.ResponseWriter.WriteHeader(statusCode)}
-func (g *gzipAssetResponseWriter) Write(p []byte) (int,error){if !g.wroteHeader{g.WriteHeader(http.StatusOK)}
-if g.bypass{return g.ResponseWriter.Write(p)}
-if g.gw==nil{g.gw=gzip.NewWriter(g.ResponseWriter)}
-return g.gw.Write(p)}
-func (g *gzipAssetResponseWriter) Close(){if g.gw!=nil{_=g.gw.Close()
-g.gw=nil}}
-func newWebDistHandler(webDistDir string) http.Handler{return http.HandlerFunc(func(w http.ResponseWriter,r *http.Request){cleanPath:=sanitizeURLPath(r.URL.Path)
-if isReservedPrefix(cleanPath){http.NotFound(w,r)
-return}
-if !dirExists(webDistDir){writeDistNotBuiltJSON(w,webDistDir)
-return}
-distFS:=noDirFS{root: http.Dir(webDistDir)}
-idxFile,idxInfo,hasIndex:=openRegularFile(distFS,"/index.html")
-if !hasIndex{writeDistNotBuiltJSON(w,webDistDir)
-return}
-if cleanPath!="/"&&cleanPath!="/index.html"{if f,info,ok:=openRegularFile(distFS,cleanPath);ok{_=idxFile.Close()
-cacheControl:="no-cache"
-if strings.HasPrefix(cleanPath,"/assets/"){cacheControl=immutableCacheControl}
-serveRegularFile(w,r,f,info,cacheControl)
-return}}
-serveRegularFile(w,r,idxFile,idxInfo,"no-cache")})}
-func serveRegularFile(w http.ResponseWriter,r *http.Request,f http.File,info os.FileInfo,cacheControl string){defer f.Close()
-w.Header().Set("Cache-Control",cacheControl)
-w.Header().Set("ETag",buildETag(info))
-http.ServeContent(w,r,info.Name(),info.ModTime(),f)}
-func writeDistNotBuiltJSON(w http.ResponseWriter,webDistDir string){w.Header().Set("Content-Type","application/json; charset=utf-8")
-w.Header().Set("Cache-Control","no-store")
-w.Header().Set("Access-Control-Allow-Origin","*")
-w.WriteHeader(http.StatusOK)
-_=json.NewEncoder(w).Encode(map[string]string{"status": "not_built","message": "Frontend production build (WebDistDir) not found.","hint": "Run: cd client_v2/web && npm run build","webDistDir": webDistDir,"apiStatus": "/api/status","wsEndpoint": "/ws",})}
-func sanitizeURLPath(raw string) string{normalized:=strings.ReplaceAll(raw,"\\","/")
-if !strings.HasPrefix(normalized,"/"){normalized="/" + normalized}
-return path.Clean(normalized)}
-func isReservedPrefix(cleanPath string) bool{for _,p:=range []string{"/ws","/api","/models","/textures","/basis"}{if cleanPath==p||strings.HasPrefix(cleanPath,p+"/"){return true}}
-return false}
-func dirExists(dir string) bool{if dir==""{return false}
-st,err:=os.Stat(dir)
-return err==nil&&st.IsDir()}
-func openRegularFile(fs http.FileSystem,cleanPath string) (http.File,os.FileInfo,bool){f,err:=fs.Open(cleanPath)
-if err!=nil{return nil,nil,false}
-info,err:=f.Stat()
-if err!=nil||info.IsDir(){_=f.Close()
-return nil,nil,false}
-return f,info,true}
-func buildETag(info os.FileInfo) string{return fmt.Sprintf(`"%x-%x"`,info.ModTime().UnixNano(),info.Size())}
-```
-### `server_v2/internal/transport/static_test.go` | 5621B | 2026-12-04 00:21:46
-```go
-package transport
-import ("encoding/json"
-"net/http"
-"net/http/httptest"
-"os"
-"path/filepath"
-"strings"
-"testing")
-func setupStaticTestDirs(t *testing.T) (string,string){t.Helper()
-tmp:=t.TempDir()
-pubDir:=filepath.Join(tmp,"public")
-distDir:=filepath.Join(tmp,"dist")
-files:=map[string]string{filepath.Join(pubDir,"models","dino","trex.glb"): "glTF-binary-payload-0123456789",filepath.Join(pubDir,"textures","ground.ktx2"): "ktx2-payload",filepath.Join(pubDir,"basis","basis_transcoder.wasm"): "wasm-payload",filepath.Join(pubDir,"basis","basis_transcoder.js"): "console.log('basis');",filepath.Join(pubDir,"basis","helper.mjs"): "export const x = 1;",filepath.Join(distDir,"index.html"): "<!doctype html><html><body>Dino</body></html>",filepath.Join(distDir,"assets","index-hash123.js"): "console.log('app');",}
-for p,content:=range files{if err:=os.MkdirAll(filepath.Dir(p),0o755);err!=nil{t.Fatal(err)}
-if err:=os.WriteFile(p,[]byte(content),0o644);err!=nil{t.Fatal(err)}}
-return pubDir,distDir}
-func TestStaticPublicAssetsHeadersRangeAndDirBlock(t *testing.T){pubDir,distDir:=setupStaticTestDirs(t)
-mux:=http.NewServeMux()
-RegisterStaticRoutes(mux,pubDir,distDir)
-cases:=[]struct{path string
-wantCT string
-wantImmutable bool}{{"/models/dino/trex.glb","model/gltf-binary",true},{"/textures/ground.ktx2","image/ktx2",true},{"/basis/basis_transcoder.wasm","application/wasm",true},{"/basis/basis_transcoder.js","application/javascript; charset=utf-8",true},{"/basis/helper.mjs","application/javascript; charset=utf-8",true},}
-for _,tc:=range cases{req:=httptest.NewRequest(http.MethodGet,tc.path,nil)
-rec:=httptest.NewRecorder()
-mux.ServeHTTP(rec,req)
-if rec.Code!=http.StatusOK{t.Fatalf("%s: expected 200, got %d",tc.path,rec.Code)}
-if got:=rec.Header().Get("Content-Type");got!=tc.wantCT{t.Fatalf("%s: expected Content-Type %q, got %q",tc.path,tc.wantCT,got)}
-if got:=rec.Header().Get("Cache-Control");tc.wantImmutable&&got!=immutableCacheControl{t.Fatalf("%s: expected Cache-Control %q, got %q",tc.path,immutableCacheControl,got)}
-if got:=rec.Header().Get("Access-Control-Allow-Origin");got!="*"{t.Fatalf("%s: expected ACAO *, got %q",tc.path,got)}
-if rec.Header().Get("ETag")==""{t.Fatalf("%s: expected non-empty ETag",tc.path)}}
-// Range request test
-rangeReq:=httptest.NewRequest(http.MethodGet,"/models/dino/trex.glb",nil)
-rangeReq.Header.Set("Range","bytes=0-3")
-rangeRec:=httptest.NewRecorder()
-mux.ServeHTTP(rangeRec,rangeReq)
-if rangeRec.Code!=http.StatusPartialContent||rangeRec.Body.String()!="glTF"{t.Fatalf("range failed: code=%d body=%q",rangeRec.Code,rangeRec.Body.String())}
-// Block directory listing
-for _,dirPath:=range []string{"/models/","/models/dino/","/textures/","/basis/"}{req:=httptest.NewRequest(http.MethodGet,dirPath,nil)
-rec:=httptest.NewRecorder()
-mux.ServeHTTP(rec,req)
-if rec.Code==http.StatusOK||strings.Contains(rec.Body.String(),"trex.glb"){t.Fatalf("%s: expected directory listing blocked, got code=%d",dirPath,rec.Code)}}}
-func TestStaticWebDistCacheSPAAndMissingDist(t *testing.T){pubDir,distDir:=setupStaticTestDirs(t)
-mux:=http.NewServeMux()
-mux.HandleFunc("/api/status",func(w http.ResponseWriter,r *http.Request){_,_=w.Write([]byte(`{"status":"ok"}`))})
-RegisterStaticRoutes(mux,pubDir,distDir)
-// Root index.html -> no-cache
-rec:=httptest.NewRecorder()
-mux.ServeHTTP(rec,httptest.NewRequest(http.MethodGet,"/",nil))
-if rec.Code!=http.StatusOK||rec.Header().Get("Cache-Control")!="no-cache"{t.Fatalf("/: code=%d cache=%q",rec.Code,rec.Header().Get("Cache-Control"))}
-// Hashed asset -> immutable
-assetRec:=httptest.NewRecorder()
-mux.ServeHTTP(assetRec,httptest.NewRequest(http.MethodGet,"/assets/index-hash123.js",nil))
-if assetRec.Code!=http.StatusOK||assetRec.Header().Get("Cache-Control")!=immutableCacheControl{t.Fatalf("/assets: code=%d cache=%q",assetRec.Code,assetRec.Header().Get("Cache-Control"))}
-// SPA fallback
-spaRec:=httptest.NewRecorder()
-mux.ServeHTTP(spaRec,httptest.NewRequest(http.MethodGet,"/lobby/room1",nil))
-if spaRec.Code!=http.StatusOK||!strings.Contains(spaRec.Body.String(),"Dino"){t.Fatalf("SPA fallback failed: code=%d body=%q",spaRec.Code,spaRec.Body.String())}
-// Reserved paths must not fallback to index.html
-for _,p:=range []string{"/ws","/api/unknown","/models/missing.glb"}{rRec:=httptest.NewRecorder()
-mux.ServeHTTP(rRec,httptest.NewRequest(http.MethodGet,p,nil))
-if rRec.Code!=http.StatusNotFound{t.Fatalf("%s: expected 404, got %d",p,rRec.Code)}}
-// Missing WebDistDir returns status JSON with npm run build hint
-missingMux:=http.NewServeMux()
-RegisterStaticRoutes(missingMux,pubDir,filepath.Join(t.TempDir(),"does-not-exist"))
-mRec:=httptest.NewRecorder()
-missingMux.ServeHTTP(mRec,httptest.NewRequest(http.MethodGet,"/",nil))
-if mRec.Code!=http.StatusOK{t.Fatalf("missing dist expected 200 JSON, got %d",mRec.Code)}
-var payload map[string]string
-if err:=json.Unmarshal(mRec.Body.Bytes(),&payload);err!=nil{t.Fatalf("invalid JSON: %v",err)}
-if !strings.Contains(payload["hint"],"npm run build"){t.Fatalf("expected npm run build hint, got %+v",payload)}}
-```
-### `server_v2/internal/world/biome.go` | 5173B | 2026-12-04 01:17:07
-```go
-package world
-import "math"
-type BiomeId uint8
-const (BiomePlains BiomeId=0
-BiomePineForest BiomeId=1
-BiomeSwamp BiomeId=2
-BiomeDesert BiomeId=3
-BiomeHighlands BiomeId=4)
-type BiomeSample struct{ID BiomeId
-Weights [4]float32 // [Grass/Plains, Forest/Mud, Sand/Desert, Rock/Highlands]
-Color [3]float32}
-type biomeEval struct{sample BiomeSample
-continentalness float64
-rawWeights [5]float64}
-var biomePalette=[5][3]float32{{0.48,0.67,0.38}, // Plains
-{0.32,0.52,0.33}, // PineForest
-{0.33,0.43,0.27}, // Swamp
-{0.82,0.71,0.46}, // Desert
-{0.52,0.55,0.58}, // Highlands
-}
-func evaluateBiome(x,z float64,seed uint64) biomeEval{distOrigin:=math.Sqrt(x*x + z*z)
-rawC:=Fbm2D(x*0.0012,z*0.0012,seed^0x243f6a8885a308d3,3,2.0,0.5)
-t:=Fbm2D(x*0.00095+19.7,z*0.00095-13.3,seed^0x13198a2e03707344,3,2.0,0.5)
-m:=Fbm2D(x*0.00105-29.1,z*0.00105+23.9,seed^0xa4093822299f31d0,3,2.0,0.5)
-c:=rawC
-if distOrigin < 200.0{originBlend:=1.0 - Smoothstep(45.0,200.0,distOrigin)
-safeC:=Clamp(rawC,-0.06,0.14)
-c=rawC* (1.0-originBlend) + safeC*originBlend}
-sHigh:=Smoothstep(0.12,0.32,c) * 1.85
-lowland:=1.0 - Smoothstep(0.14,0.34,c)
-sSwamp:=(1.0 - Smoothstep(-0.02,0.16,c)) * Smoothstep(-0.04,0.16,m) * lowland * 1.35
-sDesert:=Smoothstep(-0.02,0.18,t) * (1.0 - Smoothstep(-0.14,0.08,m)) * lowland * 1.35
-sForest:=(1.0 - Smoothstep(0.02,0.24,t)) * Smoothstep(-0.12,0.12,m) * lowland * 1.25
-tAbs:=t
-if tAbs < 0.0{tAbs=-tAbs}
-mAbs:=m
-if mAbs < 0.0{mAbs=-mAbs}
-sPlains:=(0.32 + 0.36* (1.0-Clamp01(tAbs*1.5))* (1.0-Clamp01(mAbs*1.5))) * lowland
-raw:=[5]float64{sPlains * sPlains,sForest * sForest,sSwamp * sSwamp,sDesert * sDesert,sHigh * sHigh,}
-sum:=raw[0] + raw[1] + raw[2] + raw[3] + raw[4]
-var bw [5]float64
-if sum<=1e-12{bw[0]=1.0} else{inv:=1.0 / sum
-for i:=0;i < 5;i++{bw[i]=raw[i] * inv}}
-bestIdx:=0
-bestW:=bw[0]
-for i:=1;i < 5;i++{if bw[i] > bestW{bestW=bw[i]
-bestIdx=i}}
-w0:=float32(bw[0] + 0.30*bw[1])
-w1:=float32(0.70*bw[1] + bw[2])
-w2:=float32(bw[3])
-w3:=float32(bw[4])
-wSum:=w0 + w1 + w2 + w3
-if wSum > 0.0{invW:=1.0 / wSum
-w0*=invW
-w1*=invW
-w2*=invW
-w3*=invW} else{w0=1.0}
-var col [3]float32
-for i:=0;i < 5;i++{wi:=float32(bw[i])
-col[0]+=biomePalette[i][0] * wi
-col[1]+=biomePalette[i][1] * wi
-col[2]+=biomePalette[i][2] * wi}
-return biomeEval{sample: BiomeSample{ID: BiomeId(bestIdx),Weights: [4]float32{w0,w1,w2,w3},Color: col,},continentalness: c,rawWeights: bw,}}
-func SampleBiomeSeeded(x,z float64,seed uint64) BiomeSample{return evaluateBiome(x,z,seed).sample}
-// GetTerrainHeightSeeded sinh độ cao địa hình vô hạn đồng bộ tuyệt đối Go <-> Rust.
-func GetTerrainHeightSeeded(x,z float64,seed uint64,waterLevel float64) float64{ev:=evaluateBiome(x,z,seed)
-c:=ev.continentalness
-bw:=ev.rawWeights
-distOrigin:=math.Sqrt(x*x + z*z)
-seaBlend:=1.0 - Smoothstep(-0.38,-0.14,c)
-landRise:=Smoothstep(-0.14,0.25,c) * 7.5
-highRise:=Smoothstep(0.18,0.55,c) * 20.0
-contH:=0.9 - seaBlend*6.5 + landRise + highRise
-rNoise:=Fbm2D(x*0.0016+7.1,z*0.0016-4.9,seed^0x517cc1b727220a95,2,2.0,0.5)
-if rNoise < 0.0{rNoise=-rNoise}
-riverFadeOrigin:=Smoothstep(45.0,90.0,distOrigin)
-riverFactor:=(1.0 - Smoothstep(0.015,0.068,rNoise)) * (1.0 - Smoothstep(0.14,0.28,c)) * riverFadeOrigin
-if riverFactor > 0.0{riverBed:=waterLevel - 1.65
-if contH > riverBed{contH=contH* (1.0-riverFactor) + riverBed*riverFactor}}
-detail:=Fbm2D(x*0.014,z*0.014,seed^0x9b05688c2b3e6c1f,3,2.0,0.5)
-micro:=Noise2D(x*0.045,z*0.045,seed^0x1f83d9abfb41bd6b)
-ridge:=Ridged2D(x*0.0085,z*0.0085,seed^0x5be0cd19137e2179,3,2.0,0.5)
-relief:=bw[0]* (detail*1.6+micro*0.25) + bw[1]* (detail*4.8+ridge*3.2+micro*0.45) + bw[2]* (detail*1.35+micro*0.35) + bw[3]* (detail*3.8+ridge*4.5+micro*0.30) + bw[4]* (detail*6.0+ridge*24.0+micro*0.80)
-swampWeight:=bw[2]
-baseH:=contH* (1.0-swampWeight*0.60) + (waterLevel+0.15)*swampWeight*0.60
-dampen:=0.50 + 0.50*Smoothstep(-2.0,0.5,baseH)
-h:=baseH + relief*dampen* (1.0-riverFactor*0.75)
-if distOrigin < 45.0{tSpawn:=Clamp01(distOrigin / 45.0)
-sSpawn:=tSpawn * tSpawn * (3.0 - 2.0*tSpawn)
-h=0.8* (1.0-sSpawn) + h*sSpawn}
-return h}
-func IsUnderWaterSeeded(x,z float64,seed uint64,waterLevel float64) bool{return GetTerrainHeightSeeded(x,z,seed,waterLevel) < waterLevel-0.05}
-func IsNearWaterSeeded(x,z float64,seed uint64,waterLevel float64) bool{return GetTerrainHeightSeeded(x,z,seed,waterLevel) < waterLevel||GetTerrainHeightSeeded(x+5.0,z,seed,waterLevel) < waterLevel||GetTerrainHeightSeeded(x-5.0,z,seed,waterLevel) < waterLevel||GetTerrainHeightSeeded(x,z+5.0,seed,waterLevel) < waterLevel||GetTerrainHeightSeeded(x,z-5.0,seed,waterLevel) < waterLevel}
-```
-### `server_v2/internal/world/chunk_props.go` | 8700B | 2026-12-04 23:00:25
-```go
-package world
-import ("math"
-"dino-server-v2/internal/domain")
-const chunkSubGrid=8
-type RockObstacle struct{X float64
-Z float64
-Radius float64
-BaseY float64
-TopY float64
-GroundY float64
-IsTree bool}
-type chunkFootprint struct{hCenter float64
-hMin float64
-hMax float64}
-var (spruceScales=[5]float64{0.95,1.45,2.25,3.20,4.25}
-pineScales=[4]float64{3.2,5.8,9.4,13.0}
-spruceTrunks=[3][3]float64{{0.0,0.0,0.38},{-0.48,3.145,0.30},{0.0,5.07,0.17},}
-pineTrunks=[3][3]float64{{-0.956,-0.014,0.08},{0.044,-0.024,0.08},{1.039,-0.024,0.08},})
-func sampleTerrainMesh4m(x,z float64,seed uint64,waterLevel,chunkSize float64) float64{cs:=chunkSize
-if cs<=0{cs=64.0}
-cell:=cs / 16.0
-gx:=math.Floor(x / cell)
-gz:=math.Floor(z / cell)
-u:=x/cell - gx
-v:=z/cell - gz
-x0:=gx * cell
-x1:=x0 + cell
-z0:=gz * cell
-z1:=z0 + cell
-hD:=GetTerrainHeightSeeded(x1,z0,seed,waterLevel)
-hB:=GetTerrainHeightSeeded(x0,z1,seed,waterLevel)
-if u+v<=1.0{hA:=GetTerrainHeightSeeded(x0,z0,seed,waterLevel)
-return hA + u* (hD-hA) + v* (hB-hA)}
-hC:=GetTerrainHeightSeeded(x1,z1,seed,waterLevel)
-return hC + (1.0-u)* (hB-hC) + (1.0-v)* (hD-hC)}
-func validateAndAppendTreeTrunks(obstacles []RockObstacle,x,z,scale,maxY,maxSpread float64,isSwamp bool,cfg domain.WorldConfig,r2,r3,r4 uint64,trunks [3][3]float64,) []RockObstacle{yaw:=float64(float32(HashToFloat01(r2) * 2.0 * math.Pi))
-pitch:=float64(float32(int(r3%5)-2) * 0.01)
-roll:=float64(float32(int(r4%3)-1) * 0.01)
-sY,cY:=math.Sincos(yaw)
-sX,cX:=math.Sincos(pitch)
-sZ,cZ:=math.Sincos(roll)
-m0:=(cY*cZ + sY*sX*sZ) * scale
-m2:=(-sY*cZ + cY*sX*sZ) * scale
-m8:=(sY * cX) * scale
-m10:=(cY * cX) * scale
-waterClearance:=cfg.WaterLevel + 0.22
-if isSwamp{waterClearance=cfg.WaterLevel + 0.05}
-minAll:=math.Inf(1)
-maxEff:=math.Inf(-1)
-var trunkCoords [3][3]float64
-for idx,t:=range trunks{tx:=x + t[0]*m0 + t[1]*m8
-tz:=z + t[0]*m2 + t[1]*m10
-hRaw:=GetTerrainHeightSeeded(tx,tz,cfg.WorldSeed,cfg.WaterLevel)
-hMesh:=sampleTerrainMesh4m(tx,tz,cfg.WorldSeed,cfg.WaterLevel,cfg.ChunkSize)
-hEff:=math.Min(hRaw,hMesh)
-h1:=sampleTerrainMesh4m(tx-1.2,tz,cfg.WorldSeed,cfg.WaterLevel,cfg.ChunkSize)
-h2:=sampleTerrainMesh4m(tx+1.2,tz,cfg.WorldSeed,cfg.WaterLevel,cfg.ChunkSize)
-h3:=sampleTerrainMesh4m(tx,tz-1.2,cfg.WorldSeed,cfg.WaterLevel,cfg.ChunkSize)
-h4:=sampleTerrainMesh4m(tx,tz+1.2,cfg.WorldSeed,cfg.WaterLevel,cfg.ChunkSize)
-trunkMinH:=math.Min(hEff,math.Min(math.Min(h1,h2),math.Min(h3,h4)))
-if trunkMinH < waterClearance||hEff > maxY{return obstacles}
-if !isSwamp{if IsUnderWaterSeeded(tx-2.5,tz,cfg.WorldSeed,cfg.WaterLevel)||IsUnderWaterSeeded(tx+2.5,tz,cfg.WorldSeed,cfg.WaterLevel)||IsUnderWaterSeeded(tx,tz-2.5,cfg.WorldSeed,cfg.WaterLevel)||IsUnderWaterSeeded(tx,tz+2.5,cfg.WorldSeed,cfg.WaterLevel){return obstacles}}
-if trunkMinH < minAll{minAll=trunkMinH}
-if hEff > maxEff{maxEff=hEff}
-r:=t[2] * scale
-if r < 0.22{r=0.22}
-trunkCoords[idx]=[3]float64{tx,tz,r}}
-if maxEff-minAll > maxSpread{return obstacles}
-for _,tc:=range trunkCoords{obstacles=append(obstacles,RockObstacle{X: tc[0],Z: tc[1],Radius: tc[2],BaseY: minAll,TopY: minAll + 25.0,GroundY: minAll,IsTree: true,})}
-return obstacles}
-func sampleChunkFootprint(x,z,r float64,seed uint64,waterLevel float64) chunkFootprint{if r < 0.6{r=0.6}
-hc:=GetTerrainHeightSeeded(x,z,seed,waterLevel)
-hl:=GetTerrainHeightSeeded(x-r,z,seed,waterLevel)
-hr:=GetTerrainHeightSeeded(x+r,z,seed,waterLevel)
-hd:=GetTerrainHeightSeeded(x,z-r,seed,waterLevel)
-hu:=GetTerrainHeightSeeded(x,z+r,seed,waterLevel)
-minH:=hc
-if hl < minH{minH=hl}
-if hr < minH{minH=hr}
-if hd < minH{minH=hd}
-if hu < minH{minH=hu}
-maxH:=hc
-if hl > maxH{maxH=hl}
-if hr > maxH{maxH=hr}
-if hd > maxH{maxH=hd}
-if hu > maxH{maxH=hu}
-return chunkFootprint{hCenter: hc,hMin: minH,hMax: maxH}}
-func biomePropProbs(b BiomeId) (rockProb,spruceProb,pineProb float64){switch b{case BiomePineForest:return 0.07,0.16,0.12
-case BiomeSwamp:return 0.03,0.04,0.06
-case BiomeDesert:return 0.17,0.00,0.008
-case BiomeHighlands:return 0.21,0.05,0.03
-default: // BiomePlains
-return 0.05,0.03,0.02}}
-// GenerateChunkObstacles sinh vật cản đá & cây xác định 100% cho chunk (cx, cz), khớp tuyệt đối với Rust WASM.
-func GenerateChunkObstacles(cx,cz int64,cfg domain.WorldConfig) []RockObstacle{chunkSize:=cfg.ChunkSize
-if chunkSize<=0{chunkSize=64.0}
-cellSize:=chunkSize / float64(chunkSubGrid)
-originX:=float64(cx) * chunkSize
-originZ:=float64(cz) * chunkSize
-chunkSeed:=Hash2D(cx,cz,cfg.WorldSeed)
-obstacles:=make([]RockObstacle,0,16)
-for gz:=0;gz < chunkSubGrid;gz++{for gx:=0;gx < chunkSubGrid;gx++{cellSeed:=Hash2D(int64(gx),int64(gz),chunkSeed)
-jx:=HashToFloat01(SplitMix64(cellSeed ^ 0x1111111111111111))
-jz:=HashToFloat01(SplitMix64(cellSeed ^ 0x2222222222222222))
-x:=originX + (float64(gx)+0.12+jx*0.76)*cellSize
-z:=originZ + (float64(gz)+0.12+jz*0.76)*cellSize
-// Giữ vùng lõi spawn 16m quanh (0,0) thông thoáng
-if x*x+z*z < 16.0*16.0{continue}
-biome:=SampleBiomeSeeded(x,z,cfg.WorldSeed)
-rockProb,spruceProb,pineProb:=biomePropProbs(biome.ID)
-roleRoll:=HashToFloat01(SplitMix64(cellSeed ^ 0x3333333333333333))
-r1:=SplitMix64(cellSeed ^ 0x4444444444444444)
-r2:=SplitMix64(cellSeed ^ 0x5555555555555555)
-r3:=SplitMix64(cellSeed ^ 0x6666666666666666)
-r4:=SplitMix64(cellSeed ^ 0x7777777777777777)
-if roleRoll < rockProb{maxY:=24.0
-sizeBoost:=1.0
-if biome.ID==BiomeDesert{sizeBoost=1.25} else if biome.ID==BiomeHighlands{maxY=36.0
-sizeBoost=1.18}
-hCenter:=GetTerrainHeightSeeded(x,z,cfg.WorldSeed,cfg.WaterLevel)
-if hCenter < cfg.WaterLevel-0.10||hCenter > maxY{continue}
-rx:=(1.15 + HashToFloat01(r1)*2.15) * sizeBoost
-ry:=(0.75 + HashToFloat01(r2)*2.25) * sizeBoost
-rz:=(1.15 + HashToFloat01(r3)*2.20) * sizeBoost
-maxXZ:=rx
-if rz > maxXZ{maxXZ=rz}
-fp:=sampleChunkFootprint(x,z,maxXZ*0.65,cfg.WorldSeed,cfg.WaterLevel)
-if fp.hMax-fp.hMin > ry*0.55+0.25{continue}
-baseY:=fp.hMin
-if fp.hCenter-ry*0.32 > baseY{baseY=fp.hCenter - ry*0.32}
-baseY-=ry * 0.12
-topY:=baseY + ry
-if topY-fp.hCenter < 0.35{continue}
-obstacles=append(obstacles,RockObstacle{X: x,Z: z,Radius: maxXZ * 0.86,BaseY: baseY,TopY: topY,GroundY: fp.hCenter,IsTree: false,})
-continue}
-if roleRoll < rockProb+spruceProb{if biome.ID==BiomeSwamp{if IsUnderWaterSeeded(x,z,cfg.WorldSeed,cfg.WaterLevel){continue}} else if IsNearWaterSeeded(x,z,cfg.WorldSeed,cfg.WaterLevel){continue}
-s:=spruceScales[int(r1%5)]
-fp:=sampleChunkFootprint(x,z,s*0.6,cfg.WorldSeed,cfg.WaterLevel)
-maxY:=23.0
-if biome.ID==BiomeHighlands{maxY=18.0}
-if fp.hCenter < cfg.WaterLevel+0.15||fp.hCenter > maxY{continue}
-if fp.hMax-fp.hMin > 2.8+s*0.15{continue}
-obstacles=validateAndAppendTreeTrunks(obstacles,x,z,s,maxY,0.85,biome.ID==BiomeSwamp,cfg,r2,r3,r4,spruceTrunks,)
-continue}
-if roleRoll < rockProb+spruceProb+pineProb{if biome.ID==BiomeSwamp{if IsUnderWaterSeeded(x,z,cfg.WorldSeed,cfg.WaterLevel){continue}} else if IsNearWaterSeeded(x,z,cfg.WorldSeed,cfg.WaterLevel){continue}
-s:=pineScales[int(r1%4)]
-fp:=sampleChunkFootprint(x,z,s*0.18,cfg.WorldSeed,cfg.WaterLevel)
-maxY:=22.0
-if biome.ID==BiomeHighlands{maxY=17.5}
-if fp.hCenter < cfg.WaterLevel+0.15||fp.hCenter > maxY{continue}
-if fp.hMax-fp.hMin > 2.6+s*0.05{continue}
-obstacles=validateAndAppendTreeTrunks(obstacles,x,z,s,maxY,0.65,biome.ID==BiomeSwamp,cfg,r2,r3,r4,pineTrunks,)}}}
-return obstacles}
-```
-### `server_v2/internal/world/noise.go` | 3779B | 2026-12-04 01:16:18
-```go
-package world
-import "math"
-const invTwoPow53=1.0 / 9007199254740992.0
-const sqrt2=1.4142135623730951
-// Bảng 16 vector gradient đơn vị cố định (float64) để đảm bảo đồng bộ tuyệt đối 100% giữa Go và Rust.
-var grad2Table=[16][2]float64{{1.0,0.0},{0.9238795325112867,0.3826834323650898},{0.7071067811865476,0.7071067811865476},{0.3826834323650898,0.9238795325112867},{0.0,1.0},{-0.3826834323650898,0.9238795323650897},{-0.7071067811865476,0.7071067811865476},{-0.9238795325112867,0.3826834323650898},{-1.0,0.0},{-0.9238795325112867,-0.3826834323650898},{-0.7071067811865476,-0.7071067811865476},{-0.3826834323650898,-0.9238795323650897},{0.0,-1.0},{0.3826834323650898,-0.9238795323650897},{0.7071067811865476,-0.7071067811865476},{0.9238795325112867,-0.3826834323650898},}
-func Clamp(v,minV,maxV float64) float64{if v < minV{return minV}
-if v > maxV{return maxV}
-return v}
-func Clamp01(v float64) float64{return Clamp(v,0.0,1.0)}
-func Smoothstep(edge0,edge1,x float64) float64{if edge1<=edge0{if x < edge0{return 0.0}
-return 1.0}
-t:=Clamp01((x - edge0) / (edge1 - edge0))
-return t * t * (3.0 - 2.0*t)}
-// SplitMix64 trộn bit xác định chuẩn 64-bit giống hệt Rust.
-func SplitMix64(z uint64) uint64{z=(z ^ (z > > 30)) * 0xbf58476d1ce4e5b9
-z=(z ^ (z > > 27)) * 0x94d049bb133111eb
-return z ^ (z > > 31)}
-// Hash2D băm tọa độ nguyên (cả âm và dương lớn) + seed thành uint64 xác định.
-func Hash2D(ix,iz int64,seed uint64) uint64{h:=seed ^ 0x9e3779b97f4a7c15
-h=SplitMix64(h ^ uint64(ix)*0x9e3779b97f4a7c15)
-h=SplitMix64(h ^ uint64(iz)*0xc2b2ae3d27d4eb4f)
-return SplitMix64(h)}
-func HashToFloat01(h uint64) float64{return float64(h> >11) * invTwoPow53}
-func Hash2DFloat01(ix,iz int64,seed uint64) float64{return HashToFloat01(Hash2D(ix,iz,seed))}
-func gradDot(ix,iz int64,dx,dz float64,seed uint64) float64{g:=grad2Table[Hash2D(ix,iz,seed)&15]
-return g[0]*dx + g[1]*dz}
-// Noise2D tính Gradient Noise 2D nội suy Quintic chuẩn IEEE-754.
-func Noise2D(x,z float64,seed uint64) float64{fx:=math.Floor(x)
-fz:=math.Floor(z)
-ix:=int64(fx)
-iz:=int64(fz)
-tx:=x - fx
-tz:=z - fz
-u:=tx * tx * tx * (tx* (tx*6.0-15.0) + 10.0)
-v:=tz * tz * tz * (tz* (tz*6.0-15.0) + 10.0)
-n00:=gradDot(ix,iz,tx,tz,seed)
-n10:=gradDot(ix+1,iz,tx-1.0,tz,seed)
-n01:=gradDot(ix,iz+1,tx,tz-1.0,seed)
-n11:=gradDot(ix+1,iz+1,tx-1.0,tz-1.0,seed)
-nx0:=n00 + u* (n10-n00)
-nx1:=n01 + u* (n11-n01)
-return (nx0 + v* (nx1-nx0)) * sqrt2}
-// Fbm2D tính Fractal Brownian Motion chuẩn hóa trong [-1, 1].
-func Fbm2D(x,z float64,seed uint64,octaves int,lacunarity,gain float64) float64{sum:=0.0
-amp:=1.0
-freq:=1.0
-norm:=0.0
-for i:=0;i < octaves;i++{octSeed:=seed + uint64(i)*0x9e3779b97f4a7c15
-sum+=Noise2D(x*freq,z*freq,octSeed) * amp
-norm+=amp
-amp*=gain
-freq*=lacunarity}
-if norm<=0.0{return 0.0}
-return sum / norm}
-// Ridged2D tính Ridged Multifractal Noise tạo sống núi sắc nét trong [0, 1].
-func Ridged2D(x,z float64,seed uint64,octaves int,lacunarity,gain float64) float64{sum:=0.0
-amp:=0.5
-freq:=1.0
-weight:=1.0
-norm:=0.0
-for i:=0;i < octaves;i++{octSeed:=seed + uint64(i)*0xbf58476d1ce4e5b9
-n:=Noise2D(x*freq,z*freq,octSeed)
-if n < 0.0{n=-n}
-signal:=1.0 - n
-if signal < 0.0{signal=0.0}
-signal=signal * signal * weight
-weight=Clamp01(signal * 1.8)
-sum+=signal * amp
-norm+=amp
-amp*=gain
-freq*=lacunarity}
-if norm<=0.0{return 0.0}
-return Clamp01(sum / norm)}
-```
-### `server_v2/internal/world/obstacles.go` | 3830B | 2026-12-04 22:26:39
-```go
-package world
-import ("container/list"
-"math"
-"sync")
-const defaultChunkCacheCap=512
-type ChunkCoord struct{CX int64
-CZ int64}
-type chunkCacheEntry struct{key ChunkCoord
-obstacles []RockObstacle}
-type chunkLRUCache struct{mu sync.RWMutex
-cap int
-items map[ChunkCoord]*list.Element
-order *list.List}
-func newChunkLRUCache(capacity int) *chunkLRUCache{if capacity < 1{capacity=defaultChunkCacheCap}
-return &chunkLRUCache{cap: capacity,items: make(map[ChunkCoord]*list.Element,capacity),order: list.New(),}}
-func (c *chunkLRUCache) len() int{c.mu.RLock()
-defer c.mu.RUnlock()
-return len(c.items)}
-func (c *chunkLRUCache) getOrBuild(key ChunkCoord,buildFn func() []RockObstacle) []RockObstacle{c.mu.RLock()
-if elem,ok:=c.items[key];ok{obs:=elem.Value.(*chunkCacheEntry).obstacles
-isFront:=elem==c.order.Front()
-c.mu.RUnlock()
-if isFront{return obs}
-c.mu.Lock()
-if elem2,ok2:=c.items[key];ok2{c.order.MoveToFront(elem2)
-obs=elem2.Value.(*chunkCacheEntry).obstacles
-c.mu.Unlock()
-return obs}
-c.mu.Unlock()} else{c.mu.RUnlock()}
-built:=buildFn()
-c.mu.Lock()
-defer c.mu.Unlock()
-if elem,ok:=c.items[key];ok{c.order.MoveToFront(elem)
-return elem.Value.(*chunkCacheEntry).obstacles}
-entry:=&chunkCacheEntry{key: key,obstacles: built}
-elem:=c.order.PushFront(entry)
-c.items[key]=elem
-if c.order.Len() > c.cap{tail:=c.order.Back()
-if tail!=nil{evicted:=c.order.Remove(tail).(*chunkCacheEntry)
-delete(c.items,evicted.key)}}
-return built}
-func (w *World) getChunkObstacles(cx,cz int64) []RockObstacle{key:=ChunkCoord{CX: cx,CZ: cz}
-return w.chunkCache.getOrBuild(key,func() []RockObstacle{return GenerateChunkObstacles(cx,cz,w.Cfg)})}
-func (w *World) ResolveObstacleCollision(x,z,entityRadius float64) (float64,float64){rx,rz,_:=w.ResolveObstacleCollision3D(x,z,entityRadius,0.0)
-return rx,rz}
-// ResolveObstacleCollision3D tra cứu tối đa 3x3 chunk từ LRU cache và hỗ trợ bước lên vòm đá <= stepHeight.
-func (w *World) ResolveObstacleCollision3D(x,z,entityRadius,stepHeight float64) (float64,float64,float64){limit:=w.worldClampLimit()
-cs:=w.chunkSize()
-cx:=int64(math.Floor(x / cs))
-cz:=int64(math.Floor(z / cs))
-baseGround:=w.GetEntityGroundHeight(x,z)
-supportY:=math.Inf(-1)
-var grid [9][]RockObstacle
-idx:=0
-for dz:=int64(-1);dz<=1;dz++{for dx:=int64(-1);dx<=1;dx++{grid[idx]=w.getChunkObstacles(cx+dx,cz+dz)
-idx++}}
-for pass:=0;pass < 3;pass++{for _,obstacles:=range grid{for i:=range obstacles{rock:=&obstacles[i]
-odx:=x - rock.X
-odz:=z - rock.Z
-distSq:=odx*odx + odz*odz
-if !rock.IsTree&&stepHeight > 0{protrusion:=math.Max(0.0,rock.TopY-math.Max(baseGround,rock.GroundY))
-if protrusion<=stepHeight{if pass==0{walkR:=rock.Radius + entityRadius*0.35
-walkRSq:=walkR * walkR
-if distSq < walkRSq{t:=clamp(1.0-distSq/walkRSq,0.0,1.0)
-rockH:=math.Max(0.0,rock.TopY-rock.BaseY)
-surfaceY:=rock.BaseY + rockH*math.Sqrt(t)
-if surfaceY > supportY{supportY=surfaceY}}}
-continue}}
-minDist:=rock.Radius + entityRadius
-if distSq < minDist*minDist{if distSq < 0.000001{x+=minDist} else{dist:=math.Sqrt(distSq)
-push:=minDist - dist
-x+=(odx / dist) * push
-z+=(odz / dist) * push}}}}}
-rx:=clamp(x,-limit,limit)
-rz:=clamp(z,-limit,limit)
-finalY:=math.Max(w.GetEntityGroundHeight(rx,rz),supportY)
-return rx,rz,finalY}
-```
-### `server_v2/internal/world/spawner.go` | 6519B | 2026-12-04 15:09:10
-```go
-package world
-import ("fmt"
-"math"
-"math/rand"
-"time"
-"dino-server-v2/internal/domain")
-const (dynPlantLocalRadius=160.0
-dynPlantLocalRadiusSq=dynPlantLocalRadius * dynPlantLocalRadius
-dynPlantSpawnMinR=40.0
-dynPlantSpawnMaxR=150.0
-dynPlantDespawnRadius=240.0
-dynPlantDespawnRadiusSq=dynPlantDespawnRadius * dynPlantDespawnRadius
-dynPlantMaxServer=120
-dynPlantMaxHeight=18.0
-dynPlantMinSpacingSq=6.0 * 6.0)
-func (w *World) CreateInitialPlants() map[string]*domain.WorldFood{if w.Cfg.InfiniteWorld{return make(map[string]*domain.WorldFood)}
-count:=w.Cfg.InitialPlantCount
-if count<=0{count=24}
-foods:=make(map[string]*domain.WorldFood,count)
-for i:=0;i < count;i++{angle:=float64(i) * 2.3999632
-dist:=35.0 + math.Mod(float64(i)*31.7,310.0)
-x:=math.Cos(angle) * dist
-z:=math.Sin(angle) * dist
-if w.IsNearWater(x,z)||w.GetTerrainHeight(x,z) > 20.0{x=math.Cos(angle) * 48.0
-z=math.Sin(angle) * 48.0}
-id:=fmt.Sprintf("plant-%d",i+1)
-foods[id]=&domain.WorldFood{ID: id,Type: "plant",X: math.Round(x*100) / 100,Z: math.Round(z*100) / 100,Amount: 100,MaxAmount: 100,ExpiresAt: 0,}}
-return foods}
-func (w *World) CreateCarcass(targetID string,x,z float64,now time.Time) *domain.WorldFood{return &domain.WorldFood{ID: fmt.Sprintf("meat-%d-%s",now.UnixNano(),targetID),Type: "meat",X: math.Round(x*100) / 100,Z: math.Round(z*100) / 100,Amount: 100,MaxAmount: 100,ExpiresAt: now.Add(120 * time.Second).Unix(),}}
-func (w *World) PickSafeRespawn(minR,maxR,entityRadius float64) (float64,float64,float64){return w.PickSafeRespawnAround(0.0,0.0,minR,maxR,entityRadius)}
-func (w *World) PickSafeRespawnAround(anchorX,anchorZ,minR,maxR,entityRadius float64) (float64,float64,float64){if math.IsNaN(anchorX)||math.IsInf(anchorX,0)||math.IsNaN(anchorZ)||math.IsInf(anchorZ,0){anchorX,anchorZ=0.0,0.0}
-span:=maxR - minR
-if span<=0{span=85.0}
-for attempt:=0;attempt < 24;attempt++{angle:=rand.Float64() * 2 * math.Pi
-r:=minR + rand.Float64()*span
-rx,rz:=w.ResolveObstacleCollision(anchorX+math.Cos(angle)*r,anchorZ+math.Sin(angle)*r,entityRadius)
-if w.IsUnderWater(rx,rz)||w.GetTerrainHeight(rx,rz)>=22.0{continue}
-if attempt < 14&&w.IsNearWater(rx,rz){continue}
-return rx,w.GetEntityGroundHeight(rx,rz),rz}
-if anchorX!=0.0||anchorZ!=0.0{return w.PickSafeRespawnAround(0.0,0.0,minR,maxR,entityRadius)}
-rx,rz:=w.ResolveObstacleCollision(0.0,0.0,entityRadius)
-return rx,w.GetEntityGroundHeight(rx,rz),rz}
-// MaintainDynamicPlants sinh bụi quả quanh người chơi sống và dọn bụi quả vượt quá 240m.
-func (w *World) MaintainDynamicPlants(foods map[string]*domain.WorldFood,humans []*domain.Entity,livingHumans []*domain.Entity,plantSeq *uint64,) bool{if !w.Cfg.InfiniteWorld{return false}
-dirty:=false
-totalPlants:=0
-for id,f:=range foods{if f.Type!="plant"{continue}
-keep:=false
-for _,h:=range humans{dx:=f.X - h.X
-dz:=f.Z - h.Z
-if dx*dx+dz*dz<=dynPlantDespawnRadiusSq{keep=true
-break}}
-if !keep{delete(foods,id)
-dirty=true
-continue}
-totalPlants++}
-if len(livingHumans)==0||totalPlants>=dynPlantMaxServer{return dirty}
-for _,h:=range livingHumans{if totalPlants>=dynPlantMaxServer{break}
-target:=plantTargetForBiome(w.SampleBiome(h.X,h.Z).ID)
-nearCount:=countPlantsNear(foods,h.X,h.Z,dynPlantLocalRadiusSq)
-for nearCount < target&&totalPlants < dynPlantMaxServer{plant:=w.trySpawnDynamicPlantAround(h.X,h.Z,foods,plantSeq)
-if plant==nil{break}
-foods[plant.ID]=plant
-nearCount++
-totalPlants++
-dirty=true}}
-return dirty}
-func plantTargetForBiome(b BiomeId) int{switch b{case BiomeDesert,BiomeHighlands:return 10
-default:return 14}}
-func biomePlantAcceptChance(b BiomeId) float64{switch b{case BiomePlains,BiomePineForest,BiomeSwamp:return 1.0
-case BiomeHighlands:return 0.40
-case BiomeDesert:return 0.25
-default:return 0.80}}
-func countPlantsNear(foods map[string]*domain.WorldFood,x,z,radiusSq float64) int{count:=0
-for _,f:=range foods{if f.Type!="plant"{continue}
-dx:=f.X - x
-dz:=f.Z - z
-if dx*dx+dz*dz<=radiusSq{count++}}
-return count}
-func hasNearbyFood(foods map[string]*domain.WorldFood,x,z,minSq float64) bool{for _,f:=range foods{dx:=f.X - x
-dz:=f.Z - z
-if dx*dx+dz*dz < minSq{return true}}
-return false}
-func (w *World) trySpawnDynamicPlantAround(px,pz float64,foods map[string]*domain.WorldFood,plantSeq *uint64,) *domain.WorldFood{var fallbackX,fallbackZ float64
-hasFallback:=false
-for attempt:=0;attempt < 10;attempt++{angle:=rand.Float64() * 2 * math.Pi
-r:=dynPlantSpawnMinR + rand.Float64()* (dynPlantSpawnMaxR-dynPlantSpawnMinR)
-cx:=px + math.Cos(angle)*r
-cz:=pz + math.Sin(angle)*r
-if w.IsUnderWater(cx,cz)||w.GetTerrainHeight(cx,cz)>=dynPlantMaxHeight{continue}
-rx,rz:=w.ResolveObstacleCollision(cx,cz,1.0)
-if w.IsUnderWater(rx,rz)||w.GetTerrainHeight(rx,rz)>=dynPlantMaxHeight{continue}
-if hasNearbyFood(foods,rx,rz,dynPlantMinSpacingSq){continue}
-prob:=biomePlantAcceptChance(w.SampleBiome(rx,rz).ID)
-if rand.Float64()<=prob{return createDynamicPlant(rx,rz,plantSeq)}
-if !hasFallback{fallbackX,fallbackZ=rx,rz
-hasFallback=true}}
-if hasFallback{return createDynamicPlant(fallbackX,fallbackZ,plantSeq)}
-return nil}
-func createDynamicPlant(x,z float64,plantSeq *uint64) *domain.WorldFood{*plantSeq++
-return &domain.WorldFood{ID: fmt.Sprintf("plant-dyn-%d",*plantSeq),Type: "plant",X: math.Round(x*100) / 100,Z: math.Round(z*100) / 100,Amount: 100,MaxAmount: 100,ExpiresAt: 0,}}
-```
-### `server_v2/internal/world/spawner_test.go` | 1672B | 2026-12-04 15:09:10
-```go
-package world
-import ("math"
-"testing"
-"dino-server-v2/internal/domain")
-func TestMaintainDynamicPlantsAndSafeRespawnAround(t *testing.T){cfg:=testWorldConfig()
-w:=NewWorld(cfg)
-if initFoods:=w.CreateInitialPlants();len(initFoods)!=0{t.Fatalf("expected 0 static initial plants in InfiniteWorld, got %d",len(initFoods))}
-human:=&domain.Entity{ID: "p1",IsAI: false,X: 0,Z: 0}
-foods:=map[string]*domain.WorldFood{"plant-far":{ID: "plant-far",Type: "plant",X: 350,Z: 0,Amount: 100,MaxAmount: 100},"meat-keep":{ID: "meat-keep",Type: "meat",X: 350,Z: 0,Amount: 100,MaxAmount: 100},}
-var seq uint64
-dirty:=w.MaintainDynamicPlants(foods,[]*domain.Entity{human},[]*domain.Entity{human},&seq)
-if !dirty{t.Fatal("expected dirty=true after pruning far plant and spawning near plants")}
-if _,ok:=foods["plant-far"];ok{t.Fatal("expected plant >240m from all players to be removed")}
-if _,ok:=foods["meat-keep"];!ok{t.Fatal("expected meat carcass not to be pruned by plant distance cleanup")}
-plantCount:=0
-for _,f:=range foods{if f.Type=="plant"{plantCount++
-d:=math.Hypot(f.X-human.X,f.Z-human.Z)
-if d > dynPlantDespawnRadius{t.Fatalf("plant %s spawned unexpectedly far: %.1fm",f.ID,d)}}}
-if plantCount < 10||plantCount > 14{t.Fatalf("expected 10..14 nearby plants, got %d",plantCount)}
-rx,ry,rz:=w.PickSafeRespawnAround(0,0,45.0,130.0,1.5)
-if w.IsUnderWater(rx,rz)||ry>=22.0{t.Fatalf("expected safe dry respawn point, got (%.2f, %.2f, %.2f)",rx,ry,rz)}}
-```
-### `server_v2/internal/world/terrain.go` | 1929B | 2026-12-04 01:18:30
-```go
-package world
-import ("math"
-"dino-server-v2/internal/domain")
-const infiniteWorldClamp=1_000_000.0
-type World struct{Cfg domain.WorldConfig
-chunkCache *chunkLRUCache}
-func NewWorld(cfg domain.WorldConfig) *World{if cfg.ChunkSize<=0{cfg.ChunkSize=64.0}
-if cfg.WorldSeed==0{cfg.WorldSeed=20261130}
-return &World{Cfg: cfg,chunkCache: newChunkLRUCache(defaultChunkCacheCap),}}
-func (w *World) WorldSeed() uint64{return w.Cfg.WorldSeed}
-func (w *World) chunkSize() float64{if w.Cfg.ChunkSize > 0{return w.Cfg.ChunkSize}
-return 64.0}
-func (w *World) worldClampLimit() float64{if w.Cfg.InfiniteWorld{return infiniteWorldClamp}
-if w.Cfg.IslandLimit > 0{return w.Cfg.IslandLimit}
-return 450.0}
-func clamp(v,minV,maxV float64) float64{return Clamp(v,minV,maxV)}
-func (w *World) GetTerrainHeight(x,z float64) float64{return GetTerrainHeightSeeded(x,z,w.Cfg.WorldSeed,w.Cfg.WaterLevel)}
-// GetMeshTerrainHeight giữ tương thích API cũ, chuyển tiếp trực tiếp sang lõi địa hình Noise.
-func (w *World) GetMeshTerrainHeight(x,z float64) float64{return w.GetTerrainHeight(x,z)}
-func (w *World) SampleBiome(x,z float64) BiomeSample{return SampleBiomeSeeded(x,z,w.Cfg.WorldSeed)}
-func (w *World) IsUnderWater(x,z float64) bool{return IsUnderWaterSeeded(x,z,w.Cfg.WorldSeed,w.Cfg.WaterLevel)}
-func (w *World) IsInsideLake(x,z float64) bool{return w.IsUnderWater(x,z)}
-func (w *World) IsNearWater(x,z float64) bool{return IsNearWaterSeeded(x,z,w.Cfg.WorldSeed,w.Cfg.WaterLevel)}
-// GetEntityGroundHeight tính trực tiếp từ GetTerrainHeight và kẹp đáy nước ở waterLevel - 0.85.
-func (w *World) GetEntityGroundHeight(x,z float64) float64{h:=w.GetTerrainHeight(x,z)
-if h < w.Cfg.WaterLevel{return math.Max(w.Cfg.WaterLevel-0.85,h)}
-return h}
-```
-### `server_v2/internal/world/world_test.go` | 3724B | 2026-12-04 19:02:38
-```go
-package world
-import ("fmt"
-"math"
-"sync"
-"testing"
-"dino-server-v2/internal/domain")
-func testWorldConfig() domain.WorldConfig{return domain.WorldConfig{WorldSeed: 20261130,ChunkSize: 64.0,InfiniteWorld: true,WaterLevel: -0.35,IslandLimit: 450.0,}}
-func TestTerrainHeight5SyncPoints(t *testing.T){w:=NewWorld(testWorldConfig())
-points:=[][2]float64{{0,0},{123.4,-567.8},{-4096.2,8192.5},{50000,-50000},{64,64},}
-if h0:=w.GetTerrainHeight(0,0);math.Abs(h0-0.8) > 1e-12{t.Fatalf("expected spawn height (0,0) = 0.8, got %.15f",h0)}
-for _,pt:=range points{h:=w.GetTerrainHeight(pt[0],pt[1])
-b:=w.SampleBiome(pt[0],pt[1])
-if math.IsNaN(h)||math.IsInf(h,0){t.Fatalf("invalid height at (%.1f, %.1f): %v",pt[0],pt[1],h)}
-wSum:=b.Weights[0] + b.Weights[1] + b.Weights[2] + b.Weights[3]
-if math.Abs(float64(wSum)-1.0) > 1e-4{t.Fatalf("biome weights sum != 1 at (%.1f, %.1f): %v",pt[0],pt[1],b.Weights)}
-t.Logf("POINT (%.1f, %.1f) => height=%.15f biome=%d weights=%v",pt[0],pt[1],h,b.ID,b.Weights)}}
-func TestInfiniteCollisionAndLRUCache(t *testing.T){w:=NewWorld(testWorldConfig())
-rx,rz,ry:=w.ResolveObstacleCollision3D(50000.0,-50000.0,1.2,0.9)
-if math.Abs(rx-50000.0) > 25.0||math.Abs(rz+50000.0) > 25.0{t.Fatalf("expected infinite world position near (50000,-50000), got (%.2f, %.2f)",rx,rz)}
-if math.IsNaN(ry)||math.IsInf(ry,0){t.Fatalf("invalid resolved Y at infinite coords: %v",ry)}
-// Tạo > 512 chunk để kiểm chứng LRU không vượt trần 512
-var wg sync.WaitGroup
-for g:=0;g < 4;g++{wg.Add(1)
-go func(worker int){defer wg.Done()
-for i:=0;i < 160;i++{cx:=float64(worker*200+i) * 64.0
-cz:=float64(i) * 64.0
-_,_,_=w.ResolveObstacleCollision3D(cx,cz,1.0,0.5)}}(g)}
-wg.Wait()
-if got:=w.chunkCache.len();got > defaultChunkCacheCap{t.Fatalf("expected LRU cache len <= %d, got %d",defaultChunkCacheCap,got)}
-obsA:=GenerateChunkObstacles(3,-4,w.Cfg)
-obsB:=GenerateChunkObstacles(3,-4,w.Cfg)
-if len(obsA)!=len(obsB){t.Fatalf("chunk props non-deterministic: %d != %d",len(obsA),len(obsB))}
-for i:=range obsA{if obsA[i]!=obsB[i]{t.Fatalf("obstacle %d mismatch: %+v != %+v",i,obsA[i],obsB[i])}}
-_=fmt.Sprintf("verified %d deterministic obstacles",len(obsA))}
-func TestTreeTrunksBlockCollision(t *testing.T){w:=NewWorld(testWorldConfig())
-const entityR=0.85
-var checked,verified int
-for cx:=int64(-4);cx<=4;cx++{for cz:=int64(-4);cz<=4;cz++{for _,obs:=range GenerateChunkObstacles(cx,cz,w.Cfg){if !obs.IsTree{continue}
-checked++
-minDist:=obs.Radius + entityR
-for k:=0;k < 8;k++{ang:=float64(k) * math.Pi / 4.0
-dx,dz:=math.Cos(ang),math.Sin(ang)
-outsideX:=obs.X + dx* (minDist+0.4)
-outsideZ:=obs.Z + dz* (minDist+0.4)
-ox,oz,_:=w.ResolveObstacleCollision3D(outsideX,outsideZ,entityR,1.15)
-if math.Hypot(ox-outsideX,oz-outsideZ) > 0.05{continue}
-intoX:=obs.X + dx* (minDist*0.4)
-intoZ:=obs.Z + dz* (minDist*0.4)
-rx,rz,_:=w.ResolveObstacleCollision3D(intoX,intoZ,entityR,1.15)
-dist:=math.Hypot(rx-obs.X,rz-obs.Z)
-if dist < minDist-0.01{t.Fatalf("entity penetrated tree trunk at (%.2f,%.2f): dist=%.3f < min=%.3f",obs.X,obs.Z,dist,minDist)}
-verified++
-break}}}}
-if checked==0||verified==0{t.Fatalf("expected verified tree trunk collisions (checked=%d verified=%d)",checked,verified)}}
+export interface NestEgg{id:string;species:string;generation:number;mutations?:string[];traits?:Array<{key:string;name:string;tier:number;value:number}>;incubatePct:number;isReady:boolean;claimedBy?:string;}
+export interface PlayerNest{id:string;ownerId:string;ownerName:string;species:string;diet:string;x:number;y:number;z:number;buildPct:number;hp:number;maxHp:number;foodStock:number;catalystBuff:number;eggs:NestEgg[];createdAt:number;}
+export interface NestMaterialNode{id:string;kind:"stick" | "stone";x:number;z:number;}
+export interface EggInvite{nestId:string;eggId:string;ownerName:string;species:string;generation:number;mutations?:string[];traits?:Array<{key:string;name:string;tier:number;value:number}>;}
+export interface WildNest{id:string;biomeId:number;species:string;tier:number;x:number;y:number;z:number;hp:number;maxHp:number;eggCount:number;rewardDna:number;}
+export interface WorldTrophy{id:string;kind:"skull" | "stolen_egg" | "meat_chunk";label:string;valueDna:number;growthBonus:number;x:number;y:number;z:number;carrierId?:string;expiresAt:number;}
+export interface MigrationZone{active:boolean;biomeId:number;biomeName:string;x:number;z:number;radius:number;timeLeftSec:number;}
+export interface WorldEventState{bloodMoonActive:boolean;bloodMoonLeft:number;bossId?:string;bossName?:string;bossX?:number;bossZ?:number;bossHp?:number;bossMaxHp?:number;}
+export interface PlayerQuest{id:string;kind:string;title:string;target:number;progress:number;rewardDna:number;rewardAge:number;completed:boolean;}
 ```

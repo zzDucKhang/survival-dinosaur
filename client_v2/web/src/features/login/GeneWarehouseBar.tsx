@@ -105,7 +105,7 @@ export const GeneWarehouseBar: React.FC<{ accountKey: string }> = ({ accountKey 
               {saved ? (
                 <>
                   <div style={{ fontSize: "11px", fontWeight: 700, color: "#f8fafc", marginTop: "2px" }}>
-                    {saved.model.toUpperCase()} • {Math.round(saved.agePct)}%
+                    {saved.model.toUpperCase()} • {saved.level ? `Cấp ${saved.level}/10` : `${Math.round(saved.agePct)}%`}
                   </div>
                   {saved.mutations && saved.mutations.length > 0 && (
                     <div style={{ fontSize: "9.5px", color: "#fde047", marginTop: "1px" }}>
@@ -115,7 +115,7 @@ export const GeneWarehouseBar: React.FC<{ accountKey: string }> = ({ accountKey 
                 </>
               ) : (
                 <div style={{ fontSize: "10px", color: "#64748b", marginTop: "2px" }}>
-                  Tạo mới (15%)
+                  Tạo mới (Cấp 1)
                 </div>
               )}
             </button>

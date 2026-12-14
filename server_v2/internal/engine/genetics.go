@@ -261,7 +261,9 @@ func (e *GameEngine) ProcessReincarnate(playerID string) {
 
 	p.Generation = minInt(5, maxInt(1, p.Generation)+1)
 	p.MutationLuck += 1.5
-	p.AgePct = 1.0
+	p.Level = 1
+	p.XpPct = 0.0
+	p.AgePct = domain.LevelAndXPToAgePct(1, 0.0)
 	p.Growth = domain.AgePctToGrowth(p.AgePct)
 	p.DualMods = nil
 	p.PendingDualChoices = nil
