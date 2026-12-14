@@ -39,7 +39,21 @@ interface FxRing {
   b: number;
 }
 
-const MAX_PUFFS = 96;
+interface FxBreathEmitter {
+  attackerId: string;
+  x: number;
+  y: number;
+  z: number;
+  remaining: number;
+  emitAccum: number;
+}
+
+export type MouthPoseResolver = (
+  entityId: string,
+  out: THREE.Vector3,
+) => { rot: number; isFlying: boolean } | null;
+
+const MAX_PUFFS = 192;
 const MAX_RINGS = 16;
 
 const COLOR_BLOOD_DARK = new THREE.Color(0x7f1d1d);
@@ -48,6 +62,10 @@ const COLOR_DUST = new THREE.Color(0xa89f91);
 const COLOR_WATER = new THREE.Color(0xbae6fd);
 const COLOR_ROAR = new THREE.Color(0xfde68a);
 const COLOR_SPECIAL = new THREE.Color(0xf97316);
+const COLOR_FIRE_CORE = new THREE.Color(0xfef08a);
+const COLOR_FIRE_MID = new THREE.Color(0xf97316);
+const COLOR_FIRE_EMBER = new THREE.Color(0xdc2626);
+const COLOR_SMOKE_DARK = new THREE.Color(0x292524);
 const COLOR_HEAL = new THREE.Color(0x4ade80);
 const COLOR_EAT = new THREE.Color(0xb45309);
 
@@ -136,7 +154,14 @@ export class CombatFxManager {
 
   private readonly puffs: FxPuff[] = [];
   private readonly rings: FxRing[] = [];
+  private readonly breathEmitters: FxBreathEmitter[] = [];
+  private readonly tmpMouth = new THREE.Vector3();
+  private mouthResolver: MouthPoseResolver | null = null;
   private lastFootDustMs = 0;
+
+  public setMouthResolver(resolver: MouthPoseResolver | null): void {
+    this.mouthResolver = resolver;
+  }
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -393,6 +418,18 @@ export class CombatFxManager {
       return;
     }
 
+    if (ev.attackType === "fire_breath") {
+      this.breathEmitters.push({
+        attackerId: ev.attackerId,
+        x: ox,
+        y: oy,
+        z: oz,
+        remaining: 0.45,
+        emitAccum: 0.02,
+      });
+      return;
+    }
+
     if (ev.attackType === "bonebreak" || ev.attackType === "special") {
       this.spawnRing(ox, Math.max(0.15, oy - 1.6), oz, 1.6, 11.0, 0.42, ringAlpha, COLOR_SPECIAL);
       for (let i = 0; i < 3; i++) {
@@ -445,6 +482,89 @@ export class CombatFxManager {
     for (let i = 0; i < this.rings.length; i++) {
       this.rings[i].x -= dx;
       this.rings[i].z -= dz;
+    }
+    for (let i = 0; i < this.breathEmitters.length; i++) {
+      this.breathEmitters[i].x -= dx;
+      this.breathEmitters[i].z -= dz;
+    }
+  }
+
+  private emitBreathParticle(
+    ox: number,
+    oy: number,
+    oz: number,
+    rot: number,
+    isFlying: boolean,
+  ): void {
+    const dirY = isFlying ? -0.32 : -0.04;
+    const fx = Math.sin(rot);
+    const fz = Math.cos(rot);
+    const invLen = 1 / Math.hypot(fx, dirY, fz);
+    const dx = fx * invLen;
+    const dy = dirY * invLen;
+    const dz = fz * invLen;
+
+    const r = Math.random();
+    const spread = r < 0.6 ? 0.22 : r < 0.85 ? 0.3 : 0.24;
+    const yawOff = (Math.random() - 0.5) * 2 * spread;
+    const pitchOff = (Math.random() - 0.5) * 2 * spread;
+    const cosY = Math.cos(yawOff);
+    const sinY = Math.sin(yawOff);
+    const sx = dx * cosY + dz * sinY;
+    const sz = dz * cosY - dx * sinY;
+    const sy = dy + pitchOff;
+
+    if (r < 0.6) {
+      const spd = 26 + Math.random() * 8;
+      this.spawnPuff(
+        ox,
+        oy,
+        oz,
+        sx * spd,
+        sy * spd,
+        sz * spd,
+        -2.2,
+        0.9,
+        0.42,
+        0.75,
+        2.6,
+        0.85,
+        Math.random() < 0.45 ? COLOR_FIRE_CORE : COLOR_FIRE_MID,
+      );
+    } else if (r < 0.85) {
+      const spd = 34 + Math.random() * 8;
+      this.spawnPuff(
+        ox,
+        oy,
+        oz,
+        sx * spd,
+        sy * spd,
+        sz * spd,
+        1.5,
+        0.6,
+        0.65,
+        0.25,
+        0.45,
+        0.92,
+        Math.random() < 0.6 ? COLOR_FIRE_EMBER : COLOR_FIRE_CORE,
+      );
+    } else {
+      const spd = 16 + Math.random() * 6;
+      this.spawnPuff(
+        ox,
+        oy,
+        oz,
+        sx * spd,
+        sy * spd,
+        sz * spd,
+        -3.0,
+        1.4,
+        0.75,
+        1.1,
+        3.4,
+        0.35,
+        COLOR_SMOKE_DARK,
+      );
     }
   }
 
@@ -522,6 +642,26 @@ export class CombatFxManager {
         this.spawnEvent(queue[i]);
       }
       queue.length = 0;
+    }
+
+    for (let i = this.breathEmitters.length - 1; i >= 0; i--) {
+      const em = this.breathEmitters[i];
+      em.remaining -= dt;
+      em.emitAccum += dt;
+      const pose = this.mouthResolver?.(em.attackerId, this.tmpMouth) ?? null;
+      const ox = pose ? this.tmpMouth.x : em.x;
+      const oy = pose ? this.tmpMouth.y : em.y;
+      const oz = pose ? this.tmpMouth.z : em.z;
+      const rot = pose ? pose.rot : 0;
+      const isFlying = pose ? pose.isFlying : false;
+      const step = 1 / 60;
+      while (em.emitAccum >= step) {
+        em.emitAccum -= step;
+        this.emitBreathParticle(ox, oy, oz, rot, isFlying);
+      }
+      if (em.remaining <= 0) {
+        this.breathEmitters.splice(i, 1);
+      }
     }
 
     // 1. Billboard Puffs

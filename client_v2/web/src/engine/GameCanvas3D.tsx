@@ -78,6 +78,7 @@ export const GameCanvas3D: React.FC = () => {
       const weatherFx = new WeatherFxManager(scene);
       const scentFx = new ScentFxManager(scene, math);
       const combatFx = new CombatFxManager(scene);
+      combatFx.setMouthResolver((id, out) => dinoEntities.getEntityMouthPose(id, out));
       const postPipeline = new HighQualityPostPipeline(renderer, scene, camera);
       const input = new PlayerInputController(renderer.domElement);
       const movement = new PlayerMovementController(math);

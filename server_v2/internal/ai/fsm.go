@@ -219,7 +219,7 @@ func (c *Controller) evaluateTransitions(
 			aSpec := c.reg.GetSpecies(aggressor.Model)
 			d := math.Hypot(aggressor.X-bot.X, aggressor.Z-bot.Z)
 			inVert := domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, 0.35)
-			canHitNow, _, _, _ := domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.25)
+			canHitNow, _, _, _ := domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.35)
 			if !inVert && !bot.CanFly && aggressor.IsFlying {
 				bot.AI.ProvokedByID = ""
 				bot.AI.TargetPlayerID = ""
@@ -286,7 +286,7 @@ func (c *Controller) evaluateTransitions(
 	targetHitNow := false
 	if targetEntity != nil {
 		tSpec := c.reg.GetSpecies(targetEntity.Model)
-		targetHitNow, _, _, _ = domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, targetEntity, tSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.25)
+		targetHitNow, _, _, _ = domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, targetEntity, tSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.35)
 	}
 	if targetEntity != nil && targetHitNow {
 		bot.AI.State = StateAttack
@@ -472,13 +472,14 @@ func (c *Controller) executeState(
 				bot.Y += ((gy + 1.5) - bot.Y) * math.Min(1.0, dt*6.0)
 			}
 		}
-		enterRange := 6.0 + bot.Growth*1.2
-		if bot.Diet == domain.DietHerbivore {
-			enterRange = 7.2
-			if bot.Model == "stego" {
-				enterRange = 8.4
-			}
+		tSpec := c.reg.GetSpecies(target.Model)
+		bRad, _ := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
+		tRad, _ := domain.CalcEntityBody(tSpec.Client.TargetSize, target.Growth)
+		biteRange := math.Max(0.70, bRad*1.30) + math.Max(1.85, bRad*1.15) + 0.35
+		if bot.Model == "stego" {
+			biteRange = math.Max(0.85, bRad*1.25) + math.Max(2.10, bRad*1.35) + 0.35
 		}
+		enterRange := biteRange + tRad*0.95
 		distToTarget := math.Hypot(target.X-bot.X, target.Z-bot.Z)
 		if distToTarget > enterRange*0.78 {
 			c.steerAndMove(bot, target.X, target.Z, spec.Bot.WalkSpeed*0.45, 5.0, entities, tuning.SeparationForce, dt)
@@ -488,15 +489,14 @@ func (c *Controller) executeState(
 		}
 		const cooldown = 1650 * time.Millisecond
 		if now.Sub(bot.Timers.LastAttack) >= cooldown {
-			tSpec := c.reg.GetSpecies(target.Model)
 			canHit, _, _, _ := domain.CheckMouthMeleeHit(
 				bot,
 				spec.Client.TargetSize,
 				target,
 				tSpec.Client.TargetSize,
 				bot.Model == "stego",
-				0.25,
-				0.25,
+				0.35,
+				0.35,
 			)
 			if !canHit {
 				if !bot.CanFly && target.IsFlying && !domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, target, tSpec.Client.TargetSize, 0.35) {

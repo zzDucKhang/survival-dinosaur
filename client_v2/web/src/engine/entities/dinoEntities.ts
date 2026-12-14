@@ -143,6 +143,28 @@ export class DinoEntityManager {
     this.cache.syncLiveTuning(quality);
   }
 
+  public getEntityMouthPose(
+    entityId: string,
+    out: THREE.Vector3,
+  ): { rot: number; isFlying: boolean } | null {
+    const remote = this.remotes.get(entityId);
+    if (remote?.rig && remote.rig.root.visible) {
+      remote.rig.getMouthWorldPosition(out);
+      return {
+        rot: remote.rot,
+        isFlying: Boolean(playersMutable[entityId]?.isFlying),
+      };
+    }
+    if (this.localRig && this.localRig.root.visible && playersMutable[entityId]) {
+      this.localRig.getMouthWorldPosition(out);
+      return {
+        rot: this.localRig.root.rotation.y,
+        isFlying: Boolean(playersMutable[entityId]?.isFlying),
+      };
+    }
+    return null;
+  }
+
   public ensureLocalRig(
     isJoined: boolean,
     modelId: string,

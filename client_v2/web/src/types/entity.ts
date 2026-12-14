@@ -52,6 +52,10 @@ export interface SpecialSkillSpec {
   damage: number;
   rangeBonus: number;
   is360: boolean;
+  isBreath?: boolean;
+  breathRange?: number;
+  breathConeDeg?: number;
+  breathWidth?: number;
   bleedSec: number;
   boneBreakSec: number;
   knockback: number;

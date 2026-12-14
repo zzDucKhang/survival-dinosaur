@@ -36,15 +36,16 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 
 	mods := CalcEffectiveModifiers(attacker)
 	spec := e.reg.GetSpecies(attacker.Model)
+	aRad, _ := domain.CalcEntityBody(spec.Client.TargetSize, attacker.Growth)
 	baseDamage := float64(spec.BiteDamage)
-	attackRange := 5.5 + attacker.Growth*1.2
+	attackRange := math.Max(0.70, aRad*1.30) + math.Max(1.85, aRad*1.15) + 1.0
 	bleedSec := spec.BleedSec
 	if bleedSec > 0 || mods.BleedBonusSec > 0 {
 		bleedSec += mods.BleedBonusSec
 	}
 	if attackType == "tail" {
 		baseDamage *= spec.TailMult
-		attackRange += 1.2
+		attackRange = math.Max(0.85, aRad*1.25) + math.Max(2.10, aRad*1.35) + 1.0
 	}
 
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
@@ -167,6 +168,9 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	mods := CalcEffectiveModifiers(attacker)
 	aRad, aStepH := domain.CalcEntityBody(spec.Client.TargetSize, attacker.Growth)
 	attackRange := aRad*1.45 + sp.RangeBonus
+	if sp.IsBreath && sp.BreathRange > 0 {
+		attackRange = sp.BreathRange*(0.65+0.35*math.Min(1.3, math.Max(0.25, attacker.Growth))) + aRad*1.35
+	}
 	growthScale := 0.55 + 0.55*math.Max(0.35, attacker.Growth)
 	baseFinalDamage := sp.Damage * growthScale * mods.DamageMult
 	if e.store.WorldEvents.BloodMoonActive && attacker.Diet == domain.DietCarnivore {
@@ -175,6 +179,22 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 	rangeSq := attackRange * attackRange
 	queryRadius := math.Max(18.0, attackRange+8.0)
 
+	if sp.IsBreath {
+		mouthFwd := math.Max(1.0, aRad*1.35)
+		e.store.AppendCombatEventLocked(domain.CombatEvent{
+			ID:         fmt.Sprintf("breath-%d-%s", now.UnixNano(), attacker.ID),
+			AttackerID: attacker.ID,
+			TargetID:   attacker.ID,
+			Damage:     0,
+			TargetHP:   attacker.HP,
+			IsKill:     false,
+			AttackType: "fire_breath",
+			X:          attacker.X + forwardX*mouthFwd,
+			Y:          attacker.Y + aStepH*0.80,
+			Z:          attacker.Z + forwardZ*mouthFwd,
+		})
+	}
+
 	e.store.QueryEntitiesInRadius(attacker.X, attacker.Z, queryRadius, func(target *domain.Entity) {
 		id := target.ID
 		if id == attackerID || target.IsDead || IsSamePack(attacker, target) {
@@ -182,7 +202,24 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 		}
 		targetSpec := e.reg.GetSpecies(target.Model)
 		var dx, dz, dist float64
-		if sp.Is360 {
+		if sp.IsBreath {
+			var hit bool
+			hit, dx, dz, dist = domain.CheckBreathConeHit(
+				attacker,
+				spec.Client.TargetSize,
+				target,
+				targetSpec.Client.TargetSize,
+				sp.BreathRange,
+				sp.BreathConeDeg,
+				sp.BreathWidth,
+			)
+			if !hit {
+				return
+			}
+			if dist < 0.001 {
+				dx, dz, dist = forwardX, forwardZ, 1.0
+			}
+		} else if sp.Is360 {
 			tRad, _ := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
 			dx = target.X - attacker.X
 			dz = target.Z - attacker.Z
