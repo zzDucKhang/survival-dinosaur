@@ -189,6 +189,13 @@ export class WorldEngine {
         return ret !== 0;
     }
     /**
+     * @returns {boolean}
+     */
+    has_rust_broadleaf() {
+        const ret = wasm.worldengine_has_rust_broadleaf(this.__wbg_ptr);
+        return ret !== 0;
+    }
+    /**
      * @returns {number}
      */
     heightfield_segs() {
@@ -482,6 +489,48 @@ export class WorldEngine {
         var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
         wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
         return v1;
+    }
+    /**
+     * Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
+     * và trả về số lượng `visibleCount` thực tế để GPU chỉ vẽ đúng số cụm cỏ hiển thị.
+     * @param {number} cx
+     * @param {number} cz
+     * @param {number} origin_x
+     * @param {number} origin_z
+     * @param {number} field_span
+     * @param {number} active_count
+     * @param {Float32Array | number[]} base_x
+     * @param {Float32Array | number[]} base_z
+     * @param {Float32Array} pos_scale
+     * @param {Float32Array} meta
+     * @returns {number}
+     */
+    wrap_grass_field_compact(cx, cz, origin_x, origin_z, field_span, active_count, base_x, base_z, pos_scale, meta) {
+        const val5 = +cx;
+        const val6 = +cz;
+        const val7 = +origin_x;
+        const val8 = +origin_z;
+        const val9 = +field_span;
+        const val10 = +active_count;
+        let ptr0, len0, ptr1, len1, ptr2, len2, ptr3, len3;
+        try {
+            ptr0 = passArrayF32ToWasm0(base_x, wasm.__wbindgen_malloc);
+            len0 = WASM_VECTOR_LEN;
+            ptr1 = passArrayF32ToWasm0(base_z, wasm.__wbindgen_malloc);
+            len1 = WASM_VECTOR_LEN;
+            ptr2 = passArrayF32ToWasm0(pos_scale, wasm.__wbindgen_malloc);
+            len2 = WASM_VECTOR_LEN;
+            ptr3 = passArrayF32ToWasm0(meta, wasm.__wbindgen_malloc);
+            len3 = WASM_VECTOR_LEN;
+        } catch (e) {
+            if (ptr3) { wasm.__wbindgen_free(ptr3, len3 * 4, 4); }
+            if (ptr2) { wasm.__wbindgen_free(ptr2, len2 * 4, 4); }
+            if (ptr1) { wasm.__wbindgen_free(ptr1, len1 * 4, 4); }
+            if (ptr0) { wasm.__wbindgen_free(ptr0, len0 * 4, 4); }
+            throw e;
+        }
+        const ret = wasm.worldengine_wrap_grass_field_compact(this.__wbg_ptr, val5, val6, val7, val8, val9, val10, ptr0, len0, ptr1, len1, ptr2, len2, pos_scale, ptr3, len3, meta);
+        return ret >>> 0;
     }
     /**
      * Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
