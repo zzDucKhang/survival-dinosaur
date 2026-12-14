@@ -338,9 +338,15 @@ export class InteractiveGrassSystem {
       if (wy < waterCut || wy > 16.5) {
         continue;
       }
+      const hx = Math.round(wx * 10) | 0;
+      const hz = Math.round(wz * 10) | 0;
+      let h = (Math.imul(hx, 374761393) ^ Math.imul(hz, 668265263)) >>> 0;
+      h = Math.imul(h ^ (h >>> 13), 1274126177) >>> 0;
       wxArr[writeIdx] = wx;
       wyArr[writeIdx] = wy - 0.04;
       wzArr[writeIdx] = wz;
+      ring.meta[writeIdx * 3] = ((h & 0xffff) / 65535) * Math.PI * 2;
+      ring.meta[writeIdx * 3 + 1] = ((h >>> 16) & 0xff) / 255;
       ring.meta[writeIdx * 3 + 2] = 1;
       writeIdx++;
     }
@@ -493,8 +499,8 @@ export class InteractiveGrassSystem {
 
     const isStorm = weather === "storm";
     const isRain = weather === "rain";
-    const windStrength = isStorm ? 0.56 : isRain ? 0.36 : 0.22;
-    const windSpeed = isStorm ? 4.4 : isRain ? 3.0 : 2.0;
+    const windStrength = isStorm ? 0.34 : isRain ? 0.22 : 0.13;
+    const windSpeed = isStorm ? 2.4 : isRain ? 1.7 : 1.15;
     const ox = floatingOrigin.originX;
     const oz = floatingOrigin.originZ;
     const focusRenderX = focusPos.x - ox;

@@ -94,8 +94,8 @@ export function createInteractiveGrassMaterial(
   cloudUniforms: CloudShadowUniforms = createCloudShadowUniforms(),
 ): GrassMaterialBundle {
   const uTime = uniform(0);
-  const uWindStrength = uniform(0.24);
-  const uWindSpeed = uniform(2.1);
+  const uWindStrength = uniform(0.13);
+  const uWindSpeed = uniform(1.15);
   const uFocusPos = uniform(new THREE.Vector3());
   const uLightTint = uniform(new THREE.Color(1, 1, 1));
   const uTramplers = Array.from({ length: MAX_GRASS_TRAMPLERS }, () =>
@@ -144,16 +144,16 @@ export function createInteractiveGrassMaterial(
     flatten = max(flatten, weight);
   }
 
-  // Sóng gió hai tầng & bóng mây dùng chung tọa độ thế giới liên tục qua uOriginOffset
+  // Sóng gió hai tầng mềm mại & bóng mây dùng chung tọa độ thế giới liên tục qua uOriginOffset
   const worldXZ = vec2(instPos.x, instPos.z).add(cloudUniforms.uOriginOffset);
   const windPhase = uTime
     .mul(uWindSpeed)
-    .add(worldXZ.x.mul(0.22))
-    .add(worldXZ.y.mul(0.18))
-    .add(aMeta.y.mul(6.283));
+    .add(worldXZ.x.mul(0.14))
+    .add(worldXZ.y.mul(0.11))
+    .add(aMeta.y.mul(0.85));
   const windWave = sin(windPhase)
-    .mul(0.65)
-    .add(sin(windPhase.mul(2.3)).mul(0.35));
+    .mul(0.75)
+    .add(sin(windPhase.mul(1.45)).mul(0.25));
   const windCalm = float(1.0).sub(flatten.mul(0.75));
   const windX = windWave.mul(uWindStrength).mul(bend).mul(windCalm);
   const windZ = windWave.mul(uWindStrength.mul(0.45)).mul(bend).mul(windCalm);
@@ -254,8 +254,8 @@ export function createFarGrassMaterial(
   cloudUniforms: CloudShadowUniforms = createCloudShadowUniforms(),
 ): FarGrassMaterialBundle {
   const uTime = uniform(0);
-  const uWindStrength = uniform(0.24);
-  const uWindSpeed = uniform(2.1);
+  const uWindStrength = uniform(0.13);
+  const uWindSpeed = uniform(1.15);
   const uFocusPos = uniform(new THREE.Vector3());
   const uOuterCenter = uniform(new THREE.Vector3());
   const uInnerFadeStart = uniform(19.0);
@@ -290,9 +290,9 @@ export function createFarGrassMaterial(
   const worldXZ = vec2(instPos.x, instPos.z).add(cloudUniforms.uOriginOffset);
   const windPhase = uTime
     .mul(uWindSpeed)
-    .add(worldXZ.x.mul(0.22))
-    .add(worldXZ.y.mul(0.18))
-    .add(aMeta.y.mul(6.283));
+    .add(worldXZ.x.mul(0.14))
+    .add(worldXZ.y.mul(0.11))
+    .add(aMeta.y.mul(0.85));
   const windWave = sin(windPhase);
   const windX = windWave.mul(uWindStrength).mul(bend);
   const windZ = windWave.mul(uWindStrength.mul(0.45)).mul(bend);

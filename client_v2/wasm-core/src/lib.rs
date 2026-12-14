@@ -711,10 +711,16 @@ impl WorldEngine {
             }
 
             let po = write_idx * 4;
+            let mo = write_idx * 3;
+            let hx = (wx * 10.0).round() as i64 as u64;
+            let hz = (wz * 10.0).round() as i64 as u64;
+            let h = noise::splitmix64(hx.wrapping_mul(0x9e37_79b9_7f4a_7c15) ^ hz.wrapping_mul(0xbf58_476d_1ce4_e5b9));
             pos_scale[po] = (wx - origin_x) as f32;
             pos_scale[po + 1] = (wy as f32) - 0.04;
             pos_scale[po + 2] = (wz - origin_z) as f32;
-            meta[write_idx * 3 + 2] = 1.0;
+            meta[mo] = ((h & 0xffff) as f32 / 65535.0) * std::f32::consts::TAU;
+            meta[mo + 1] = (((h >> 16) & 0xff) as f32) / 255.0;
+            meta[mo + 2] = 1.0;
             write_idx += 1;
         }
         write_idx as u32
