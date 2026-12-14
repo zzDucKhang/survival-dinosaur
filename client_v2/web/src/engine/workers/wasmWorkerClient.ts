@@ -58,16 +58,19 @@ interface WorkerResponse {
 }
 
 const LAYER_COUNT = 7;
-let worker: Worker | null = null;
+const WORKER_POOL_SIZE =
+  typeof navigator !== "undefined" && typeof navigator.hardwareConcurrency === "number"
+    ? Math.min(4, Math.max(2, Math.floor(navigator.hardwareConcurrency / 2)))
+    : 2;
+const workers: Worker[] = [];
+let rrIndex = 0;
 let workerDisabled = false;
 let nextId = 1;
 let desiredWorldSeed: number | null = null;
 const pending = new Map<number, (res: WorkerResponse | null) => void>();
 
-function ensureWorker(syncInitialSeed = true): Worker | null {
+function spawnWorker(syncInitialSeed = true): Worker | null {
   if (workerDisabled || typeof Worker === "undefined") return null;
-  if (worker) return worker;
-
   try {
     const w = new Worker(new URL("./wasmTaskWorker.ts", import.meta.url), {
       type: "module",
@@ -84,10 +87,9 @@ function ensureWorker(syncInitialSeed = true): Worker | null {
       workerDisabled = true;
       for (const resolve of pending.values()) resolve(null);
       pending.clear();
-      w.terminate();
-      worker = null;
+      for (const item of workers) item.terminate();
+      workers.length = 0;
     };
-    worker = w;
     if (syncInitialSeed && desiredWorldSeed !== null) {
       w.postMessage({ id: 0, type: "setSeed", worldSeed: desiredWorldSeed });
     }
@@ -98,10 +100,36 @@ function ensureWorker(syncInitialSeed = true): Worker | null {
   }
 }
 
+function ensureWorker(syncInitialSeed = true): Worker | null {
+  if (workerDisabled || typeof Worker === "undefined") return null;
+  if (workers.length < WORKER_POOL_SIZE) {
+    const w = spawnWorker(syncInitialSeed);
+    if (w) {
+      workers.push(w);
+      return w;
+    }
+  }
+  if (workers.length === 0) return null;
+  const w = workers[rrIndex % workers.length];
+  rrIndex = (rrIndex + 1) % workers.length;
+  return w;
+}
+
 function sendTask(
   payload: Record<string, unknown>,
   transfers: Transferable[],
 ): Promise<WorkerResponse | null> {
+  if (payload.type === "setSeed" && workers.length > 0) {
+    const seed = payload.worldSeed;
+    for (const w of workers) {
+      try {
+        w.postMessage({ id: 0, type: "setSeed", worldSeed: seed });
+      } catch {
+        // ignore
+      }
+    }
+    return Promise.resolve({ id: 0, ok: true });
+  }
   const w = ensureWorker(payload.type !== "setSeed");
   if (!w) return Promise.resolve(null);
 

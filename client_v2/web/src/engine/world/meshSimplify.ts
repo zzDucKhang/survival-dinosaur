@@ -62,6 +62,31 @@ export function cloneAsFloat32Geometry(
   return geom;
 }
 
+function copyVecAttribute(
+  attr: THREE.BufferAttribute | THREE.InterleavedBufferAttribute,
+  itemSize: number,
+  vertCount: number,
+): Float32Array {
+  const out = new Float32Array(vertCount * itemSize);
+  if (
+    attr instanceof THREE.BufferAttribute &&
+    attr.array instanceof Float32Array &&
+    !attr.normalized
+  ) {
+    out.set(attr.array.subarray(0, vertCount * itemSize));
+    return out;
+  }
+  for (let i = 0; i < vertCount; i++) {
+    const o = i * itemSize;
+    out[o] = attr.getX(i);
+    out[o + 1] = attr.getY(i);
+    if (itemSize === 3) {
+      out[o + 2] = attr.getZ(i);
+    }
+  }
+  return out;
+}
+
 function extractRawMeshBuffers(srcGeom: THREE.BufferGeometry): {
   positions: Float32Array;
   normals: Float32Array;
@@ -74,32 +99,15 @@ function extractRawMeshBuffers(srcGeom: THREE.BufferGeometry): {
   const uvAttr = srcGeom.getAttribute("uv");
   const vertCount = posAttr.count;
 
-  const positions = new Float32Array(vertCount * 3);
-  const normals = normAttr ? new Float32Array(vertCount * 3) : new Float32Array(0);
-  const uvs = uvAttr ? new Float32Array(vertCount * 2) : new Float32Array(0);
-
-  for (let i = 0; i < vertCount; i++) {
-    const o3 = i * 3;
-    positions[o3] = posAttr.getX(i);
-    positions[o3 + 1] = posAttr.getY(i);
-    positions[o3 + 2] = posAttr.getZ(i);
-    if (normAttr) {
-      normals[o3] = normAttr.getX(i);
-      normals[o3 + 1] = normAttr.getY(i);
-      normals[o3 + 2] = normAttr.getZ(i);
-    }
-    if (uvAttr) {
-      const o2 = i * 2;
-      uvs[o2] = uvAttr.getX(i);
-      uvs[o2 + 1] = uvAttr.getY(i);
-    }
-  }
+  const positions = copyVecAttribute(posAttr, 3, vertCount);
+  const normals = normAttr ? copyVecAttribute(normAttr, 3, vertCount) : new Float32Array(0);
+  const uvs = uvAttr ? copyVecAttribute(uvAttr, 2, vertCount) : new Float32Array(0);
 
   let indices: Uint32Array;
   if (srcGeom.index) {
     const raw = srcGeom.index.array;
     indices = new Uint32Array(raw.length);
-    for (let i = 0; i < raw.length; i++) indices[i] = raw[i];
+    indices.set(raw);
   } else {
     indices = new Uint32Array(vertCount);
     for (let i = 0; i < vertCount; i++) indices[i] = i;
