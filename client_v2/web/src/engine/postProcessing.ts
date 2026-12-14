@@ -59,9 +59,9 @@ export class HighQualityPostPipeline {
       const scenePassDepth = scenePass.getTextureNode("depth");
       const scenePassNormal = scenePass.getTextureNode("normal");
 
-      // GTAO 1/2 độ phân giải: tạo bóng tiếp xúc sâu dưới chân khủng long & khe đá
+      // GTAO 0.35x độ phân giải: cân bằng bóng tiếp xúc & 60 FPS trên GPU tích hợp
       const aoPass = ao(scenePassDepth, scenePassNormal, this.camera);
-      aoPass.resolutionScale = 0.5;
+      aoPass.resolutionScale = 0.35;
       aoPass.radius.value = 0.48;
       aoPass.scale.value = 1.15;
 

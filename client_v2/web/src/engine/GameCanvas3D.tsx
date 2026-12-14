@@ -151,7 +151,7 @@ export const GameCanvas3D: React.FC = () => {
           dprScale = 1.0;
           lowFpsStreak = 0;
           highFpsStreak = 0;
-          renderer.shadowMap.enabled = appliedQuality !== "low";
+          renderer.shadowMap.enabled = true;
           renderer.shadowMap.type = shadowTypeForQuality(appliedQuality);
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
         }

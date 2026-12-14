@@ -20,15 +20,15 @@ const INNER_HALF_SPAN = INNER_SPAN * 0.5;
 const MAX_INNER_TUFTS = 4200;
 
 const INNER_COUNTS: Record<GraphicsQuality, number> = {
-  low: 1400,
-  medium: 2600,
-  high: MAX_INNER_TUFTS,
+  low: 900,
+  medium: 1800,
+  high: 2800,
 };
 
 const OUTER_CONFIGS: Record<GraphicsQuality, { span: number; count: number }> = {
-  low: { span: 120, count: 1600 },
-  medium: { span: 160, count: 2800 },
-  high: { span: 200, count: 4400 },
+  low: { span: 100, count: 1000 },
+  medium: { span: 140, count: 1900 },
+  high: { span: 180, count: 3200 },
 };
 const MAX_OUTER_TUFTS = 4400;
 

@@ -47,7 +47,6 @@ export class DinoRig {
   private readonly cache: DinoAssetCache;
   private readonly slopePivot = new THREE.Group();
   private readonly holder = new THREE.Group();
-  private readonly shadow: THREE.Mesh;
 
   private readonly hpGroup = new THREE.Group();
   private readonly hpFillMesh: THREE.Mesh;
@@ -127,10 +126,6 @@ export class DinoRig {
     this.explicitYaw = spec.client.rotationOffset;
     this.nametagHeight = spec.client.nametagHeight || 3.2;
 
-    this.shadow = new THREE.Mesh(cache.shadowGeom, cache.shadowMat);
-    this.shadow.rotation.x = -Math.PI / 2;
-    this.shadow.position.y = 0.06;
-
     const hpBg = new THREE.Mesh(cache.hpBgGeom, cache.hpBgMat);
     hpBg.renderOrder = 20;
     this.hpFillMat = new THREE.MeshBasicMaterial({
@@ -145,7 +140,7 @@ export class DinoRig {
     this.hpGroup.visible = false;
 
     this.buildProxyMesh(spec.diet);
-    this.slopePivot.add(this.holder, this.shadow);
+    this.slopePivot.add(this.holder);
     this.root.add(this.slopePivot, this.hpGroup);
 
     this.loadModel(priorityLoad, priorityLoad);
@@ -690,9 +685,6 @@ export class DinoRig {
     this.holder.scale.set(s, s, s);
     this.holder.position.y = this.baseOffsetY * visualMult - dropY;
     this.holder.rotation.y = this.explicitYaw + userExtraYaw;
-
-    const sh = visualMult * (1 + restBlend * 0.18);
-    this.shadow.scale.set(sh, sh, 1);
 
     if (dt > 0 && this.mixer && this.root.visible) {
       this.boneRig?.restorePreMixer();

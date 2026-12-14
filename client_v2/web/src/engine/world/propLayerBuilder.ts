@@ -257,7 +257,7 @@ export async function prepareLayerSubMeshes(
 
     const map = std.map ?? null;
     if (map) {
-      map.anisotropy = 4;
+      map.anisotropy = 2;
       map.colorSpace = THREE.SRGBColorSpace;
     }
     const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
