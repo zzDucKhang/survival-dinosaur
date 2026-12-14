@@ -50,7 +50,6 @@ export class DinoRig {
 
   private readonly hpGroup = new THREE.Group();
   private readonly hpFillMesh: THREE.Mesh;
-  private readonly hpFillMat: THREE.MeshBasicMaterial;
   private readonly nametagHeight: number;
 
   private readonly targetSize: number;
@@ -126,12 +125,7 @@ export class DinoRig {
 
     const hpBg = new THREE.Mesh(cache.hpBgGeom, cache.hpBgMat);
     hpBg.renderOrder = 20;
-    this.hpFillMat = new THREE.MeshBasicMaterial({
-      color: 0x22c55e,
-      side: THREE.DoubleSide,
-      depthTest: false,
-    });
-    this.hpFillMesh = new THREE.Mesh(cache.hpFillGeom, this.hpFillMat);
+    this.hpFillMesh = new THREE.Mesh(cache.hpFillGeom, cache.hpFillGreenMat);
     this.hpFillMesh.position.z = 0.01;
     this.hpFillMesh.renderOrder = 21;
     this.hpGroup.add(hpBg, this.hpFillMesh);
@@ -650,7 +644,15 @@ export class DinoRig {
     this.hpGroup.rotateY(-this.root.rotation.y);
     this.hpFillMesh.scale.x = Math.max(0.001, r);
     this.hpFillMesh.position.x = -(1 - r) * 1.24;
-    this.hpFillMat.color.setHex(r > 0.5 ? 0x22c55e : r > 0.25 ? 0xfacc15 : 0xef4444);
+    const nextMat =
+      r > 0.5
+        ? this.cache.hpFillGreenMat
+        : r > 0.25
+          ? this.cache.hpFillYellowMat
+          : this.cache.hpFillRedMat;
+    if (this.hpFillMesh.material !== nextMat) {
+      this.hpFillMesh.material = nextMat;
+    }
   }
 
   public updateVisual(
@@ -746,7 +748,6 @@ export class DinoRig {
     this.restReverseAction = null;
     this.activeAction = null;
     this.boundMeshes.length = 0;
-    this.hpFillMat.dispose();
     if (this.glowtailMesh) {
       this.slopePivot.remove(this.glowtailMesh);
       this.glowtailMesh = null;

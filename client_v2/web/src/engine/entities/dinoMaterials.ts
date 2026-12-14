@@ -178,6 +178,9 @@ export class DinoAssetCache {
   public readonly hpBgGeom: THREE.PlaneGeometry;
   public readonly hpBgMat: THREE.MeshBasicMaterial;
   public readonly hpFillGeom: THREE.PlaneGeometry;
+  public readonly hpFillGreenMat: THREE.MeshBasicMaterial;
+  public readonly hpFillYellowMat: THREE.MeshBasicMaterial;
+  public readonly hpFillRedMat: THREE.MeshBasicMaterial;
   public readonly glowtailGeom: THREE.SphereGeometry;
   public readonly glowtailMat: THREE.MeshBasicMaterial;
   public readonly proxyBoxGeom: THREE.BoxGeometry;
@@ -209,6 +212,21 @@ export class DinoAssetCache {
       depthTest: false,
     });
     this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
+    this.hpFillGreenMat = new THREE.MeshBasicMaterial({
+      color: 0x22c55e,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    this.hpFillYellowMat = new THREE.MeshBasicMaterial({
+      color: 0xfacc15,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
+    this.hpFillRedMat = new THREE.MeshBasicMaterial({
+      color: 0xef4444,
+      side: THREE.DoubleSide,
+      depthTest: false,
+    });
     this.glowtailGeom = new THREE.SphereGeometry(0.28, 6, 5);
     this.glowtailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
     this.proxyBoxGeom = new THREE.BoxGeometry(1, 1, 1);
@@ -414,6 +432,9 @@ export class DinoAssetCache {
     this.hpBgGeom.dispose();
     this.hpBgMat.dispose();
     this.hpFillGeom.dispose();
+    this.hpFillGreenMat.dispose();
+    this.hpFillYellowMat.dispose();
+    this.hpFillRedMat.dispose();
     this.glowtailGeom.dispose();
     this.glowtailMat.dispose();
     this.proxyBoxGeom.dispose();

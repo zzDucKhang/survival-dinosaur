@@ -1,8 +1,8 @@
 package engine
 
 import (
+	"bytes"
 	"context"
-	"encoding/json"
 	"fmt"
 	"log"
 	"runtime"
@@ -51,6 +51,38 @@ type WildNestController interface {
 		wildNests map[string]*domain.WildNest,
 		dt float64,
 	) bool
+}
+
+type SharedEntityGridSetter interface {
+	SetEntityGrid(grid *store.SpatialGrid[*domain.Entity])
+}
+
+var syncBufPool = sync.Pool{
+	New: func() any {
+		return bytes.NewBuffer(make([]byte, 0, 4096))
+	},
+}
+
+func encodeAndSendSync(item *queuedClientSync) {
+	hasPriority := len(item.msg.Events) > 0 || len(item.msg.Chats) > 0
+	if !hasPriority && item.queueLen != nil && item.queueLen() > 4 {
+		return
+	}
+	buf := syncBufPool.Get().(*bytes.Buffer)
+	buf.Reset()
+	err := protocol.EncodeOutboundMessage(buf, item.msg)
+	if err != nil {
+		syncBufPool.Put(buf)
+		return
+	}
+	raw := buf.Bytes()
+	if n := len(raw); n > 0 && raw[n-1] == '\n' {
+		raw = raw[:n-1]
+	}
+	payload := make([]byte, len(raw))
+	copy(payload, raw)
+	syncBufPool.Put(buf)
+	item.send(payload)
 }
 
 func (e *GameEngine) SetProfileStore(ps *store.ProfileStore) {
@@ -232,6 +264,10 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 				e.store.NestsDirty = true
 			}
 		}
+		if gridSetter, ok := e.bots.(SharedEntityGridSetter); ok {
+			e.store.RebuildEntityGridLocked()
+			gridSetter.SetEntityGrid(e.store.EntityGrid())
+		}
 		aiEvents := e.bots.Step(e.store.Entities, e.store.Foods, dt, e.HandleDeathLocked)
 		for _, ev := range aiEvents {
 			e.store.AppendCombatEventLocked(ev)
@@ -259,15 +295,7 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 
 	if len(outbound) < 8 {
 		for i := range outbound {
-			hasPriority := len(outbound[i].msg.Events) > 0 || len(outbound[i].msg.Chats) > 0
-			if !hasPriority && outbound[i].queueLen != nil && outbound[i].queueLen() > 4 {
-				continue
-			}
-			payload, err := json.Marshal(outbound[i].msg)
-			if err != nil {
-				continue
-			}
-			outbound[i].send(payload)
+			encodeAndSendSync(&outbound[i])
 		}
 		return
 	}
@@ -290,16 +318,7 @@ func (e *GameEngine) stepTick(hub Broadcaster, dt float64) {
 				if i >= len(outbound) {
 					return
 				}
-				item := &outbound[i]
-				hasPriority := len(item.msg.Events) > 0 || len(item.msg.Chats) > 0
-				if !hasPriority && item.queueLen != nil && item.queueLen() > 4 {
-					continue
-				}
-				payload, err := json.Marshal(item.msg)
-				if err != nil {
-					continue
-				}
-				item.send(payload)
+				encodeAndSendSync(&outbound[i])
 			}
 		}()
 	}

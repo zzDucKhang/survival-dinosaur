@@ -190,6 +190,36 @@ pub fn build_infinite_terrain_chunk(
         min_height = 0.0;
     }
 
+    let water_depths = if min_height < (wcfg.water_level as f32) + 0.15 {
+        const WATER_SEGS: usize = 16;
+        const WATER_ROW: usize = WATER_SEGS + 1;
+        let mut depths = Vec::with_capacity(WATER_ROW * WATER_ROW);
+        let wl = wcfg.water_level;
+        if segs % WATER_SEGS == 0 {
+            let stride = segs / WATER_SEGS;
+            for iz in 0..=WATER_SEGS {
+                let gz = iz * stride + 1;
+                for ix in 0..=WATER_SEGS {
+                    let gx = ix * stride + 1;
+                    depths.push((wl - heights[gz * grid_w + gx]) as f32);
+                }
+            }
+        } else {
+            let wstep = chunk_size / (WATER_SEGS as f64);
+            for iz in 0..=WATER_SEGS {
+                let wz = origin_z + (iz as f64) * wstep;
+                for ix in 0..=WATER_SEGS {
+                    let wx = origin_x + (ix as f64) * wstep;
+                    let h = get_terrain_height(wx, wz, wcfg.world_seed, wl);
+                    depths.push((wl - h) as f32);
+                }
+            }
+        }
+        depths
+    } else {
+        Vec::new()
+    };
+
     TerrainMeshBuffers {
         positions,
         normals,
@@ -197,6 +227,7 @@ pub fn build_infinite_terrain_chunk(
         colors,
         biome_weights,
         indices,
+        water_depths,
         min_height,
     }
 }

@@ -279,6 +279,7 @@ export class AtmosphereSystem {
       sunCol[1],
       sunCol[2],
       sunInt,
+      flash > 0.15,
     );
 
     const hemiInt = Math.max(

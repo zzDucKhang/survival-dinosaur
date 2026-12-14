@@ -34,6 +34,9 @@ export class ShadowCascadeSystem {
   private lastFov = 0;
   private lastAspect = 0;
   private shadowAccum = 0;
+  private shadowFrameSkip = 0;
+  private readonly lastShadowCamPos = new THREE.Vector3();
+  private hasLastShadowCam = false;
 
   constructor(
     scene: THREE.Scene,
@@ -100,6 +103,7 @@ export class ShadowCascadeSystem {
     colorG: number,
     colorB: number,
     intensity: number,
+    flashActive = false,
   ): void {
     let frustumDirty = false;
 
@@ -149,11 +153,32 @@ export class ShadowCascadeSystem {
     this.sunLight.intensity = intensity;
     this.sunLight.color.setRGB(colorR, colorG, colorB);
 
-    // Shadow Amortization: cập nhật bóng 12Hz (Low) / 15Hz (Medium) / 20Hz (High)
-    const interval = quality === "low" ? 0.083 : quality === "medium" ? 0.066 : 0.05;
+    // Tiết chế thông minh: High cập nhật 20Hz hoặc khi camera di chuyển nhanh;
+    // Medium/Low cập nhật mỗi 2-3 frame hoặc khi camera dịch chuyển > 1.2m / sấm chớp
     this.shadowAccum += dt;
-    if (this.shadowAccum >= interval) {
+    this.shadowFrameSkip++;
+    const camMovedSq = this.hasLastShadowCam
+      ? camera.position.distanceToSquared(this.lastShadowCamPos)
+      : Infinity;
+    let shouldUpdate = flashActive;
+    if (!shouldUpdate) {
+      if (quality === "high") {
+        shouldUpdate = this.shadowAccum >= 0.05 || camMovedSq >= 0.36;
+      } else if (quality === "medium") {
+        shouldUpdate =
+          camMovedSq >= 1.44 ||
+          (this.shadowFrameSkip >= 2 && this.shadowAccum >= 0.066);
+      } else {
+        shouldUpdate =
+          camMovedSq >= 2.25 ||
+          (this.shadowFrameSkip >= 3 && this.shadowAccum >= 0.083);
+      }
+    }
+    if (shouldUpdate) {
       this.shadowAccum = 0;
+      this.shadowFrameSkip = 0;
+      this.lastShadowCamPos.copy(camera.position);
+      this.hasLastShadowCam = true;
       this.markDirty();
     }
   }

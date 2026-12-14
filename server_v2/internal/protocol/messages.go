@@ -1,6 +1,7 @@
 package protocol
 
 import (
+	"bytes"
 	"encoding/json"
 
 	"dino-server-v2/internal/domain"
@@ -213,7 +214,7 @@ type OutboundMessage struct {
 	Type          string                              `json:"type"`
 	ID            string                              `json:"id,omitempty"`
 	WorldSeed     uint64                              `json:"worldSeed,omitempty"`
-	Players       map[string]*PlayerDTO               `json:"players,omitempty"`
+	Players       map[string]json.RawMessage          `json:"players,omitempty"`
 	Roster        json.RawMessage                     `json:"roster,omitempty"`
 	Foods         map[string]*WorldFoodDTO            `json:"foods,omitempty"`
 	Nests         map[string]*domain.PlayerNest       `json:"nests,omitempty"`
@@ -233,19 +234,20 @@ type OutboundMessage struct {
 	Quests        []domain.PlayerQuest                `json:"quests,omitempty"`
 }
 
-// MarshalJSON giữ nguyên field type trên Go struct nhưng vẫn phát `{}` / `[]` khi non-nil rỗng
-// để client dọn trạng thái Foods / BloodTrails / Nests ngoài vùng AOI, còn nil vẫn được omit như cũ.
-func (m OutboundMessage) MarshalJSON() ([]byte, error) {
-	type outboundAlias OutboundMessage
-	wire := struct {
-		outboundAlias
-		Foods         *map[string]*WorldFoodDTO            `json:"foods,omitempty"`
-		BloodTrails   *[]BloodTrailDTO                     `json:"bloodTrails,omitempty"`
-		Nests         *map[string]*domain.PlayerNest       `json:"nests,omitempty"`
-		NestMaterials *map[string]*domain.NestMaterialNode `json:"nestMaterials,omitempty"`
-		WildNests     *map[string]*domain.WildNest         `json:"wildNests,omitempty"`
-		WorldTrophies *map[string]*domain.WorldTrophy      `json:"worldTrophies,omitempty"`
-	}{
+type outboundAlias OutboundMessage
+
+type outboundWire struct {
+	outboundAlias
+	Foods         *map[string]*WorldFoodDTO            `json:"foods,omitempty"`
+	BloodTrails   *[]BloodTrailDTO                     `json:"bloodTrails,omitempty"`
+	Nests         *map[string]*domain.PlayerNest       `json:"nests,omitempty"`
+	NestMaterials *map[string]*domain.NestMaterialNode `json:"nestMaterials,omitempty"`
+	WildNests     *map[string]*domain.WildNest         `json:"wildNests,omitempty"`
+	WorldTrophies *map[string]*domain.WorldTrophy      `json:"worldTrophies,omitempty"`
+}
+
+func (m OutboundMessage) toWire() outboundWire {
+	wire := outboundWire{
 		outboundAlias: outboundAlias(m),
 	}
 	if m.Foods != nil {
@@ -272,5 +274,18 @@ func (m OutboundMessage) MarshalJSON() ([]byte, error) {
 		tr := m.WorldTrophies
 		wire.WorldTrophies = &tr
 	}
-	return json.Marshal(wire)
+	return wire
+}
+
+// MarshalJSON giữ nguyên field type trên Go struct nhưng vẫn phát `{}` / `[]` khi non-nil rỗng
+// để client dọn trạng thái Foods / BloodTrails / Nests ngoài vùng AOI, còn nil vẫn được omit như cũ.
+func (m OutboundMessage) MarshalJSON() ([]byte, error) {
+	return json.Marshal(m.toWire())
+}
+
+// EncodeOutboundMessage encodes m into buf directly via json.NewEncoder without re-entering MarshalJSON.
+func EncodeOutboundMessage(buf *bytes.Buffer, m OutboundMessage) error {
+	enc := json.NewEncoder(buf)
+	enc.SetEscapeHTML(false)
+	return enc.Encode(m.toWire())
 }

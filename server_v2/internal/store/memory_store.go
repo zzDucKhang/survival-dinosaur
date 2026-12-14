@@ -41,6 +41,12 @@ type ViewerSyncState struct {
 	KnownEntities          map[string]string
 }
 
+type cachedRemoteEntity struct {
+	sig       string
+	fullJSON  json.RawMessage
+	deltaJSON json.RawMessage
+}
+
 type MemoryStore struct {
 	mu                  sync.RWMutex
 	Entities            map[string]*domain.Entity
@@ -76,11 +82,12 @@ type MemoryStore struct {
 	trophyGrid          *SpatialGrid[*domain.WorldTrophy]
 	nestsByOwner        map[string][]*domain.PlayerNest
 	packMembers         map[string][]*domain.Entity
-	spatialTick         uint64
-	spatialFoodVersion  uint64
-	spatialBloodVersion uint64
-	spatialNestsVersion uint64
-	cachedRoster        json.RawMessage
+	spatialTick          uint64
+	spatialFoodVersion   uint64
+	spatialBloodVersion  uint64
+	spatialNestsVersion  uint64
+	cachedRoster         json.RawMessage
+	cachedRemoteEntities map[string]cachedRemoteEntity
 }
 
 func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float64) *MemoryStore {
@@ -111,8 +118,9 @@ func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float6
 		nestMatGrid:         NewSpatialGrid[*domain.NestMaterialNode](128.0, 64),
 		wildNestGrid:        NewSpatialGrid[*domain.WildNest](128.0, 32),
 		trophyGrid:          NewSpatialGrid[*domain.WorldTrophy](128.0, 32),
-		nestsByOwner:        make(map[string][]*domain.PlayerNest, 16),
-		packMembers:         make(map[string][]*domain.Entity, 16),
+		nestsByOwner:         make(map[string][]*domain.PlayerNest, 16),
+		packMembers:          make(map[string][]*domain.Entity, 16),
+		cachedRemoteEntities: make(map[string]cachedRemoteEntity, 64),
 	}
 }
 
@@ -165,7 +173,28 @@ func (s *MemoryStore) CommitAuxVersionsLocked() {
 	}
 }
 
+// EntityGrid returns the store's spatial grid for entities. Callers must hold the store lock.
+func (s *MemoryStore) EntityGrid() *SpatialGrid[*domain.Entity] {
+	return s.entityGrid
+}
+
+// RebuildEntityGridLocked resets and populates only the entity spatial grid from s.Entities.
+func (s *MemoryStore) RebuildEntityGridLocked() {
+	if s.entityGrid == nil {
+		s.entityGrid = NewSpatialGrid[*domain.Entity](128.0, 128)
+	}
+	s.entityGrid.Reset()
+	for _, e := range s.Entities {
+		s.entityGrid.Insert(e.X, e.Z, e)
+	}
+}
+
 func (s *MemoryStore) RebuildSpatialIndicesLocked() {
+	if s.cachedRemoteEntities == nil {
+		s.cachedRemoteEntities = make(map[string]cachedRemoteEntity, len(s.Entities)+16)
+	} else {
+		clear(s.cachedRemoteEntities)
+	}
 	if s.entityGrid == nil {
 		s.entityGrid = NewSpatialGrid[*domain.Entity](128.0, 128)
 	}
@@ -297,6 +326,34 @@ func (s *MemoryStore) GetFullSnapshot() (
 		s.Weather
 }
 
+func entitySignature(e *domain.Entity) string {
+	if len(e.Mutations) == 0 && !e.IsFlying {
+		return e.Name + "|" + e.Model + "|" + e.Diet + "|" + e.SkinID
+	}
+	var b strings.Builder
+	b.Grow(len(e.Name) + len(e.Model) + len(e.Diet) + len(e.SkinID) + 16)
+	b.WriteString(e.Name)
+	b.WriteByte('|')
+	b.WriteString(e.Model)
+	b.WriteByte('|')
+	b.WriteString(e.Diet)
+	b.WriteByte('|')
+	b.WriteString(e.SkinID)
+	if len(e.Mutations) > 0 {
+		b.WriteByte('|')
+		for i, m := range e.Mutations {
+			if i > 0 {
+				b.WriteByte(',')
+			}
+			b.WriteString(m)
+		}
+	}
+	if e.IsFlying {
+		b.WriteString("|fly")
+	}
+	return b.String()
+}
+
 // BuildClientSyncLocked tạo bản tin SYNC đã lọc AOI riêng cho một viewer mà không xóa Pending buffers dùng chung.
 func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) protocol.OutboundMessage {
 	if s.entityGrid == nil || s.spatialTick != s.TickSeq || s.TickSeq == 0 || s.FoodsDirty {
@@ -345,7 +402,7 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 		needRoster = needRoster || !vs.RosterInitialized || (s.TickSeq > 0 && s.TickSeq%40 == 1)
 	}
 
-	pSnap := make(map[string]*protocol.PlayerDTO, 24)
+	pSnap := make(map[string]json.RawMessage, 24)
 	addEntityDTO := func(e *domain.Entity, bypassAOI bool) {
 		if e == nil {
 			return
@@ -360,35 +417,57 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 				return
 			}
 		}
-		var dto *protocol.PlayerDTO
 		if e.ID == viewerID {
-			dto = protocol.EntityToDTO(e)
-		} else {
-			dto = protocol.RemoteEntityToDTO(e)
+			dto := protocol.EntityToDTO(e)
+			if vs != nil {
+				vs.KnownEntities[e.ID] = entitySignature(e)
+			}
+			if raw, err := json.Marshal(dto); err == nil {
+				pSnap[e.ID] = raw
+			}
+			return
 		}
+		entry, ok := s.cachedRemoteEntities[e.ID]
+		if !ok {
+			entry = cachedRemoteEntity{sig: entitySignature(e)}
+			s.cachedRemoteEntities[e.ID] = entry
+		}
+		wantDelta := false
 		if vs != nil {
-			sig := e.Name + "|" + e.Model + "|" + e.Diet + "|" + e.SkinID
-			if len(e.Mutations) > 0 {
-				sig += "|" + strings.Join(e.Mutations, ",")
-			}
-			if e.IsFlying {
-				sig += "|fly"
-			}
-			if !forceAux && e.ID != viewerID {
-				if prevSig, known := vs.KnownEntities[e.ID]; known && prevSig == sig {
-					dto.Name = ""
-					dto.Model = ""
-					dto.Diet = ""
-					dto.SkinID = ""
-					dto.Mutations = nil
+			if !forceAux {
+				if prevSig, known := vs.KnownEntities[e.ID]; known && prevSig == entry.sig {
+					wantDelta = true
 				} else {
-					vs.KnownEntities[e.ID] = sig
+					vs.KnownEntities[e.ID] = entry.sig
 				}
 			} else {
-				vs.KnownEntities[e.ID] = sig
+				vs.KnownEntities[e.ID] = entry.sig
 			}
 		}
-		pSnap[e.ID] = dto
+		if wantDelta {
+			if entry.deltaJSON == nil {
+				dto := protocol.RemoteEntityToDTO(e)
+				dto.Name = ""
+				dto.Model = ""
+				dto.Diet = ""
+				dto.SkinID = ""
+				dto.Mutations = nil
+				if raw, err := json.Marshal(dto); err == nil {
+					entry.deltaJSON = raw
+					s.cachedRemoteEntities[e.ID] = entry
+				}
+			}
+			pSnap[e.ID] = entry.deltaJSON
+		} else {
+			if entry.fullJSON == nil {
+				dto := protocol.RemoteEntityToDTO(e)
+				if raw, err := json.Marshal(dto); err == nil {
+					entry.fullJSON = raw
+					s.cachedRemoteEntities[e.ID] = entry
+				}
+			}
+			pSnap[e.ID] = entry.fullJSON
+		}
 	}
 
 	if hasViewer {

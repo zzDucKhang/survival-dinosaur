@@ -17,6 +17,7 @@ interface RawWorkerRust {
   take_terrain_uvs?: () => Float32Array;
   take_terrain_colors?: () => Float32Array;
   take_terrain_biome_weights?: () => Float32Array;
+  take_terrain_water_depths?: () => Float32Array;
   take_terrain_indices?: () => Uint32Array;
   build_terrain_water_depths?: (cx: number, cz: number, segs: number) => Float32Array;
   build_chunk_props?: (cx: number, cz: number) => void;
@@ -217,6 +218,35 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const colors = eng.take_terrain_colors();
       const biomeWeights =
         eng.take_terrain_biome_weights?.() ?? new Float32Array(0);
+      let waterDepths: Float32Array | undefined;
+      if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
+        if (typeof eng.take_terrain_water_depths === "function") {
+          const taken = eng.take_terrain_water_depths();
+          if (taken.length === WATER_VERTS) {
+            waterDepths = taken;
+          }
+        }
+        if (!waterDepths) {
+          if (typeof eng.build_terrain_water_depths === "function") {
+            waterDepths = eng.build_terrain_water_depths(req.cx, req.cz, WATER_SEGS);
+          } else if (typeof eng.get_terrain_height === "function") {
+            waterDepths = new Float32Array(WATER_VERTS);
+            const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
+            const step = chunkSize / WATER_SEGS;
+            const originX = req.cx * chunkSize;
+            const originZ = req.cz * chunkSize;
+            const wl = WORLD_CONFIG.waterLevel;
+            let vi = 0;
+            for (let iz = 0; iz <= WATER_SEGS; iz++) {
+              const wz = originZ + iz * step;
+              for (let ix = 0; ix <= WATER_SEGS; ix++) {
+                const wx = originX + ix * step;
+                waterDepths[vi++] = wl - eng.get_terrain_height(wx, wz);
+              }
+            }
+          }
+        }
+      }
       const indices = eng.take_terrain_indices();
 
       if (positions.length === 0 || indices.length === 0) {
@@ -227,27 +257,6 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
       const isChunkLocal =
         typeof eng.has_chunk_local_coords === "function" &&
         Boolean(eng.has_chunk_local_coords());
-      let waterDepths: Float32Array | undefined;
-      if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
-        if (typeof eng.build_terrain_water_depths === "function") {
-          waterDepths = eng.build_terrain_water_depths(req.cx, req.cz, WATER_SEGS);
-        } else if (typeof eng.get_terrain_height === "function") {
-          waterDepths = new Float32Array(WATER_VERTS);
-          const chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
-          const step = chunkSize / WATER_SEGS;
-          const originX = req.cx * chunkSize;
-          const originZ = req.cz * chunkSize;
-          const wl = WORLD_CONFIG.waterLevel;
-          let vi = 0;
-          for (let iz = 0; iz <= WATER_SEGS; iz++) {
-            const wz = originZ + iz * step;
-            for (let ix = 0; ix <= WATER_SEGS; ix++) {
-              const wx = originX + ix * step;
-              waterDepths[vi++] = wl - eng.get_terrain_height(wx, wz);
-            }
-          }
-        }
-      }
       const propLayers = req.includeProps
         ? takeChunkProps(eng, req.cx, req.cz, isChunkLocal)
         : undefined;

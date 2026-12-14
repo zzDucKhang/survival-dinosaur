@@ -50,6 +50,7 @@ pub struct TerrainMeshBuffers {
     pub colors: Vec<f32>,
     pub biome_weights: Vec<f32>,
     pub indices: Vec<u32>,
+    pub water_depths: Vec<f32>,
     pub min_height: f32,
 }
 
@@ -281,6 +282,7 @@ pub fn build_terrain_chunk(
         colors,
         biome_weights: Vec::new(),
         indices,
+        water_depths: Vec::new(),
         min_height: 0.0,
     }
 }

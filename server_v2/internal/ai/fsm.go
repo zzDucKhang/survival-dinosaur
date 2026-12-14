@@ -37,10 +37,11 @@ type Controller struct {
 	spawnerAccum  float64
 	wildNestAccum float64
 	spawnSeq      uint64
-	tuningMu      sync.RWMutex
-	tuning        AITuningConfig
-	entityGrid    *store.SpatialGrid[*domain.Entity]
-	humanGrid     *store.SpatialGrid[*domain.Entity]
+	tuningMu         sync.RWMutex
+	tuning           AITuningConfig
+	entityGrid       *store.SpatialGrid[*domain.Entity]
+	sharedEntityGrid bool
+	humanGrid        *store.SpatialGrid[*domain.Entity]
 	foodGrid      *store.SpatialGrid[*domain.WorldFood]
 	foodGridReady bool
 	speciesCache  map[string]domain.SpeciesSpec
@@ -123,6 +124,17 @@ func (c *Controller) SetTuning(botVsBot bool, aggroScale, fleeHpRatio, separatio
 	c.tuningMu.Unlock()
 }
 
+// SetEntityGrid shares an external SpatialGrid (e.g. MemoryStore's entityGrid) with the AI controller
+// so Step does not need to rebuild its own entity grid every tick.
+func (c *Controller) SetEntityGrid(grid *store.SpatialGrid[*domain.Entity]) {
+	if grid != nil {
+		c.entityGrid = grid
+		c.sharedEntityGrid = true
+		return
+	}
+	c.sharedEntityGrid = false
+}
+
 func (c *Controller) getTuning() AITuningConfig {
 	c.tuningMu.RLock()
 	cfg := c.tuning
@@ -138,8 +150,11 @@ func (c *Controller) Step(
 ) []domain.CombatEvent {
 	var events []domain.CombatEvent
 	now := time.Now()
-	if c.entityGrid == nil {
-		c.entityGrid = store.NewSpatialGrid[*domain.Entity](64.0, 128)
+	if !c.sharedEntityGrid {
+		if c.entityGrid == nil {
+			c.entityGrid = store.NewSpatialGrid[*domain.Entity](64.0, 128)
+		}
+		c.entityGrid.Reset()
 	}
 	if c.humanGrid == nil {
 		c.humanGrid = store.NewSpatialGrid[*domain.Entity](128.0, 64)
@@ -147,13 +162,12 @@ func (c *Controller) Step(
 	if c.foodGrid == nil {
 		c.foodGrid = store.NewSpatialGrid[*domain.WorldFood](128.0, 128)
 	}
-	c.entityGrid.Reset()
 	c.humanGrid.Reset()
 	c.foodGridReady = false
 
 	humans := make([]*domain.Entity, 0, 16)
 	for _, e := range entities {
-		if !e.IsDead {
+		if !c.sharedEntityGrid && !e.IsDead {
 			c.entityGrid.Insert(e.X, e.Z, e)
 		}
 		if !e.IsAI {

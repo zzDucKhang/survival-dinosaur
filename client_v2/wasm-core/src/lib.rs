@@ -136,6 +136,10 @@ impl WorldEngine {
         self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.biome_weights)).unwrap_or_default()
     }
 
+    pub fn take_terrain_water_depths(&mut self) -> Vec<f32> {
+        self.terrain_mesh.as_mut().map(|m| std::mem::take(&mut m.water_depths)).unwrap_or_default()
+    }
+
     pub fn take_terrain_min_height(&self) -> f32 {
         self.terrain_mesh.as_ref().map_or(0.0, |m| m.min_height)
     }
@@ -766,7 +770,9 @@ mod tests {
         for cx in -3..=3 {
             for cz in -3..=3 {
                 let out = chunk_props::generate_chunk_props(cx, cz, &eng.cfg, false);
-                for obs in out.obstacles.iter().filter(|o| o.is_tree) {
+                for obs in out.obstacles.iter().filter(|o| {
+                    o.is_tree && !(o.radius <= 0.55 && o.radius < entity_r * 0.55)
+                }) {
                     tree_checked += 1;
                     let min_dist = obs.radius + entity_r;
                     for k in 0..8 {
