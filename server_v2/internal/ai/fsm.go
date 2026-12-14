@@ -10,6 +10,7 @@ import (
 	"dino-server-v2/internal/config"
 	"dino-server-v2/internal/domain"
 	"dino-server-v2/internal/engine"
+	"dino-server-v2/internal/store"
 	"dino-server-v2/internal/world"
 )
 
@@ -38,12 +39,19 @@ type Controller struct {
 	spawnSeq      uint64
 	tuningMu      sync.RWMutex
 	tuning        AITuningConfig
+	entityGrid    *store.SpatialGrid[*domain.Entity]
+	humanGrid     *store.SpatialGrid[*domain.Entity]
+	foodGrid      *store.SpatialGrid[*domain.WorldFood]
+	foodGridReady bool
 }
 
 func NewController(reg *config.Registry, wld *world.World) *Controller {
 	return &Controller{
-		reg:   reg,
-		world: wld,
+		reg:        reg,
+		world:      wld,
+		entityGrid: store.NewSpatialGrid[*domain.Entity](64.0, 128),
+		humanGrid:  store.NewSpatialGrid[*domain.Entity](128.0, 64),
+		foodGrid:   store.NewSpatialGrid[*domain.WorldFood](128.0, 128),
 		tuning: AITuningConfig{
 			BotVsBot:        true,
 			AggroScale:      1.0,
@@ -94,10 +102,27 @@ func (c *Controller) Step(
 ) []domain.CombatEvent {
 	var events []domain.CombatEvent
 	now := time.Now()
-	humans := make([]*domain.Entity, 0, 8)
+	if c.entityGrid == nil {
+		c.entityGrid = store.NewSpatialGrid[*domain.Entity](64.0, 128)
+	}
+	if c.humanGrid == nil {
+		c.humanGrid = store.NewSpatialGrid[*domain.Entity](128.0, 64)
+	}
+	if c.foodGrid == nil {
+		c.foodGrid = store.NewSpatialGrid[*domain.WorldFood](128.0, 128)
+	}
+	c.entityGrid.Reset()
+	c.humanGrid.Reset()
+	c.foodGridReady = false
+
+	humans := make([]*domain.Entity, 0, 16)
 	for _, e := range entities {
+		if !e.IsDead {
+			c.entityGrid.Insert(e.X, e.Z, e)
+		}
 		if !e.IsAI {
 			humans = append(humans, e)
+			c.humanGrid.Insert(e.X, e.Z, e)
 		}
 	}
 	if c.world != nil && c.world.Cfg.InfiniteWorld {
@@ -129,7 +154,7 @@ func (c *Controller) Step(
 			}
 		}
 		senseRange := math.Max(spec.Bot.AggroRange*tuning.AggroScale, 28.0)
-		targetEntity, targetDist := findCombatTargets(bot, entities, senseRange, tuning.BotVsBot)
+		targetEntity, targetDist := findCombatTargets(bot, c.entityGrid, senseRange, tuning.BotVsBot)
 		if roarEvt := c.evaluateTransitions(bot, spec, entities, targetEntity, targetDist, tuning, now); roarEvt != nil {
 			events = append(events, *roarEvt)
 		}
@@ -191,13 +216,16 @@ func (c *Controller) evaluateTransitions(
 		}
 
 		if aggressor != nil {
+			aSpec := c.reg.GetSpecies(aggressor.Model)
 			d := math.Hypot(aggressor.X-bot.X, aggressor.Z-bot.Z)
-			atkRange := 7.2
-			if bot.Model == "stego" {
-				atkRange = 8.4
-			}
-			exitAtkRange := atkRange + 2.0
-			if (bot.AI.State == StateAttack && d <= exitAtkRange) || d <= atkRange {
+			inVert := domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, 0.35)
+			canHitNow, _, _, _ := domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.25)
+			if !inVert && !bot.CanFly && aggressor.IsFlying {
+				bot.AI.ProvokedByID = ""
+				bot.AI.TargetPlayerID = ""
+				bot.AI.State = StateWander
+				c.pickRandomWaypoint(bot)
+			} else if canHitNow || (bot.AI.State == StateAttack && inVert && d <= 7.5) {
 				bot.AI.State = StateAttack
 				bot.AI.TargetPlayerID = aggressor.ID
 			} else if d <= 28.0 {
@@ -231,11 +259,19 @@ func (c *Controller) evaluateTransitions(
 		return nil
 	}
 
-	biteRange := 6.0 + bot.Growth*1.2
-	exitBiteRange := biteRange + 2.0
+	bRad, _ := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
+	biteRange := math.Max(2.6, bRad*2.1)
+	exitBiteRange := biteRange + 1.6
 
 	if bot.AI.State == StateAttack && bot.AI.TargetPlayerID != "" {
 		if curTarget, ok := entities[bot.AI.TargetPlayerID]; ok && !curTarget.IsDead {
+			curSpec := c.reg.GetSpecies(curTarget.Model)
+			if !bot.CanFly && curTarget.IsFlying && !domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, curTarget, curSpec.Client.TargetSize, 0.35) {
+				bot.AI.TargetPlayerID = ""
+				bot.AI.State = StateWander
+				c.pickRandomWaypoint(bot)
+				return nil
+			}
 			curDist := math.Hypot(curTarget.X-bot.X, curTarget.Z-bot.Z)
 			if curDist <= exitBiteRange {
 				return nil
@@ -247,7 +283,12 @@ func (c *Controller) evaluateTransitions(
 	if targetEntity != nil && targetEntity.IsCrouching {
 		aggroRange *= 0.5
 	}
-	if targetEntity != nil && targetDist <= biteRange {
+	targetHitNow := false
+	if targetEntity != nil {
+		tSpec := c.reg.GetSpecies(targetEntity.Model)
+		targetHitNow, _, _, _ = domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, targetEntity, tSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.25)
+	}
+	if targetEntity != nil && targetHitNow {
 		bot.AI.State = StateAttack
 		bot.AI.TargetPlayerID = targetEntity.ID
 	} else if targetEntity != nil && targetDist <= aggroRange {
@@ -297,7 +338,16 @@ func (c *Controller) executeState(
 				desiredFood = "meat"
 			}
 			if rand.Float64() < 0.45 {
-				if foodNode := findNearestFood(bot, foods, desiredFood); foodNode != nil {
+				if !c.foodGridReady {
+					c.foodGrid.Reset()
+					for _, f := range foods {
+						if f.Amount > 0 {
+							c.foodGrid.Insert(f.X, f.Z, f)
+						}
+					}
+					c.foodGridReady = true
+				}
+				if foodNode := findNearestFood(bot, c.foodGrid, desiredFood); foodNode != nil {
 					bot.AI.TargetX = foodNode.X + (rand.Float64()-0.5)*3.5
 					bot.AI.TargetZ = foodNode.Z + (rand.Float64()-0.5)*3.5
 					bot.AI.StateTimer = 14.0
@@ -330,8 +380,41 @@ func (c *Controller) executeState(
 			bot.AI.State = StateIdle
 			bot.AI.StateTimer = 3.0 + rand.Float64()*3.0
 			bot.AnimState = "idle"
-			if bot.HP < bot.MaxHP {
-				bot.HP = int(math.Min(float64(bot.MaxHP), float64(bot.HP+15)))
+			desiredFood := "plant"
+			if bot.Diet == domain.DietCarnivore {
+				desiredFood = "meat"
+			}
+			if !c.foodGridReady {
+				c.foodGrid.Reset()
+				for _, f := range foods {
+					if f.Amount > 0 {
+						c.foodGrid.Insert(f.X, f.Z, f)
+					}
+				}
+				c.foodGridReady = true
+			}
+			var eaten *domain.WorldFood
+			bestDistSq := 64.0
+			c.foodGrid.QueryRadius(bot.X, bot.Z, 8.0, func(f *domain.WorldFood) {
+				if f.Type != desiredFood || f.Amount <= 0 {
+					return
+				}
+				fdx, fdz := f.X-bot.X, f.Z-bot.Z
+				dSq := fdx*fdx + fdz*fdz
+				if dSq < bestDistSq {
+					bestDistSq = dSq
+					eaten = f
+				}
+			})
+			if eaten != nil {
+				bite := 20
+				if eaten.Amount < bite {
+					bite = eaten.Amount
+				}
+				eaten.Amount -= bite
+				if bot.HP < bot.MaxHP {
+					bot.HP = int(math.Min(float64(bot.MaxHP), float64(bot.HP+15)))
+				}
 			}
 		}
 	case StateWander:
@@ -405,6 +488,26 @@ func (c *Controller) executeState(
 		}
 		const cooldown = 1650 * time.Millisecond
 		if now.Sub(bot.Timers.LastAttack) >= cooldown {
+			tSpec := c.reg.GetSpecies(target.Model)
+			canHit, _, _, _ := domain.CheckMouthMeleeHit(
+				bot,
+				spec.Client.TargetSize,
+				target,
+				tSpec.Client.TargetSize,
+				bot.Model == "stego",
+				0.25,
+				0.25,
+			)
+			if !canHit {
+				if !bot.CanFly && target.IsFlying && !domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, target, tSpec.Client.TargetSize, 0.35) {
+					bot.AI.TargetPlayerID = ""
+					bot.AI.State = StateWander
+					c.pickRandomWaypoint(bot)
+				} else {
+					bot.AI.State = StateChase
+				}
+				return nil
+			}
 			bot.Timers.LastAttack = now
 			attackType := "bite"
 			animName := "bite"

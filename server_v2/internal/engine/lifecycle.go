@@ -108,7 +108,9 @@ func (e *GameEngine) addPlayerWithSlotLocked(id, name, model, accountKey string,
 	}
 
 	spec := e.reg.GetSpecies(model)
-	agePct := 15.0
+	level := 1
+	xpPct := 0.0
+	agePct := domain.LevelAndXPToAgePct(level, xpPct)
 	generation := 1
 	var mutations []string
 	var traits []domain.TraitSlot
@@ -117,7 +119,16 @@ func (e *GameEngine) addPlayerWithSlotLocked(id, name, model, accountKey string,
 	thirst := 90.0
 	kills := 0
 	if loadedSlot != nil {
-		agePct = loadedSlot.AgePct
+		if loadedSlot.Level >= 1 {
+			level = minInt(domain.MaxDinoLevel, loadedSlot.Level)
+			xpPct = loadedSlot.XpPct
+			if level >= domain.MaxDinoLevel {
+				xpPct = domain.XPPerLevel
+			}
+		} else {
+			level, xpPct = domain.AgePctToLevelAndXP(loadedSlot.AgePct)
+		}
+		agePct = domain.LevelAndXPToAgePct(level, xpPct)
 		generation = maxInt(1, loadedSlot.Generation)
 		mutations = append([]string(nil), loadedSlot.Mutations...)
 		traits = append([]domain.TraitSlot(nil), loadedSlot.Traits...)
@@ -172,6 +183,8 @@ func (e *GameEngine) addPlayerWithSlotLocked(id, name, model, accountKey string,
 		SlotIndex:    slotIndex,
 		SkinID:       skinID,
 		LastBiomeID:  uint8(e.world.SampleBiome(spawnX, spawnZ).ID),
+		Level:        level,
+		XpPct:        xpPct,
 		AgePct:       agePct,
 		Generation:   generation,
 		Mutations:    mutations,
@@ -270,6 +283,16 @@ func (e *GameEngine) UpdatePlayerMoveFlight(id string, x, y, z, rot float64, ani
 	if !p.CanFly {
 		isFlying = false
 	}
+	// Chống teleport phi lý từ client nhưng vẫn cho phép dash/knockback/jitter mạng
+	dxMove, dzMove := x-p.X, z-p.Z
+	distSqMove := dxMove*dxMove + dzMove*dzMove
+	maxJump := math.Max(spec.Bot.SprintSpeed*2.5, 28.0)
+	if distSqMove > maxJump*maxJump {
+		distMove := math.Sqrt(distSqMove)
+		scale := maxJump / distMove
+		x = p.X + dxMove*scale
+		z = p.Z + dzMove*scale
+	}
 	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, p.Growth)
 	if p.CanFly && isFlying && p.Stamina > 0 {
 		p.IsFlying = true
@@ -286,6 +309,11 @@ func (e *GameEngine) UpdatePlayerMoveFlight(id string, x, y, z, rot float64, ani
 	} else {
 		p.IsFlying = false
 		cx, cz, cy := e.world.ResolveObstacleCollision3D(x, z, radius, stepH)
+		// Nếu khủng long bay đang hạ cánh/rơi từ trên cao, giữ độ cao rơi mượt thay vì kéo tụt tức thời
+		if p.CanFly && y > cy+0.15 && p.Y > cy+0.15 {
+			maxFallY := math.Min(p.Y+0.5, cy+60.0)
+			cy = math.Max(cy, math.Min(maxFallY, y))
+		}
 		p.X = cx
 		p.Z = cz
 		p.Y = cy
@@ -380,7 +408,9 @@ func (e *GameEngine) RespawnPlayer(id string) {
 		return
 	}
 	p.IsDead = false
-	p.AgePct = 15.0
+	p.Level = 1
+	p.XpPct = 0.0
+	p.AgePct = domain.LevelAndXPToAgePct(1, 0.0)
 	p.Growth = domain.AgePctToGrowth(p.AgePct)
 	p.Generation = 1
 	p.Mutations = nil
@@ -447,6 +477,8 @@ func (e *GameEngine) ProcessSafeLog(playerID string) (protocol.ProfileDTO, bool)
 		Model:      p.Model,
 		Name:       p.Name,
 		SkinID:     p.SkinID,
+		Level:      maxInt(1, p.Level),
+		XpPct:      math.Round(p.XpPct*100) / 100,
 		AgePct:     math.Round(p.AgePct*100) / 100,
 		Generation: maxInt(1, p.Generation),
 		Mutations:  append([]string(nil), p.Mutations...),
@@ -480,6 +512,8 @@ func profileToDTO(prof store.AccountProfile) protocol.ProfileDTO {
 			Model:      s.Model,
 			Name:       s.Name,
 			SkinID:     s.SkinID,
+			Level:      s.Level,
+			XpPct:      s.XpPct,
 			AgePct:     s.AgePct,
 			Generation: s.Generation,
 			Mutations:  s.Mutations,
