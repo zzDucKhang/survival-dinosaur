@@ -264,29 +264,8 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		p.RestQuestAccum = 0
 	}
 
-	// Tăng trưởng vòng đời 1% -> 100% ánh xạ Growth 0.28..1.55
+	// Tăng trưởng chỉ dựa vào ăn thịt/thức ăn (Level 1..10, mỗi miếng +1% XP)
 	nearNestStorm := p.IsResting && e.store.Weather == domain.WeatherStorm && e.isNearOwnCompletedNestLocked(p)
-	if p.AgePct < 100.0 && p.Hunger > 20 && p.Thirst > 20 {
-		ageRate := 0.145
-		if p.IsResting {
-			ageRate = 0.22
-		}
-		if nearNestStorm {
-			ageRate *= 2.0
-		}
-		if bloodMoon && p.Diet == domain.DietHerbivore {
-			ageRate *= 1.25
-		}
-		p.AgePct = math.Min(100.0, p.AgePct+dt*ageRate*mods.GrowRateMult)
-		p.Growth = domain.AgePctToGrowth(p.AgePct)
-		newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
-		if newMax > p.MaxHP {
-			diff := newMax - p.MaxHP
-			p.MaxHP = newMax
-			p.HP = int(math.Min(float64(p.MaxHP), float64(p.HP+diff)))
-		}
-		e.checkEvolutionMilestonesLocked(p)
-	}
 
 	// Sát thương chảy máu
 	if p.BleedTimer > 0 {
@@ -298,11 +277,9 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 		p.Timers.BleedTickAccum += dt
 		if p.Timers.BleedTickAccum >= 1.0 {
 			p.Timers.BleedTickAccum -= 1.0
-			bleedDmg := 3
+			bleedDmg := 1
 			if p.AnimState == "run" {
-				bleedDmg = 5
-			} else if p.IsResting {
-				bleedDmg = 1
+				bleedDmg = 2
 			}
 			hitX, hitY, hitZ := p.X, p.Y, p.Z
 			p.HP -= bleedDmg

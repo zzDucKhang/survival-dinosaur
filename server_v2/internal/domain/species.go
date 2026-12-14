@@ -157,6 +157,11 @@ func CheckMouthMeleeHit(
 		baseReach = math.Max(1.85, aRad*1.15)
 	}
 
+	// Khủng long đang bay trên không không thể bị cắn từ mặt đất
+	if !attacker.IsFlying && target.IsFlying && target.Y > attacker.Y+0.8 {
+		return false, 0, 0, 0
+	}
+
 	// Kiểm tra chồng lấn độ cao 3D: khủng long bay lên cao sẽ không bị cắn từ mặt đất
 	targetTopY := target.Y + math.Max(1.25, tStepH*1.35)
 	var vertGap float64
@@ -261,6 +266,9 @@ func IsWithinVerticalMeleeReach(
 	targetTargetSize float64,
 	extraVertical float64,
 ) bool {
+	if !attacker.IsFlying && target.IsFlying && target.Y > attacker.Y+0.8 {
+		return false
+	}
 	_, aStepH := CalcEntityBody(attackerTargetSize, attacker.Growth)
 	_, tStepH := CalcEntityBody(targetTargetSize, target.Growth)
 	originY := attacker.Y + aStepH*0.72

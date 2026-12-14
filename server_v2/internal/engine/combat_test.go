@@ -103,7 +103,22 @@ func TestMouthCenteredBiteAndFlyingImmunity(t *testing.T) {
 	}
 	st.Unlock()
 
-	// 6. Airborne dogfight at matching altitude -> HIT
+	// 6. Low-flying Wyvern at Y=2.5 -> still IMMUNE to ground T-Rex bite
+	st.Lock()
+	rex.Timers.LastAttack = time.Time{}
+	flyer.Y = 2.5
+	st.Unlock()
+	eng.ProcessPlayerAttack("rex", "bite")
+
+	st.Lock()
+	if flyer.HP != 1000 {
+		st.Unlock()
+		t.Fatalf("expected low-flying dino at Y=2.5 to remain immune to ground bite, HP=%d", flyer.HP)
+	}
+	flyer.Y = 8.0
+	st.Unlock()
+
+	// 7. Airborne dogfight at matching altitude -> HIT
 	eng.AddPlayer("dragon", "Dragon", "tarisland_dragon")
 	st.Lock()
 	dragon := st.Entities["dragon"]
