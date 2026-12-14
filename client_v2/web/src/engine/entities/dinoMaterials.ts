@@ -65,6 +65,56 @@ export function calcDinoBodyMetrics(
   };
 }
 
+function makeSeamlessLoopClip(clip: THREE.AnimationClip, fadeSec = 0.28): void {
+  const dur = clip.duration;
+  if (!Number.isFinite(dur) || dur <= fadeSec * 1.5) return;
+  const fadeStart = dur - fadeSec;
+  const qOrig = new THREE.Quaternion();
+  const qStart = new THREE.Quaternion();
+  const qOut = new THREE.Quaternion();
+
+  for (const track of clip.tracks) {
+    const times = track.times;
+    const values = track.values;
+    const n = times.length;
+    if (n < 2) continue;
+
+    if (track instanceof THREE.QuaternionKeyframeTrack && values.length >= n * 4) {
+      qStart.set(values[0], values[1], values[2], values[3]).normalize();
+      for (let i = 0; i < n; i++) {
+        const t = times[i];
+        if (t < fadeStart) continue;
+        const u = Math.max(0, Math.min(1, (t - fadeStart) / fadeSec));
+        const blend = u * u * (3 - 2 * u);
+        const o = i * 4;
+        qOrig.set(values[o], values[o + 1], values[o + 2], values[o + 3]).normalize();
+        if (qOrig.dot(qStart) < 0) {
+          qOrig.set(-qOrig.x, -qOrig.y, -qOrig.z, -qOrig.w);
+        }
+        qOut.slerpQuaternions(qOrig, qStart, blend);
+        values[o] = qOut.x;
+        values[o + 1] = qOut.y;
+        values[o + 2] = qOut.z;
+        values[o + 3] = qOut.w;
+      }
+    } else if (track instanceof THREE.VectorKeyframeTrack && values.length >= n * 3) {
+      const sx = values[0];
+      const sy = values[1];
+      const sz = values[2];
+      for (let i = 0; i < n; i++) {
+        const t = times[i];
+        if (t < fadeStart) continue;
+        const u = Math.max(0, Math.min(1, (t - fadeStart) / fadeSec));
+        const blend = u * u * (3 - 2 * u);
+        const o = i * 3;
+        values[o] += (sx - values[o]) * blend;
+        values[o + 1] += (sy - values[o + 1]) * blend;
+        values[o + 2] += (sz - values[o + 2]) * blend;
+      }
+    }
+  }
+}
+
 function normalizeClipStartTimes(gltf: GLTF): GLTF {
   for (let i = 0; i < gltf.animations.length; i++) {
     const clip = gltf.animations[i];
@@ -84,17 +134,17 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
     }
     // Qishilong_fly2 dài ~36.6s: 0..2.0s đầu là động tác cất cánh (nhấc 2 chân lên),
     // sau ~8s là lượn vòng/quay đầu. Lấy đoạn bay ổn định (frame 60..95 @ 30fps, 2.0s..3.17s) và bỏ track xoay gốc.
-    if (clip.name === "Qishilong_fly2" && clip.duration > 3.5) {
-      const totalFrames = Math.floor(clip.duration * 30);
-      const flapStartFrame = Math.min(60, Math.max(0, totalFrames - 30));
-      const flapEndFrame = Math.min(totalFrames, flapStartFrame + 35);
-      const trimmed = THREE.AnimationUtils.subclip(
-        clip,
-        clip.name,
-        flapStartFrame,
-        flapEndFrame,
-        30,
-      );
+    if (clip.name === "Qishilong_fly2" && clip.duration > 4.2) {
+  const totalFrames = Math.floor(clip.duration * 30);
+  const flapStartFrame = Math.min(60, Math.max(0, totalFrames - 30));
+  const flapEndFrame = Math.min(totalFrames, flapStartFrame + 102); // Sửa + 35 thành + 60
+  const trimmed = THREE.AnimationUtils.subclip(
+    clip,
+    clip.name,
+    flapStartFrame,
+    flapEndFrame,
+    30,
+  );
       trimmed.tracks = trimmed.tracks.filter((t) => {
         const low = t.name.toLowerCase();
         return (
@@ -103,6 +153,7 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
           !low.startsWith("bip001_03.")
         );
       });
+      makeSeamlessLoopClip(trimmed, 0.32);
       gltf.animations[i] = trimmed;
     }
   }
