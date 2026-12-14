@@ -13,7 +13,7 @@ import (
 
 const (
 	MaxBloodTrails    = 44
-	AOIEntityRadius   = 225.0
+	AOIEntityRadius   = 280.0
 	AOIEntityRadiusSq = AOIEntityRadius * AOIEntityRadius
 	AOIAuxRadius      = 225.0
 	AOIAuxRadiusSq    = AOIAuxRadius * AOIAuxRadius

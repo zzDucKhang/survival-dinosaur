@@ -13,7 +13,7 @@ func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T) {
 	st.Entities["p3-pack"] = &domain.Entity{ID: "p3-pack", Name: "P3", Model: "trex", X: 900, Z: 900, IsAI: false, PackID: "pack-1"}
 	st.Entities["p1"].PackID = "pack-1"
 	st.Entities["bot-near"] = &domain.Entity{ID: "bot-near", X: 220, Z: 0, IsAI: true}
-	st.Entities["bot-far"] = &domain.Entity{ID: "bot-far", X: 230, Z: 0, IsAI: true}
+	st.Entities["bot-far"] = &domain.Entity{ID: "bot-far", X: 285, Z: 0, IsAI: true}
 
 	st.Foods["f-near"] = &domain.WorldFood{ID: "f-near", Type: "plant", X: 200, Z: 0, Amount: 100, MaxAmount: 100}
 	st.Foods["f-far"] = &domain.WorldFood{ID: "f-far", Type: "plant", X: 240, Z: 0, Amount: 100, MaxAmount: 100}
@@ -48,7 +48,7 @@ func TestBuildClientSyncLockedAOIAndAuxTracking(t *testing.T) {
 		t.Fatal("missing bot within 225m")
 	}
 	if _, ok := msg1.Players["bot-far"]; ok {
-		t.Fatal("unexpected bot outside 225m")
+		t.Fatal("unexpected bot outside 280m")
 	}
 
 	// Both viewers got initial Foods/BloodTrails on first sync even after CommitAuxVersionsLocked

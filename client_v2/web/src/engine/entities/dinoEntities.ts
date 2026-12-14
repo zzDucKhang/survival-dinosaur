@@ -269,7 +269,7 @@ export class DinoEntityManager {
       }
     }
 
-    const baseCull = quality === "low" ? 95 : quality === "medium" ? 125 : 155;
+    const baseCull = quality === "low" ? 145 : quality === "medium" ? 195 : 250;
     const spawnDistSq = (baseCull + 25) * (baseCull + 25);
 
     for (const id in playersMutable) {

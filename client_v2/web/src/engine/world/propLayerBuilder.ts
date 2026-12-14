@@ -86,6 +86,7 @@ function createPropMaterial(
   alphaCutoff: number,
   useLeafMask: boolean,
   softFoliageShading: boolean,
+  enableSway: boolean,
 ): PropRenderMaterial {
   if (!softFoliageShading) {
     const lambert = new THREE.MeshLambertMaterial({
@@ -101,7 +102,7 @@ function createPropMaterial(
     return lambert;
   }
 
-  // Nâng pháp tuyến lá/bụi hướng lên trời + đung đưa gió nhẹ + ánh tán xạ lá tự nhiên
+  // Nâng pháp tuyến lá/bụi hướng lên trời + ánh tán xạ dịu mắt (chỉ đung đưa cỏ/bụi nhỏ, tắt lắc cây lớn)
   const mat = new MeshLambertNodeMaterial({
     color: color.clone(),
     map,
@@ -111,20 +112,21 @@ function createPropMaterial(
     fog: true,
     toneMapped: true,
   });
-  const worldPos = modelWorldMatrix.mul(vec3(0.0, 0.0, 0.0));
-  const swayWeight = max(float(0.0), positionLocal.y.sub(0.55)).mul(0.035);
-  const windPhase = uFoliageTime.mul(1.6).add(worldPos.x.mul(0.35)).add(worldPos.z.mul(0.28));
-  const swayX = sin(windPhase).mul(swayWeight);
-  const swayZ = sin(windPhase.mul(0.83).add(1.3)).mul(swayWeight).mul(0.65);
-  mat.positionNode = positionLocal.add(vec3(swayX, float(0.0), swayZ));
+  if (enableSway) {
+    const worldPos = modelWorldMatrix.mul(vec3(0.0, 0.0, 0.0));
+    const swayWeight = max(float(0.0), positionLocal.y.sub(0.55)).mul(0.025);
+    const windPhase = uFoliageTime.mul(1.4).add(worldPos.x.mul(0.35)).add(worldPos.z.mul(0.28));
+    const swayX = sin(windPhase).mul(swayWeight);
+    const swayZ = sin(windPhase.mul(0.83).add(1.3)).mul(swayWeight).mul(0.65);
+    mat.positionNode = positionLocal.add(vec3(swayX, float(0.0), swayZ));
+  }
 
   const worldNormal = normalLocal.transformDirection(modelWorldMatrix);
   const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.68));
   mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
   const uTint = uniform(color.clone());
   const colorSample = map ? texture(map).rgb.mul(uTint.rgb) : uTint.rgb;
-  // Tán xạ nhẹ giúp lá cây không bị xám phẳng trong bóng râm
-  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.05, 0.06, 0.03)));
+  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.03, 0.035, 0.02)));
   return mat;
 }
 
@@ -258,7 +260,9 @@ export async function prepareLayerSubMeshes(
 
     const map = std.map ?? null;
     if (map) {
-      map.anisotropy = 2;
+      map.anisotropy = 4;
+      map.minFilter = THREE.LinearMipmapLinearFilter;
+      map.magFilter = THREE.LinearFilter;
       map.colorSpace = THREE.SRGBColorSpace;
     }
     const baseColor = std.color ? std.color.clone() : new THREE.Color(0xffffff);
@@ -304,6 +308,7 @@ export async function prepareLayerSubMeshes(
     obj.geometry.dispose();
 
     const softFoliageShading = !isRockLayer && (useLeafMask || cfg.layerId === 4 || cfg.layerId === 5);
+    const enableSway = !isTreeLayer && (cfg.layerId === 4 || cfg.layerId === 5);
     const material = createPropMaterial(
       baseColor,
       map,
@@ -311,6 +316,7 @@ export async function prepareLayerSubMeshes(
       effectiveCutoff,
       useLeafMask,
       softFoliageShading,
+      enableSway,
     );
     const farMaterial: PropRenderMaterial | null =
       !isTreeLayer && farGeom ? material : null;

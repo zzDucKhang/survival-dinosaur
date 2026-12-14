@@ -324,7 +324,7 @@ export const GameCanvas3D: React.FC = () => {
               drsIntegralErr = Math.max(-0.5, Math.min(0.5, drsIntegralErr + err * 0.4));
               const step = err * 0.14 + drsIntegralErr * 0.05;
               const nextScale = Math.max(
-                0.7,
+                0.85,
                 Math.min(1.0, Math.round((dprScale + step) * 100) / 100),
               );
               if (Math.abs(nextScale - dprScale) >= 0.02) {
@@ -335,7 +335,7 @@ export const GameCanvas3D: React.FC = () => {
               drsIntegralErr *= 0.85;
             }
           }
-          if (dprScale <= 0.7 && avgFrameMs > 22.0) {
+          if (dprScale <= 0.85 && avgFrameMs > 22.0) {
             if (lowDrsOverloadStartMs === 0) {
               lowDrsOverloadStartMs = now;
             } else if (now - lowDrsOverloadStartMs >= 5000) {
