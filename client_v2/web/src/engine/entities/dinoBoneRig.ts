@@ -254,8 +254,11 @@ export class DinoBoneRig {
       const perSpine = spinePitch / this.spines.length;
       for (const s of this.spines) {
         applyWorldAxisDelta(s.bone, _worldPitchAxis, perSpine);
+        s.bone.updateMatrix();
+        if (s.bone.parent) {
+          s.bone.matrixWorld.multiplyMatrices(s.bone.parent.matrixWorld, s.bone.matrix);
+        }
       }
-      input.slopePivot.updateMatrixWorld(true);
     }
 
     const neckYawTotal =
@@ -276,8 +279,11 @@ export class DinoBoneRig {
       for (const n of this.necks) {
         applyWorldAxisDelta(n.bone, _worldYawAxis, yawEach);
         applyWorldAxisDelta(n.bone, _worldPitchAxis, pitchEach);
+        n.bone.updateMatrix();
+        if (n.bone.parent) {
+          n.bone.matrixWorld.multiplyMatrices(n.bone.parent.matrixWorld, n.bone.matrix);
+        }
       }
-      input.slopePivot.updateMatrixWorld(true);
     }
 
     if (this.head) {

@@ -180,6 +180,15 @@ export class DinoAssetCache {
   public readonly hpFillGeom: THREE.PlaneGeometry;
   public readonly glowtailGeom: THREE.SphereGeometry;
   public readonly glowtailMat: THREE.MeshBasicMaterial;
+  public readonly proxyBoxGeom: THREE.BoxGeometry;
+  public readonly proxyCarnMat: THREE.MeshLambertMaterial;
+  public readonly proxyHerbMat: THREE.MeshLambertMaterial;
+  public readonly carriedSkullGeom: THREE.DodecahedronGeometry;
+  public readonly carriedSkullMat: THREE.MeshLambertMaterial;
+  public readonly carriedEggGeom: THREE.SphereGeometry;
+  public readonly carriedEggMat: THREE.MeshLambertMaterial;
+  public readonly carriedMeatGeom: THREE.BoxGeometry;
+  public readonly carriedMeatMat: THREE.MeshLambertMaterial;
 
   constructor(loader: GLTFLoader) {
     this.loader = loader;
@@ -202,6 +211,15 @@ export class DinoAssetCache {
     this.hpFillGeom = new THREE.PlaneGeometry(2.48, 0.18);
     this.glowtailGeom = new THREE.SphereGeometry(0.28, 6, 5);
     this.glowtailMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    this.proxyBoxGeom = new THREE.BoxGeometry(1, 1, 1);
+    this.proxyCarnMat = new THREE.MeshLambertMaterial({ color: 0x8b2626 });
+    this.proxyHerbMat = new THREE.MeshLambertMaterial({ color: 0x4d7c3f });
+    this.carriedSkullGeom = new THREE.DodecahedronGeometry(0.28, 0);
+    this.carriedSkullMat = new THREE.MeshLambertMaterial({ color: 0xf5f0e1 });
+    this.carriedEggGeom = new THREE.SphereGeometry(0.24, 8, 6);
+    this.carriedEggMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
+    this.carriedMeatGeom = new THREE.BoxGeometry(0.36, 0.22, 0.28);
+    this.carriedMeatMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
   }
 
   public preloadSpecies(speciesId: string): Promise<GLTF> {
@@ -398,6 +416,15 @@ export class DinoAssetCache {
     this.hpFillGeom.dispose();
     this.glowtailGeom.dispose();
     this.glowtailMat.dispose();
+    this.proxyBoxGeom.dispose();
+    this.proxyCarnMat.dispose();
+    this.proxyHerbMat.dispose();
+    this.carriedSkullGeom.dispose();
+    this.carriedSkullMat.dispose();
+    this.carriedEggGeom.dispose();
+    this.carriedEggMat.dispose();
+    this.carriedMeatGeom.dispose();
+    this.carriedMeatMat.dispose();
     for (const mat of this.speciesMatCache.values()) {
       mat.dispose();
     }

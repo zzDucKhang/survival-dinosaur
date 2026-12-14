@@ -74,8 +74,6 @@ export class DinoRig {
   private carriedMeat: THREE.Mesh | null = null;
   private readonly mouthTmp = new THREE.Vector3();
   private proxyGroup: THREE.Group | null = null;
-  private proxyGeoms: THREE.BufferGeometry[] = [];
-  private proxyMat: THREE.Material | null = null;
   private retryTimer: number | null = null;
 
   private readonly boundMeshes: Array<{
@@ -171,35 +169,34 @@ export class DinoRig {
     const bodyH = sz * 0.24;
     const bodyW = sz * 0.22;
 
-    const mat = new THREE.MeshLambertMaterial({
-      color: diet === "carnivore" ? 0x8b2626 : 0x4d7c3f,
-    });
+    const geom = this.cache.proxyBoxGeom;
+    const mat = diet === "carnivore" ? this.cache.proxyCarnMat : this.cache.proxyHerbMat;
     const group = new THREE.Group();
 
-    const bodyGeom = new THREE.BoxGeometry(bodyW, bodyH, bodyLen);
-    const body = new THREE.Mesh(bodyGeom, mat);
+    const body = new THREE.Mesh(geom, mat);
+    body.scale.set(bodyW, bodyH, bodyLen);
     body.position.set(0, sz * 0.34, 0);
 
-    const headGeom = new THREE.BoxGeometry(bodyW * 0.72, bodyH * 0.72, bodyLen * 0.38);
-    const head = new THREE.Mesh(headGeom, mat);
+    const head = new THREE.Mesh(geom, mat);
+    head.scale.set(bodyW * 0.72, bodyH * 0.72, bodyLen * 0.38);
     head.position.set(0, sz * 0.44, bodyLen * 0.62);
 
-    const tailGeom = new THREE.BoxGeometry(bodyW * 0.42, bodyH * 0.44, bodyLen * 0.65);
-    const tail = new THREE.Mesh(tailGeom, mat);
+    const tail = new THREE.Mesh(geom, mat);
+    tail.scale.set(bodyW * 0.42, bodyH * 0.44, bodyLen * 0.65);
     tail.position.set(0, sz * 0.32, -bodyLen * 0.68);
 
-    const legGeom = new THREE.BoxGeometry(bodyW * 0.34, sz * 0.3, bodyW * 0.36);
-    const legL = new THREE.Mesh(legGeom, mat);
+    const legL = new THREE.Mesh(geom, mat);
+    legL.scale.set(bodyW * 0.34, sz * 0.3, bodyW * 0.36);
     legL.position.set(-bodyW * 0.36, sz * 0.15, 0);
-    const legR = new THREE.Mesh(legGeom, mat);
+
+    const legR = new THREE.Mesh(geom, mat);
+    legR.scale.set(bodyW * 0.34, sz * 0.3, bodyW * 0.36);
     legR.position.set(bodyW * 0.36, sz * 0.15, 0);
 
     group.add(body, head, tail, legL, legR);
     this.holder.add(group);
     this.holder.visible = true;
     this.proxyGroup = group;
-    this.proxyGeoms = [bodyGeom, headGeom, tailGeom, legGeom];
-    this.proxyMat = mat;
   }
 
   private clearProxyMesh(): void {
@@ -207,10 +204,6 @@ export class DinoRig {
       this.holder.remove(this.proxyGroup);
       this.proxyGroup = null;
     }
-    for (const g of this.proxyGeoms) g.dispose();
-    this.proxyGeoms.length = 0;
-    this.proxyMat?.dispose();
-    this.proxyMat = null;
   }
 
   private attachModel(gltf: GLTF): void {
@@ -373,17 +366,17 @@ export class DinoRig {
     if (!this.carriedGroup) {
       this.carriedGroup = new THREE.Group();
       this.carriedSkull = new THREE.Mesh(
-        new THREE.DodecahedronGeometry(0.28, 0),
-        new THREE.MeshLambertMaterial({ color: 0xf5f0e1 }),
+        this.cache.carriedSkullGeom,
+        this.cache.carriedSkullMat,
       );
       this.carriedEgg = new THREE.Mesh(
-        new THREE.SphereGeometry(0.24, 8, 6),
-        new THREE.MeshLambertMaterial({ color: 0xfde047 }),
+        this.cache.carriedEggGeom,
+        this.cache.carriedEggMat,
       );
       this.carriedEgg.scale.set(1, 1.35, 1);
       this.carriedMeat = new THREE.Mesh(
-        new THREE.BoxGeometry(0.36, 0.22, 0.28),
-        new THREE.MeshLambertMaterial({ color: 0x991b1b }),
+        this.cache.carriedMeatGeom,
+        this.cache.carriedMeatMat,
       );
       this.carriedGroup.add(this.carriedSkull, this.carriedEgg, this.carriedMeat);
       this.root.add(this.carriedGroup);
@@ -759,12 +752,10 @@ export class DinoRig {
       this.glowtailMesh = null;
     }
     if (this.carriedGroup) {
-      this.carriedSkull?.geometry.dispose();
-      (this.carriedSkull?.material as THREE.Material | undefined)?.dispose();
-      this.carriedEgg?.geometry.dispose();
-      (this.carriedEgg?.material as THREE.Material | undefined)?.dispose();
-      this.carriedMeat?.geometry.dispose();
-      (this.carriedMeat?.material as THREE.Material | undefined)?.dispose();
+      this.root.remove(this.carriedGroup);
+      this.carriedSkull = null;
+      this.carriedEgg = null;
+      this.carriedMeat = null;
       this.carriedGroup = null;
     }
     parent.remove(this.root);

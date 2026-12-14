@@ -88,6 +88,10 @@ export class WorldItemsManager {
   private lastCullX = 99999;
   private lastCullZ = 99999;
   private lastHasFern = false;
+  private readonly nestGroundY = new Map<string, number>();
+  private readonly nmatGroundY = new Map<string, number>();
+  private readonly wildNestGroundY = new Map<string, number>();
+  private readonly trophyGroundY = new Map<string, { x: number; z: number; y: number }>();
 
   constructor(
     scene: THREE.Scene,
@@ -343,6 +347,20 @@ export class WorldItemsManager {
       this.lastRenderedNestsVer = localEngineMutable.nestsVersion;
       this.lastRenderedWildNestsVer = localEngineMutable.wildNestsVersion;
       this.lastRenderedTrophiesVer = localEngineMutable.trophiesVersion;
+
+      for (const key of this.nestGroundY.keys()) {
+        if (!nestsMutable[key]) this.nestGroundY.delete(key);
+      }
+      for (const key of this.nmatGroundY.keys()) {
+        if (!nestMaterialsMutable[key]) this.nmatGroundY.delete(key);
+      }
+      for (const key of this.wildNestGroundY.keys()) {
+        if (!wildNestsMutable[key]) this.wildNestGroundY.delete(key);
+      }
+      for (const key of this.trophyGroundY.keys()) {
+        if (!worldTrophiesMutable[key]) this.trophyGroundY.delete(key);
+      }
+
       let nestCount = 0;
       let eggCount = 0;
       let nmatCount = 0;
@@ -355,7 +373,11 @@ export class WorldItemsManager {
         const dz = n.z - playerPos.z;
         if (dx * dx + dz * dz > cullSq) continue;
 
-        const y = this.math.get_mesh_terrain_height(n.x, n.z);
+        let y = this.nestGroundY.get(id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(n.x, n.z);
+          this.nestGroundY.set(id, y);
+        }
         const rx = n.x - ox;
         const rz = n.z - oz;
         const s = 0.45 + 0.55 * Math.min(1, n.buildPct / 100);
@@ -386,7 +408,11 @@ export class WorldItemsManager {
         const dz = m.z - playerPos.z;
         if (dx * dx + dz * dz > cullSq) continue;
 
-        const y = this.math.get_mesh_terrain_height(m.x, m.z);
+        let y = this.nmatGroundY.get(id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(m.x, m.z);
+          this.nmatGroundY.set(id, y);
+        }
         dummy.position.set(m.x - ox, y, m.z - oz);
         dummy.rotation.set(0, (m.x + m.z) * 0.5, 0);
         dummy.scale.setScalar(1);
@@ -402,7 +428,11 @@ export class WorldItemsManager {
         const dz = wn.z - playerPos.z;
         if (dx * dx + dz * dz > cullSq) continue;
 
-        const y = this.math.get_mesh_terrain_height(wn.x, wn.z);
+        let y = this.wildNestGroundY.get(id);
+        if (y === undefined) {
+          y = this.math.get_mesh_terrain_height(wn.x, wn.z);
+          this.wildNestGroundY.set(id, y);
+        }
         const rx = wn.x - ox;
         const rz = wn.z - oz;
         dummy.position.set(rx, y, rz);
@@ -429,7 +459,18 @@ export class WorldItemsManager {
         const dz = t.z - playerPos.z;
         if (dx * dx + dz * dz > cullSq) continue;
 
-        const y = this.math.get_mesh_terrain_height(t.x, t.z);
+        const cachedTrophy = this.trophyGroundY.get(id);
+        let y: number;
+        if (
+          cachedTrophy &&
+          Math.abs(cachedTrophy.x - t.x) < 0.05 &&
+          Math.abs(cachedTrophy.z - t.z) < 0.05
+        ) {
+          y = cachedTrophy.y;
+        } else {
+          y = this.math.get_mesh_terrain_height(t.x, t.z);
+          this.trophyGroundY.set(id, { x: t.x, z: t.z, y });
+        }
         if (t.kind === "stolen_egg" && eggCount < MAX_BATCH_EGGS) {
           dummy.position.set(t.x - ox, y, t.z - oz);
           dummy.rotation.set(0.15, 0, 0);
