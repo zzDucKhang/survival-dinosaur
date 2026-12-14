@@ -5,7 +5,6 @@ import { LeaderboardModal } from "./features/leaderboard/LeaderboardModal";
 import { LoginScreen } from "./features/login/LoginScreen";
 import { WorldMapModal } from "./features/map/WorldMapModal";
 import { CombatFeed } from "./features/overlays/CombatFeed";
-import { AimReticle } from "./features/overlays/AimReticle";
 import { ControlsHelp } from "./features/overlays/ControlsHelp";
 import { DamageOverlay } from "./features/overlays/DamageOverlay";
 import { DeathOverlay } from "./features/overlays/DeathOverlay";
@@ -133,7 +132,6 @@ export const App: React.FC = () => {
           }}
         >
           <NightVisionOverlay />
-          <AimReticle />
           <DamageOverlay />
           <TopStatusBar />
           <QuestTracker />
