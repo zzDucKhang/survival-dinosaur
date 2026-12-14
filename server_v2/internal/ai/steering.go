@@ -48,12 +48,14 @@ func (c *Controller) pickRandomWaypoint(bot *domain.Entity) {
 }
 
 func (c *Controller) isSteerHazard(bot *domain.Entity, nx, nz float64) bool {
-	if c.world.GetEntityGroundHeight(nx, nz) > 26.0 {
+	nh := c.sampleGroundHeightCached(nx, nz)
+	if nh > 26.0 {
 		return true
 	}
 	if c.world.Cfg.InfiniteWorld &&
 		bot.AI.State != StateChase &&
-		!c.world.IsUnderWater(bot.X, bot.Z) &&
+		nh <= c.world.Cfg.WaterLevel &&
+		c.sampleGroundHeightCached(bot.X, bot.Z) > c.world.Cfg.WaterLevel &&
 		c.world.IsUnderWater(nx, nz) {
 		return true
 	}
@@ -83,15 +85,16 @@ func (c *Controller) steerAndMove(
 		dirZ = dz / dirLen
 	}
 
-	spec := c.reg.GetSpecies(bot.Model)
+	spec := c.getSpeciesCached(bot.Model)
 	radius, stepH := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
 
-	// Lực tách đàn mềm (Separation) tránh Bot chồng lên nhau
-	if separationForce > 0 && entities != nil {
+	// Lực tách đàn mềm (Separation) tránh Bot chồng lên nhau (dùng SpatialGrid thay vì duyệt O(N))
+	if separationForce > 0 && c.entityGrid != nil {
 		sepX, sepZ := 0.0, 0.0
-		for _, other := range entities {
+		const maxSepQueryRadius = 20.0
+		c.entityGrid.QueryRadius(bot.X, bot.Z, maxSepQueryRadius, func(other *domain.Entity) {
 			if other.ID == bot.ID || other.IsDead {
-				continue
+				return
 			}
 			oSpec := c.reg.GetSpecies(other.Model)
 			oRad, _ := domain.CalcEntityBody(oSpec.Client.TargetSize, other.Growth)
@@ -105,7 +108,7 @@ func (c *Controller) steerAndMove(
 				sepX += (ox / d) * weight
 				sepZ += (oz / d) * weight
 			}
-		}
+		})
 		dirX += sepX
 		dirZ += sepZ
 	}

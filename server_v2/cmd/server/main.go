@@ -67,6 +67,7 @@ func main() {
 	wld := world.NewWorld(reg.World)
 	memStore := store.NewMemoryStore(wld.CreateInitialPlants(), cfg.DefaultDay)
 	profileStore := store.NewProfileStore(filepath.Join("data", "profiles.json"))
+	profileStore.StartBackgroundFlush(ctx, 1500*time.Millisecond)
 	botCtrl := ai.NewController(reg, wld)
 	gameEngine := engine.NewGameEngine(cfg, reg, wld, memStore, botCtrl)
 	gameEngine.SetProfileStore(profileStore)
@@ -118,6 +119,7 @@ func main() {
 
 	<-ctx.Done()
 	log.Println("[Main] Đang tắt server an toàn...")
+	profileStore.Flush()
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
 	_ = srv.Shutdown(shutdownCtx)

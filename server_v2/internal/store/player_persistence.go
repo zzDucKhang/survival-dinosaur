@@ -1,6 +1,7 @@
 package store
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"os"
@@ -24,6 +25,8 @@ type DinoSlotSnapshot struct {
 	Model      string             `json:"model"`
 	Name       string             `json:"name"`
 	SkinID     string             `json:"skinId,omitempty"`
+	Level      int                `json:"level,omitempty"`
+	XpPct      float64            `json:"xpPct,omitempty"`
 	AgePct     float64            `json:"agePct"`
 	Generation int                `json:"generation"`
 	Mutations  []string           `json:"mutations,omitempty"`
@@ -46,7 +49,9 @@ type AccountProfile struct {
 
 type ProfileStore struct {
 	mu       sync.Mutex
+	flushMu  sync.Mutex
 	filePath string
+	dirty    bool
 	profiles map[string]AccountProfile
 }
 
@@ -83,23 +88,62 @@ func (ps *ProfileStore) load() {
 	}
 }
 
-func (ps *ProfileStore) saveLocked() {
-	if ps.filePath == "" {
+func (ps *ProfileStore) markDirtyLocked() {
+	if ps.filePath != "" {
+		ps.dirty = true
+	}
+}
+
+// StartBackgroundFlush gom ghi file JSON định kỳ ngoài khóa GameEngine.
+func (ps *ProfileStore) StartBackgroundFlush(ctx context.Context, interval time.Duration) {
+	if interval <= 0 {
+		interval = 1500 * time.Millisecond
+	}
+	go func() {
+		ticker := time.NewTicker(interval)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				ps.Flush()
+				return
+			case <-ticker.C:
+				ps.Flush()
+			}
+		}
+	}()
+}
+
+// Flush ghi toàn bộ thay đổi trong RAM ra đĩa an toàn (thread-safe).
+func (ps *ProfileStore) Flush() {
+	if ps == nil || ps.filePath == "" {
 		return
 	}
-	dir := filepath.Dir(ps.filePath)
-	if err := os.MkdirAll(dir, 0o755); err != nil {
+	ps.mu.Lock()
+	if !ps.dirty {
+		ps.mu.Unlock()
 		return
 	}
 	data, err := json.MarshalIndent(ps.profiles, "", "  ")
 	if err != nil {
+		ps.mu.Unlock()
 		return
 	}
-	tmp := ps.filePath + ".tmp"
+	ps.dirty = false
+	filePath := ps.filePath
+	ps.mu.Unlock()
+
+	ps.flushMu.Lock()
+	defer ps.flushMu.Unlock()
+	dir := filepath.Dir(filePath)
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		return
+	}
+	tmp := filePath + ".tmp"
 	if err := os.WriteFile(tmp, data, 0o644); err != nil {
 		return
 	}
-	_ = os.Rename(tmp, ps.filePath)
+	_ = os.Rename(tmp, filePath)
 }
 
 func (ps *ProfileStore) ensureLocked(accountKey string) AccountProfile {
@@ -167,7 +211,7 @@ func (ps *ProfileStore) SaveSlot(accountKey string, slot DinoSlotSnapshot) Accou
 		prof.Slots = append(prof.Slots, slot)
 	}
 	ps.profiles[prof.AccountKey] = prof
-	ps.saveLocked()
+	ps.markDirtyLocked()
 	return prof
 }
 
@@ -183,7 +227,7 @@ func (ps *ProfileStore) DeleteSlot(accountKey string, slotIndex int) AccountProf
 	}
 	prof.Slots = kept
 	ps.profiles[prof.AccountKey] = prof
-	ps.saveLocked()
+	ps.markDirtyLocked()
 	return prof
 }
 
@@ -196,7 +240,7 @@ func (ps *ProfileStore) AddGenePoints(accountKey string, delta int) AccountProfi
 		prof.GenePoints = 0
 	}
 	ps.profiles[prof.AccountKey] = prof
-	ps.saveLocked()
+	ps.markDirtyLocked()
 	return prof
 }
 
@@ -235,6 +279,6 @@ func (ps *ProfileStore) BuyGeneShop(accountKey, itemType, itemID string) (Accoun
 	}
 
 	ps.profiles[prof.AccountKey] = prof
-	ps.saveLocked()
+	ps.markDirtyLocked()
 	return prof, nil
 }

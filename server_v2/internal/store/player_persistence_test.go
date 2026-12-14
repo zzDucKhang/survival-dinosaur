@@ -29,6 +29,9 @@ func TestProfileStorePersistenceAndShop(t *testing.T) {
 		Thirst:     80,
 	})
 
+	// Flush dirty state to disk before reloading
+	ps.Flush()
+
 	// Reload from disk
 	ps2 := NewProfileStore(tmpFile)
 	slot, ok := ps2.FindSlot("Tester", 0)

@@ -43,15 +43,19 @@ type Controller struct {
 	humanGrid     *store.SpatialGrid[*domain.Entity]
 	foodGrid      *store.SpatialGrid[*domain.WorldFood]
 	foodGridReady bool
+	speciesCache  map[string]domain.SpeciesSpec
+	groundCache   map[int64]float64
 }
 
 func NewController(reg *config.Registry, wld *world.World) *Controller {
 	return &Controller{
-		reg:        reg,
-		world:      wld,
-		entityGrid: store.NewSpatialGrid[*domain.Entity](64.0, 128),
-		humanGrid:  store.NewSpatialGrid[*domain.Entity](128.0, 64),
-		foodGrid:   store.NewSpatialGrid[*domain.WorldFood](128.0, 128),
+		reg:          reg,
+		world:        wld,
+		entityGrid:   store.NewSpatialGrid[*domain.Entity](64.0, 128),
+		humanGrid:    store.NewSpatialGrid[*domain.Entity](128.0, 64),
+		foodGrid:     store.NewSpatialGrid[*domain.WorldFood](128.0, 128),
+		speciesCache: make(map[string]domain.SpeciesSpec, 16),
+		groundCache:  make(map[int64]float64, 1024),
 		tuning: AITuningConfig{
 			BotVsBot:        true,
 			AggroScale:      1.0,
@@ -59,6 +63,38 @@ func NewController(reg *config.Registry, wld *world.World) *Controller {
 			SeparationForce: 1.4,
 		},
 	}
+}
+
+func (c *Controller) getSpeciesCached(model string) domain.SpeciesSpec {
+	if c.speciesCache == nil {
+		c.speciesCache = make(map[string]domain.SpeciesSpec, 16)
+	}
+	if spec, ok := c.speciesCache[model]; ok {
+		return spec
+	}
+	spec := c.reg.GetSpecies(model)
+	c.speciesCache[model] = spec
+	return spec
+}
+
+func (c *Controller) sampleGroundHeightCached(x, z float64) float64 {
+	if c.world == nil {
+		return 0
+	}
+	if c.groundCache == nil {
+		c.groundCache = make(map[int64]float64, 1024)
+	} else if len(c.groundCache) >= 4096 {
+		clear(c.groundCache)
+	}
+	qx := int64(math.Floor(x * 0.5))
+	qz := int64(math.Floor(z * 0.5))
+	key := (qx << 32) | (qz & 0xffffffff)
+	if h, ok := c.groundCache[key]; ok {
+		return h
+	}
+	h := c.world.GetEntityGroundHeight(x, z)
+	c.groundCache[key] = h
+	return h
 }
 
 func (c *Controller) SetTuning(botVsBot bool, aggroScale, fleeHpRatio, separationForce float64) {
@@ -145,7 +181,7 @@ func (c *Controller) Step(
 			bot.MaxHP = 120
 			bot.HP = 120
 		}
-		spec := c.reg.GetSpecies(bot.Model)
+		spec := c.getSpeciesCached(bot.Model)
 		bot.AI.StateTimer -= dt
 		if bot.AI.ProvokedTimer > 0 {
 			bot.AI.ProvokedTimer -= dt
@@ -216,7 +252,7 @@ func (c *Controller) evaluateTransitions(
 		}
 
 		if aggressor != nil {
-			aSpec := c.reg.GetSpecies(aggressor.Model)
+			aSpec := c.getSpeciesCached(aggressor.Model)
 			d := math.Hypot(aggressor.X-bot.X, aggressor.Z-bot.Z)
 			inVert := domain.IsWithinVerticalMeleeReach(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, 0.35)
 			canHitNow, _, _, _ := domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, aggressor, aSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.35)
@@ -285,7 +321,7 @@ func (c *Controller) evaluateTransitions(
 	}
 	targetHitNow := false
 	if targetEntity != nil {
-		tSpec := c.reg.GetSpecies(targetEntity.Model)
+		tSpec := c.getSpeciesCached(targetEntity.Model)
 		targetHitNow, _, _, _ = domain.CheckMouthMeleeHit(bot, spec.Client.TargetSize, targetEntity, tSpec.Client.TargetSize, bot.Model == "stego", 0.35, 0.35)
 	}
 	if targetEntity != nil && targetHitNow {
@@ -472,7 +508,7 @@ func (c *Controller) executeState(
 				bot.Y += ((gy + 1.5) - bot.Y) * math.Min(1.0, dt*6.0)
 			}
 		}
-		tSpec := c.reg.GetSpecies(target.Model)
+		tSpec := c.getSpeciesCached(target.Model)
 		bRad, _ := domain.CalcEntityBody(spec.Client.TargetSize, bot.Growth)
 		tRad, _ := domain.CalcEntityBody(tSpec.Client.TargetSize, target.Growth)
 		biteRange := math.Max(0.70, bRad*1.30) + math.Max(1.85, bRad*1.15) + 0.35
@@ -529,7 +565,7 @@ func (c *Controller) executeState(
 				dz := target.Z - bot.Z
 				dist := math.Hypot(dx, dz)
 				if dist > 0.01 && c.world != nil {
-					tSpec := c.reg.GetSpecies(target.Model)
+					tSpec := c.getSpeciesCached(target.Model)
 					tRad, tStepH := domain.CalcEntityBody(tSpec.Client.TargetSize, target.Growth)
 					kx, kz, ky := c.world.ResolveObstacleCollision3D(
 						target.X+(dx/dist)*7.5,

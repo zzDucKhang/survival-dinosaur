@@ -69,9 +69,17 @@ type MemoryStore struct {
 	ViewerSync          map[string]*ViewerSyncState
 	entityGrid          *SpatialGrid[*domain.Entity]
 	foodGrid            *SpatialGrid[*domain.WorldFood]
+	bloodGrid           *SpatialGrid[domain.BloodTrail]
+	nestGrid            *SpatialGrid[*domain.PlayerNest]
+	nestMatGrid         *SpatialGrid[*domain.NestMaterialNode]
+	wildNestGrid        *SpatialGrid[*domain.WildNest]
+	trophyGrid          *SpatialGrid[*domain.WorldTrophy]
+	nestsByOwner        map[string][]*domain.PlayerNest
 	packMembers         map[string][]*domain.Entity
 	spatialTick         uint64
 	spatialFoodVersion  uint64
+	spatialBloodVersion uint64
+	spatialNestsVersion uint64
 	cachedRoster        json.RawMessage
 }
 
@@ -98,6 +106,12 @@ func NewMemoryStore(initialFoods map[string]*domain.WorldFood, defaultDay float6
 		ViewerSync:          make(map[string]*ViewerSyncState, 64),
 		entityGrid:          NewSpatialGrid[*domain.Entity](128.0, 128),
 		foodGrid:            NewSpatialGrid[*domain.WorldFood](128.0, 256),
+		bloodGrid:           NewSpatialGrid[domain.BloodTrail](128.0, 64),
+		nestGrid:            NewSpatialGrid[*domain.PlayerNest](128.0, 32),
+		nestMatGrid:         NewSpatialGrid[*domain.NestMaterialNode](128.0, 64),
+		wildNestGrid:        NewSpatialGrid[*domain.WildNest](128.0, 32),
+		trophyGrid:          NewSpatialGrid[*domain.WorldTrophy](128.0, 32),
+		nestsByOwner:        make(map[string][]*domain.PlayerNest, 16),
 		packMembers:         make(map[string][]*domain.Entity, 16),
 	}
 }
@@ -180,6 +194,58 @@ func (s *MemoryStore) RebuildSpatialIndicesLocked() {
 			s.foodGrid.Insert(f.X, f.Z, f)
 		}
 		s.spatialFoodVersion = s.FoodsVersion
+	}
+	if s.bloodGrid == nil {
+		s.bloodGrid = NewSpatialGrid[domain.BloodTrail](128.0, 64)
+	}
+	if s.spatialTick == 0 || s.spatialBloodVersion != s.BloodVersion || s.BloodDirty {
+		s.bloodGrid.Reset()
+		for _, bt := range s.BloodTrails {
+			s.bloodGrid.Insert(bt.X, bt.Z, bt)
+		}
+		s.spatialBloodVersion = s.BloodVersion
+	}
+	if s.nestGrid == nil {
+		s.nestGrid = NewSpatialGrid[*domain.PlayerNest](128.0, 32)
+	}
+	if s.nestMatGrid == nil {
+		s.nestMatGrid = NewSpatialGrid[*domain.NestMaterialNode](128.0, 64)
+	}
+	if s.wildNestGrid == nil {
+		s.wildNestGrid = NewSpatialGrid[*domain.WildNest](128.0, 32)
+	}
+	if s.trophyGrid == nil {
+		s.trophyGrid = NewSpatialGrid[*domain.WorldTrophy](128.0, 32)
+	}
+	if s.nestsByOwner == nil {
+		s.nestsByOwner = make(map[string][]*domain.PlayerNest, 16)
+	}
+	if s.spatialTick == 0 || s.spatialNestsVersion != s.NestsVersion || s.NestsDirty {
+		s.nestGrid.Reset()
+		for k, list := range s.nestsByOwner {
+			s.nestsByOwner[k] = list[:0]
+		}
+		for _, n := range s.Nests {
+			s.nestGrid.Insert(n.X, n.Z, n)
+			if n.OwnerID != "" {
+				s.nestsByOwner[n.OwnerID] = append(s.nestsByOwner[n.OwnerID], n)
+			}
+		}
+		s.nestMatGrid.Reset()
+		for _, m := range s.NestMaterials {
+			s.nestMatGrid.Insert(m.X, m.Z, m)
+		}
+		s.wildNestGrid.Reset()
+		for _, wn := range s.WildNests {
+			s.wildNestGrid.Insert(wn.X, wn.Z, wn)
+		}
+		s.trophyGrid.Reset()
+		for _, t := range s.WorldTrophies {
+			if t.CarrierID == "" {
+				s.trophyGrid.Insert(t.X, t.Z, t)
+			}
+		}
+		s.spatialNestsVersion = s.NestsVersion
 	}
 	s.spatialTick = s.TickSeq
 }
@@ -366,13 +432,13 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 	var bSnap []protocol.BloodTrailDTO
 	if needBlood {
 		bSnap = make([]protocol.BloodTrailDTO, 0)
-		for _, bt := range s.BloodTrails {
+		s.bloodGrid.QueryRadius(vx, vz, AOIAuxRadius, func(bt domain.BloodTrail) {
 			dx := bt.X - vx
 			dz := bt.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
 				bSnap = append(bSnap, protocol.BloodTrailToDTO(bt))
 			}
-		}
+		})
 		if vs != nil {
 			vs.LastBloodX = vx
 			vs.LastBloodZ = vz
@@ -387,28 +453,39 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 	var trSnap map[string]*domain.WorldTrophy
 	if needNests {
 		nSnap = make(map[string]*domain.PlayerNest)
-		for id, n := range s.Nests {
+		addNest := func(n *domain.PlayerNest) {
+			if _, ok := nSnap[n.ID]; ok {
+				return
+			}
+			cp := *n
+			if len(n.Eggs) > 0 {
+				cp.Eggs = append([]domain.NestEgg(nil), n.Eggs...)
+			}
+			nSnap[n.ID] = &cp
+		}
+		for _, n := range s.nestsByOwner[viewerID] {
+			addNest(n)
+		}
+		s.nestGrid.QueryRadius(vx, vz, AOIAuxRadius, func(n *domain.PlayerNest) {
 			dx := n.X - vx
 			dz := n.Z - vz
-			if n.OwnerID == viewerID || dx*dx+dz*dz <= AOIAuxRadiusSq {
-				cp := *n
-				if len(n.Eggs) > 0 {
-					cp.Eggs = append([]domain.NestEgg(nil), n.Eggs...)
-				}
-				nSnap[id] = &cp
+			if dx*dx+dz*dz <= AOIAuxRadiusSq {
+				addNest(n)
 			}
-		}
+		})
+
 		nmSnap = make(map[string]*domain.NestMaterialNode)
-		for id, m := range s.NestMaterials {
+		s.nestMatGrid.QueryRadius(vx, vz, AOIAuxRadius, func(m *domain.NestMaterialNode) {
 			dx := m.X - vx
 			dz := m.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
 				cp := *m
-				nmSnap[id] = &cp
+				nmSnap[m.ID] = &cp
 			}
-		}
+		})
+
 		wnSnap = make(map[string]*domain.WildNest)
-		for id, wn := range s.WildNests {
+		s.wildNestGrid.QueryRadius(vx, vz, AOIAuxRadius, func(wn *domain.WildNest) {
 			dx := wn.X - vx
 			dz := wn.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
@@ -416,21 +493,22 @@ func (s *MemoryStore) BuildClientSyncLocked(viewerID string, forceAux bool) prot
 				if len(wn.GuardIDs) > 0 {
 					cp.GuardIDs = append([]string(nil), wn.GuardIDs...)
 				}
-				wnSnap[id] = &cp
+				wnSnap[wn.ID] = &cp
 			}
-		}
+		})
+
 		trSnap = make(map[string]*domain.WorldTrophy)
-		for id, t := range s.WorldTrophies {
+		s.trophyGrid.QueryRadius(vx, vz, AOIAuxRadius, func(t *domain.WorldTrophy) {
 			if t.CarrierID != "" {
-				continue
+				return
 			}
 			dx := t.X - vx
 			dz := t.Z - vz
 			if dx*dx+dz*dz <= AOIAuxRadiusSq {
 				cp := *t
-				trSnap[id] = &cp
+				trSnap[t.ID] = &cp
 			}
-		}
+		})
 		if vs != nil {
 			vs.LastNestX = vx
 			vs.LastNestZ = vz
