@@ -65,8 +65,9 @@ export class HighQualityPostPipeline {
       aoPass.radius.value = 0.48;
       aoPass.scale.value = 1.15;
 
-      // Selective Bloom ngưỡng cao (0.92): chỉ phát sáng đom đóm, mặt trời & tia chớp
+      // Selective Bloom ngưỡng cao (0.92): chạy ở 0.5x độ phân giải để giảm băng thông iGPU
       const bloomPass = bloom(scenePassColor, 0.22, 0.35, 0.92);
+      (bloomPass as unknown as { resolutionScale?: number }).resolutionScale = 0.5;
 
       const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, float(0.58));
       const finalRgb = scenePassColor.rgb.mul(aoFactor).add(bloomPass.rgb);

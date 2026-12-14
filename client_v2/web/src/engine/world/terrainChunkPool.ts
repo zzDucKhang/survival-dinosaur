@@ -12,6 +12,19 @@ interface TerrainBuffers {
   isChunkLocal: boolean;
 }
 
+const INITIAL_POOL_BUCKET_MAX = 64;
+const biomeFallbackCache = new Map<number, Float32Array>();
+
+function getBiomeFallback(expectedLength: number): Float32Array {
+  let cached = biomeFallbackCache.get(expectedLength);
+  if (!cached) {
+    cached = new Float32Array(expectedLength);
+    for (let i = 0; i < expectedLength; i += 4) cached[i] = 1;
+    biomeFallbackCache.set(expectedLength, cached);
+  }
+  return cached;
+}
+
 function writeFloatAttribute(
   geom: THREE.BufferGeometry,
   name: string,
@@ -20,13 +33,16 @@ function writeFloatAttribute(
   expectedLength: number,
 ): void {
   const existing = geom.getAttribute(name);
-  const safeSrc =
-    src.length === expectedLength ? src : new Float32Array(expectedLength);
-
-  if (src.length !== expectedLength && src.length > 0) {
-    safeSrc.set(src.subarray(0, Math.min(src.length, expectedLength)));
+  let safeSrc: Float32Array;
+  if (src.length === expectedLength) {
+    safeSrc = src;
   } else if (src.length === 0 && name === "aBiomeWeights") {
-    for (let i = 0; i < expectedLength; i += 4) safeSrc[i] = 1;
+    safeSrc = getBiomeFallback(expectedLength);
+  } else {
+    safeSrc = new Float32Array(expectedLength);
+    if (src.length > 0) {
+      safeSrc.set(src.subarray(0, Math.min(src.length, expectedLength)));
+    }
   }
 
   if (
@@ -120,6 +136,12 @@ export class TerrainChunkPool {
       bucket = [];
       this.pools.set(segs, bucket);
     }
+    if (bucket.length >= INITIAL_POOL_BUCKET_MAX) {
+      this.group.remove(mesh);
+      this.allMeshes.delete(mesh);
+      mesh.geometry.dispose();
+      return;
+    }
     bucket.push(mesh);
   }
 
@@ -168,3 +190,5 @@ export class TerrainChunkPool {
     this.pools.clear();
   }
 }
+
+export { TerrainChunkPool as TerrainGeometryPool };

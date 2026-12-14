@@ -49,15 +49,23 @@ export class PropInstancer {
     this.lastQuality = initialQuality;
     this.chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
 
-    if (WORLD_CONFIG.infiniteWorld) {
-      this.infiniteStreamer = new InfinitePropStreamer(scene, hasActiveTerrainChunk);
-      this.canLoadLayers = true;
-      return;
-    }
-
     const isWebGpu =
       (renderer as unknown as { backend?: { isWebGPUBackend?: boolean } })
         .backend?.isWebGPUBackend === true;
+
+    if (WORLD_CONFIG.infiniteWorld) {
+      this.infiniteStreamer = new InfinitePropStreamer(
+        scene,
+        hasActiveTerrainChunk,
+        isWebGpu ? renderer : null,
+        initialQuality,
+      );
+      if (isWebGpu) {
+        console.log("[Props] Bật GPU StorageBuffer Slot-Ring Compute Culling cho InfiniteWorld (WebGPU).");
+      }
+      this.canLoadLayers = true;
+      return;
+    }
 
     if (isWebGpu && math.hasGpuExports) {
       this.gpuCuller = new GpuPropCuller(scene, math, renderer, initialQuality);

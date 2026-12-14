@@ -116,8 +116,6 @@ export const GameCanvas3D: React.FC = () => {
       let prevTime = performance.now();
       let elapsed = 0;
       let dprScale = 1.0;
-      let lowFpsStreak = 0;
-      let highFpsStreak = 0;
       let prevJoined = false;
       let prevModel = "";
       let frameCount = 0;
@@ -125,6 +123,10 @@ export const GameCanvas3D: React.FC = () => {
       let fpsWindowStart = prevTime;
       let lastMapRenderMs = 0;
       let lastLobbyRenderMs = 0;
+      let avgFrameMs = 16.67;
+      let drsIntegralErr = 0;
+      let lastDrsAdjustMs = prevTime;
+      let prevWallMs = prevTime;
       const worldFocusPos = new THREE.Vector3();
       const renderFocusPos = new THREE.Vector3();
 
@@ -150,8 +152,7 @@ export const GameCanvas3D: React.FC = () => {
         if (st.graphicsQuality !== appliedQuality) {
           appliedQuality = st.graphicsQuality;
           dprScale = 1.0;
-          lowFpsStreak = 0;
-          highFpsStreak = 0;
+          drsIntegralErr = 0;
           renderer.shadowMap.enabled = true;
           renderer.shadowMap.type = shadowTypeForQuality(appliedQuality);
           renderer.setPixelRatio(targetPixelRatio(appliedQuality));
@@ -229,14 +230,10 @@ export const GameCanvas3D: React.FC = () => {
 
         // Khi bản đồ toàn màn hình [M] đang mở, hạ render 3D xuống ~15 FPS để tiết kiệm GPU
         if (st.isMapOpen) {
-          lowFpsStreak = 0;
-          highFpsStreak = 0;
           if (now - lastMapRenderMs < 66) return;
           lastMapRenderMs = now;
         } else if (!st.isJoined) {
           // Ở màn hình Login, tiết chế render nền ~30 FPS để giảm tải GPU
-          lowFpsStreak = 0;
-          highFpsStreak = 0;
           if (now - lastLobbyRenderMs < 33) return;
           lastLobbyRenderMs = now;
         }
@@ -304,6 +301,32 @@ export const GameCanvas3D: React.FC = () => {
         cpuMsSum += performance.now() - frameStart;
 
         frameCount++;
+        const wallDeltaMs = Math.min(100, Math.max(4, now - prevWallMs));
+        prevWallMs = now;
+        if (!st.isMapOpen && st.isJoined) {
+          avgFrameMs = avgFrameMs * 0.9 + wallDeltaMs * 0.1;
+          if (now - lastDrsAdjustMs >= 400) {
+            lastDrsAdjustMs = now;
+            // Bộ điều khiển PID mượt cho Dynamic Resolution Scaling (0.70 - 1.0) mục tiêu 16.67ms (60 FPS)
+            const targetMs = 16.67;
+            if (avgFrameMs > 18.2 || avgFrameMs < 15.2) {
+              const err = (targetMs - avgFrameMs) / targetMs;
+              drsIntegralErr = Math.max(-0.5, Math.min(0.5, drsIntegralErr + err * 0.4));
+              const step = err * 0.14 + drsIntegralErr * 0.05;
+              const nextScale = Math.max(
+                0.7,
+                Math.min(1.0, Math.round((dprScale + step) * 100) / 100),
+              );
+              if (Math.abs(nextScale - dprScale) >= 0.02) {
+                dprScale = nextScale;
+                renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
+              }
+            } else {
+              drsIntegralErr *= 0.85;
+            }
+          }
+        }
+
         const fpsElapsed = now - fpsWindowStart;
         if (fpsElapsed >= 500) {
           const nextFps = Math.round((frameCount * 1000) / fpsElapsed);
@@ -311,29 +334,6 @@ export const GameCanvas3D: React.FC = () => {
           frameCount = 0;
           cpuMsSum = 0;
           fpsWindowStart = now;
-
-          if (!st.isMapOpen) {
-            if (nextFps < 45) {
-              lowFpsStreak++;
-              highFpsStreak = 0;
-              if (lowFpsStreak >= 3 && dprScale > 0.85) {
-                dprScale = Math.max(0.85, Math.round((dprScale - 0.05) * 100) / 100);
-                renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
-                lowFpsStreak = 0;
-              }
-            } else if (nextFps >= 56) {
-              highFpsStreak++;
-              lowFpsStreak = 0;
-              if (highFpsStreak >= 4 && dprScale < 1.0) {
-                dprScale = Math.min(1.0, Math.round((dprScale + 0.05) * 100) / 100);
-                renderer.setPixelRatio(targetPixelRatio(appliedQuality) * dprScale);
-                highFpsStreak = 0;
-              }
-            } else {
-              lowFpsStreak = 0;
-              highFpsStreak = 0;
-            }
-          }
 
           if (st.fps !== nextFps) {
             useGameStore.setState({ fps: nextFps });

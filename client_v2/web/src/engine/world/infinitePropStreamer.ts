@@ -4,7 +4,9 @@ import { localEngineMutable } from "../../store/mutableCache";
 import type { GraphicsQuality } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import { buildChunkPropsInWorker } from "../workers/wasmWorkerClient";
+import type { GameRenderer } from "../rendererFactory";
 import { ChunkPropPool } from "./chunkPropPool";
+import { InfiniteGpuPropPool } from "./gpuInfinitePropPool";
 import {
   disposePreparedLayerAssets,
   type PreparedLayerAssets,
@@ -30,7 +32,8 @@ interface InfinitePropChunkRecord {
  * gom toàn bộ chunk đang hiển thị về Global Per-Layer Instancing qua ChunkPropPool.
  */
 export class InfinitePropStreamer {
-  private readonly pool: ChunkPropPool;
+  private readonly pool: ChunkPropPool | null = null;
+  private readonly gpuPool: InfiniteGpuPropPool | null = null;
   private readonly chunkSize: number;
   private readonly loadedLayers = new Map<number, PreparedLayerAssets>();
   private readonly chunkRecords = new Map<string, InfinitePropChunkRecord>();
@@ -69,8 +72,14 @@ export class InfinitePropStreamer {
   constructor(
     scene: THREE.Scene,
     hasActiveTerrainChunk?: (cx: number, cz: number) => boolean,
+    webGpuRenderer?: GameRenderer | null,
+    initialQuality: GraphicsQuality = "low",
   ) {
-    this.pool = new ChunkPropPool(scene);
+    if (webGpuRenderer) {
+      this.gpuPool = new InfiniteGpuPropPool(scene, webGpuRenderer, initialQuality);
+    } else {
+      this.pool = new ChunkPropPool(scene);
+    }
     this.chunkSize = WORLD_CONFIG.chunkSize > 0 ? WORLD_CONFIG.chunkSize : 64;
     this.hasActiveTerrainChunk = hasActiveTerrainChunk;
   }
@@ -90,7 +99,14 @@ export class InfinitePropStreamer {
     allowShadow: boolean,
   ): void {
     this.loadedLayers.set(layerId, assets);
-    this.pool.registerLayer(layerId, assets, allowShadow);
+    if (this.gpuPool) {
+      this.gpuPool.registerLayer(layerId, assets, allowShadow);
+      for (const [key, rec] of this.chunkRecords) {
+        this.gpuPool.uploadChunk(key, rec.minX, rec.minZ, rec.isChunkLocal, rec.layers);
+      }
+    } else {
+      this.pool?.registerLayer(layerId, assets, allowShadow);
+    }
     this.dirty = true;
   }
 
@@ -115,6 +131,7 @@ export class InfinitePropStreamer {
       layers,
       isChunkLocal,
     });
+    this.gpuPool?.uploadChunk(key, minX, minZ, isChunkLocal, layers);
     this.dirty = true;
   }
 
@@ -128,8 +145,12 @@ export class InfinitePropStreamer {
     this.inFlightChunks.clear();
     this.chunkRecords.clear();
     this.knockedTrees.clear();
-    this.pool.beginBatch();
-    this.pool.commitBatches(true, false);
+    if (this.gpuPool) {
+      this.gpuPool.clearAllChunks();
+    } else if (this.pool) {
+      this.pool.beginBatch();
+      this.pool.commitBatches(true, false);
+    }
     this.dirty = true;
   }
 
@@ -137,6 +158,7 @@ export class InfinitePropStreamer {
     for (const assets of this.loadedLayers.values()) {
       assets.impostor?.lightTintUniform.value.copy(lightTint);
     }
+    this.gpuPool?.syncImpostorLighting(lightTint);
   }
 
   public update(
@@ -151,6 +173,19 @@ export class InfinitePropStreamer {
     this.lastEvictRadius = this.getPropRadius(quality) + 2;
     this.evictAndFill(focusPos, quality);
     this.updateKnockedTrees(focusPos);
+
+    if (this.gpuPool) {
+      if (this.originDirty) {
+        this.originDirty = false;
+        this.gpuPool.clearAllChunks();
+        for (const [key, rec] of this.chunkRecords) {
+          this.gpuPool.uploadChunk(key, rec.minX, rec.minZ, rec.isChunkLocal, rec.layers);
+        }
+      }
+      this.dirty = false;
+      this.gpuPool.update(camera, quality, effectiveFogEnd);
+      return;
+    }
 
     camera.getWorldDirection(this.camDirBuf);
     const forceRebuild = this.dirty || this.originDirty || qualityChanged;
@@ -281,6 +316,7 @@ export class InfinitePropStreamer {
       const dist = Math.max(Math.abs(rec.cx - pcx), Math.abs(rec.cz - pcz));
       if (dist > evictRadius) {
         this.chunkRecords.delete(key);
+        this.gpuPool?.releaseChunk(key);
         this.dirty = true;
       }
     }
@@ -364,6 +400,7 @@ export class InfinitePropStreamer {
     const p4 = planes[4];
     const p5 = planes[5];
 
+    if (!this.pool) return;
     this.pool.beginBatch();
 
     for (const rec of this.chunkRecords.values()) {
@@ -469,7 +506,8 @@ export class InfinitePropStreamer {
   public dispose(): void {
     this.disposed = true;
     this.epoch++;
-    this.pool.dispose();
+    this.pool?.dispose();
+    this.gpuPool?.dispose();
     for (const assets of this.loadedLayers.values()) {
       disposePreparedLayerAssets(assets);
     }
