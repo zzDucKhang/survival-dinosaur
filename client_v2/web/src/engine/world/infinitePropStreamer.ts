@@ -463,7 +463,7 @@ export class InfinitePropStreamer {
       }
     }
 
-    this.pool.commitBatches(quality !== "low", qualityChanged);
+    this.pool.commitBatches(quality !== "low", qualityChanged, quality === "high");
   }
 
   public dispose(): void {

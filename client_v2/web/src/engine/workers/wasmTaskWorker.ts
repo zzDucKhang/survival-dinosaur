@@ -22,6 +22,7 @@ interface RawWorkerRust {
   build_chunk_props?: (cx: number, cz: number) => void;
   take_chunk_layer_matrices?: (layerId: number) => Float32Array;
   has_chunk_local_coords?: () => boolean;
+  has_rust_broadleaf?: () => boolean;
   simplify_env_mesh?: (
     pos: Float32Array,
     norm: Float32Array,
@@ -133,17 +134,22 @@ function takeChunkProps(
 ): Float32Array[] {
   if (!eng.build_chunk_props || !eng.take_chunk_layer_matrices) return [];
   eng.build_chunk_props(cx, cz);
+  const hasRustBroadleaf =
+    typeof eng.has_rust_broadleaf === "function" && eng.has_rust_broadleaf();
   const layers: Float32Array[] = [];
-  for (let i = 0; i < WASM_LAYER_COUNT; i++) {
+  const count = hasRustBroadleaf ? WASM_LAYER_COUNT + 1 : WASM_LAYER_COUNT;
+  for (let i = 0; i < count; i++) {
     layers.push(eng.take_chunk_layer_matrices(i));
   }
-  const seedNum =
-    typeof eng.get_world_seed === "function"
-      ? Number(eng.get_world_seed())
-      : Number(pendingWorldSeed ?? WORLD_CONFIG.worldSeed ?? 20261130);
-  const getH = (x: number, z: number) => eng.get_terrain_height?.(x, z) ?? 0;
-  const getB = (x: number, z: number) => eng.sample_biome_id?.(x, z) ?? 0;
-  layers.push(generateBroadleafTreesForChunk(cx, cz, seedNum, isChunkLocal, getH, getB).matrices);
+  if (!hasRustBroadleaf) {
+    const seedNum =
+      typeof eng.get_world_seed === "function"
+        ? Number(eng.get_world_seed())
+        : Number(pendingWorldSeed ?? WORLD_CONFIG.worldSeed ?? 20261130);
+    const getH = (x: number, z: number) => eng.get_terrain_height?.(x, z) ?? 0;
+    const getB = (x: number, z: number) => eng.sample_biome_id?.(x, z) ?? 0;
+    layers.push(generateBroadleafTreesForChunk(cx, cz, seedNum, isChunkLocal, getH, getB).matrices);
+  }
   return layers;
 }
 

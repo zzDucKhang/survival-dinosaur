@@ -47,6 +47,9 @@ interface GrassRingBuffers {
   readonly metaAttr: THREE.InstancedBufferAttribute;
   readonly geom: THREE.InstancedBufferGeometry;
   readonly mesh: THREE.Mesh;
+  visibleCount: number;
+  lastWrapX: number;
+  lastWrapZ: number;
 }
 
 function createGrassRing(
@@ -125,6 +128,9 @@ function createGrassRing(
     metaAttr,
     geom,
     mesh,
+    visibleCount: initialCount,
+    lastWrapX: Number.NaN,
+    lastWrapZ: Number.NaN,
   };
 }
 
@@ -212,9 +218,13 @@ export class InteractiveGrassSystem {
         ring.posScale[o + 2] = ring.worldZ[i] - oz;
       }
     }
-    ring.posAttr.clearUpdateRanges();
-    ring.posAttr.addUpdateRange(0, activeCount * 4);
-    ring.posAttr.needsUpdate = true;
+    ring.geom.instanceCount = activeCount;
+    ring.mesh.visible = activeCount > 0;
+    if (activeCount > 0) {
+      ring.posAttr.clearUpdateRanges();
+      ring.posAttr.addUpdateRange(0, activeCount * 4);
+      ring.posAttr.needsUpdate = true;
+    }
   }
 
   private wrapRingAround(
@@ -225,6 +235,42 @@ export class InteractiveGrassSystem {
     activeCount: number,
     forceAll: boolean,
   ): void {
+    if (typeof this.math.wrap_grass_field_compact === "function") {
+      const movedSq =
+        Number.isFinite(ring.lastWrapX) && Number.isFinite(ring.lastWrapZ)
+          ? (cx - ring.lastWrapX) ** 2 + (cz - ring.lastWrapZ) ** 2
+          : Infinity;
+      if (!forceAll && movedSq < 0.35 * 0.35) {
+        return;
+      }
+      ring.lastWrapX = cx;
+      ring.lastWrapZ = cz;
+      const visibleCount = this.math.wrap_grass_field_compact(
+        cx,
+        cz,
+        floatingOrigin.originX,
+        floatingOrigin.originZ,
+        fieldSpan,
+        activeCount,
+        ring.baseX,
+        ring.baseZ,
+        ring.posScale,
+        ring.meta,
+      );
+      ring.visibleCount = visibleCount;
+      ring.geom.instanceCount = visibleCount;
+      ring.mesh.visible = visibleCount > 0;
+      if (visibleCount > 0) {
+        ring.posAttr.clearUpdateRanges();
+        ring.posAttr.addUpdateRange(0, visibleCount * 4);
+        ring.posAttr.needsUpdate = true;
+        ring.metaAttr.clearUpdateRanges();
+        ring.metaAttr.addUpdateRange(0, visibleCount * 3);
+        ring.metaAttr.needsUpdate = true;
+      }
+      return;
+    }
+
     let changed = false;
 
     if (this.math.hasGrassWrap) {
@@ -242,6 +288,9 @@ export class InteractiveGrassSystem {
         ring.meta,
       );
       if (changed) {
+        ring.visibleCount = activeCount;
+        ring.geom.instanceCount = activeCount;
+        ring.mesh.visible = activeCount > 0;
         ring.posAttr.clearUpdateRanges();
         ring.posAttr.addUpdateRange(0, activeCount * 4);
         ring.posAttr.needsUpdate = true;
@@ -252,48 +301,59 @@ export class InteractiveGrassSystem {
       return;
     }
 
+    const movedSq =
+      Number.isFinite(ring.lastWrapX) && Number.isFinite(ring.lastWrapZ)
+        ? (cx - ring.lastWrapX) ** 2 + (cz - ring.lastWrapZ) ** 2
+        : Infinity;
+    if (!forceAll && movedSq < 0.35 * 0.35) {
+      return;
+    }
+    ring.lastWrapX = cx;
+    ring.lastWrapZ = cz;
+
     const wxArr = ring.worldX!;
     const wyArr = ring.worldY!;
     const wzArr = ring.worldZ!;
     const infinite = WORLD_CONFIG.infiniteWorld;
     const waterCut = WORLD_CONFIG.waterLevel + 0.18;
     const islandLim = WORLD_CONFIG.islandLimit - 6;
+    let writeIdx = 0;
     for (let i = 0; i < activeCount; i++) {
       const bx = ring.baseX[i];
       const bz = ring.baseZ[i];
       const wx = bx + Math.round((cx - bx) / fieldSpan) * fieldSpan;
       const wz = bz + Math.round((cz - bz) / fieldSpan) * fieldSpan;
-      if (!forceAll && wxArr[i] === wx && wzArr[i] === wz) {
-        continue;
-      }
-      changed = true;
-      wxArr[i] = wx;
-      wzArr[i] = wz;
       const outOfIsland =
         !infinite && (Math.abs(wx) > islandLim || Math.abs(wz) > islandLim);
       const underWater = infinite
         ? this.math.is_under_water(wx, wz)
         : this.math.is_inside_lake(wx, wz);
       if (outOfIsland || underWater) {
-        wyArr[i] = -20;
-        ring.meta[i * 3 + 2] = 0;
         continue;
       }
       if (infinite && this.math.sample_biome_id(wx, wz) === 3) {
-        wyArr[i] = -20;
-        ring.meta[i * 3 + 2] = 0;
         continue;
       }
       const wy = this.math.get_mesh_terrain_height(wx, wz);
-      wyArr[i] = wy - 0.04;
-      ring.meta[i * 3 + 2] = wy >= waterCut && wy <= 16.5 ? 1 : 0;
+      if (wy < waterCut || wy > 16.5) {
+        continue;
+      }
+      wxArr[writeIdx] = wx;
+      wyArr[writeIdx] = wy - 0.04;
+      wzArr[writeIdx] = wz;
+      ring.meta[writeIdx * 3 + 2] = 1;
+      writeIdx++;
     }
+    changed = true;
+    ring.visibleCount = writeIdx;
 
     if (changed) {
-      this.syncRenderBuffer(ring, activeCount);
-      ring.metaAttr.clearUpdateRanges();
-      ring.metaAttr.addUpdateRange(0, activeCount * 3);
-      ring.metaAttr.needsUpdate = true;
+      this.syncRenderBuffer(ring, writeIdx);
+      if (writeIdx > 0) {
+        ring.metaAttr.clearUpdateRanges();
+        ring.metaAttr.addUpdateRange(0, writeIdx * 3);
+        ring.metaAttr.needsUpdate = true;
+      }
     }
   }
 
@@ -356,8 +416,8 @@ export class InteractiveGrassSystem {
     if (this.math.hasGrassWrap) {
       this.forceInvalidate = true;
     } else if (this.lastQuality) {
-      this.syncRenderBuffer(this.innerRing, INNER_COUNTS[this.lastQuality]);
-      this.syncRenderBuffer(this.outerRing, OUTER_CONFIGS[this.lastQuality].count);
+      this.syncRenderBuffer(this.innerRing, this.innerRing.visibleCount);
+      this.syncRenderBuffer(this.outerRing, this.outerRing.visibleCount);
     } else {
       this.forceInvalidate = true;
     }

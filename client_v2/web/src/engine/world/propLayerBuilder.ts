@@ -39,6 +39,7 @@ export interface PreparedSubMesh {
   farGeom: THREE.BufferGeometry | null;
   material: PropRenderMaterial;
   farMaterial: PropRenderMaterial | null;
+  isFoliage: boolean;
 }
 
 export interface PreparedLayerAssets {
@@ -326,7 +327,7 @@ export async function prepareLayerSubMeshes(
       return { subMeshes: [], impostor: null };
     }
 
-    subMeshes.push({ nearGeom, farGeom, material, farMaterial });
+    subMeshes.push({ nearGeom, farGeom, material, farMaterial, isFoliage: useLeafMask });
   }
 
   let impostor: BakedTreeImpostor | null = null;

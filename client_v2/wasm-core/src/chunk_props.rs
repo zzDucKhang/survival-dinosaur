@@ -1,13 +1,25 @@
 use crate::biome::{
     get_terrain_height, is_near_water, is_under_water, sample_biome, BiomeId,
 };
-use crate::foliage::{compose_mat4, compose_slope_aligned_mat4, LAYER_COUNT};
+use crate::foliage::{compose_mat4, compose_slope_aligned_mat4};
 use crate::noise::{hash2d, hash_to_float01, splitmix64};
 use crate::terrain::WorldConfig;
 
+pub const INFINITE_LAYER_COUNT: usize = 7;
 const CHUNK_SUB_GRID: usize = 8;
 const SPRUCE_SCALES: [f64; 5] = [0.95, 1.45, 2.25, 3.20, 4.25];
 const PINE_SCALES: [f64; 4] = [3.2, 5.8, 9.4, 13.0];
+const BROADLEAF_SCALES: [f64; 4] = [3.2, 4.6, 6.2, 8.2];
+
+fn biome_broadleaf_prob(id: BiomeId) -> f64 {
+    match id {
+        BiomeId::PineForest => 0.05,
+        BiomeId::Swamp => 0.035,
+        BiomeId::Desert => 0.0,
+        BiomeId::Highlands => 0.025,
+        BiomeId::Plains => 0.06,
+    }
+}
 
 // Tọa độ thân cây cục bộ (lx, lz, local_radius) khớp 100% với model GLB sau prepareLayerSubMeshes
 const SPRUCE_TRUNKS: [(f64, f64, f64); 3] = [
@@ -141,7 +153,7 @@ pub struct RockObstacle {
 
 pub struct ChunkPropsOutput {
     pub obstacles: Vec<RockObstacle>,
-    pub layer_matrices: [Vec<f32>; LAYER_COUNT],
+    pub layer_matrices: [Vec<f32>; INFINITE_LAYER_COUNT],
 }
 
 struct ChunkFootprint {
@@ -217,7 +229,7 @@ pub fn generate_chunk_props(
     let chunk_seed = hash2d(cx as i64, cz as i64, cfg.world_seed);
 
     let mut obstacles = Vec::with_capacity(16);
-    let mut layer_matrices: [Vec<f32>; LAYER_COUNT] = Default::default();
+    let mut layer_matrices: [Vec<f32>; INFINITE_LAYER_COUNT] = Default::default();
 
     for gz in 0..CHUNK_SUB_GRID {
         for gx in 0..CHUNK_SUB_GRID {
@@ -382,6 +394,61 @@ pub fn generate_chunk_props(
                                     layer_matrices[3].extend_from_slice(&mat);
                                 }
                             }
+                        }
+                    }
+                } else {
+                    let broadleaf_prob = biome_broadleaf_prob(biome.id);
+                    let used_prob = rock_prob + spruce_prob + pine_prob;
+                    if broadleaf_prob > 0.0
+                        && role_roll >= used_prob
+                        && role_roll < used_prob + broadleaf_prob
+                    {
+                        let scale = BROADLEAF_SCALES[(r1 % 4) as usize];
+                        let is_swamp = biome.id == BiomeId::Swamp;
+                        let min_clearance = if is_swamp {
+                            cfg.water_level + 0.1
+                        } else {
+                            cfg.water_level + 0.28
+                        };
+                        let max_y = if biome.id == BiomeId::Highlands {
+                            17.5
+                        } else {
+                            22.0
+                        };
+                        let h0 = get_terrain_height(x, z, cfg.world_seed, cfg.water_level);
+                        let h1 = get_terrain_height(x - 1.2, z, cfg.world_seed, cfg.water_level);
+                        let h2 = get_terrain_height(x + 1.2, z, cfg.world_seed, cfg.water_level);
+                        let h3 = get_terrain_height(x, z - 1.2, cfg.world_seed, cfg.water_level);
+                        let h4 = get_terrain_height(x, z + 1.2, cfg.world_seed, cfg.water_level);
+                        let h_min = h0.min(h1).min(h2).min(h3).min(h4);
+                        let h_max = h0.max(h1).max(h2).max(h3).max(h4);
+                        if h_min >= min_clearance && h0 <= max_y && h_max - h_min <= 1.45 {
+                            if build_matrices {
+                                let yaw = (hash_to_float01(r2) * std::f64::consts::TAU) as f32;
+                                let pitch = (((r3 % 5) as i64 - 2) as f32) * 0.01;
+                                let roll = (((r4 % 3) as i64 - 1) as f32) * 0.01;
+                                let mat = compose_mat4(
+                                    (x - origin_x) as f32,
+                                    (h_min as f32) - 0.08,
+                                    (z - origin_z) as f32,
+                                    yaw,
+                                    pitch,
+                                    roll,
+                                    scale as f32,
+                                    scale as f32,
+                                    scale as f32,
+                                );
+                                layer_matrices[6].extend_from_slice(&mat);
+                            }
+                            obstacles.push(RockObstacle {
+                                x,
+                                z,
+                                radius: (0.095 * scale).max(0.28),
+                                base_y: h_min - 0.5,
+                                top_y: h_min + scale * 1.5,
+                                ground_y: h_min,
+                                is_tree: true,
+                            });
                         }
                     }
                 }

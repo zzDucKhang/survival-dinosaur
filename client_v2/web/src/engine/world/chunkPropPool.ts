@@ -1,13 +1,33 @@
 import * as THREE from "three";
+import { floatingOrigin } from "../floatingOrigin";
 import type { PreparedLayerAssets } from "./propLayerBuilder";
 import type { BakedTreeImpostor } from "./treeImpostorBaker";
 
 const INITIAL_BATCH_CAP = 512;
+const TREE_PALETTE: ReadonlyArray<readonly [number, number, number]> = [
+  [0.86, 0.96, 0.78], // Xanh rêu tươi
+  [0.74, 0.88, 0.72], // Xanh thông đậm
+  [0.98, 0.95, 0.74], // Xanh vàng nắng
+  [0.82, 0.92, 0.82], // Xanh lá tự nhiên
+];
+
+function hashTreeCoord(wx: number, wz: number): [number, number, number] {
+  const ix = Math.round(wx * 2) | 0;
+  const iz = Math.round(wz * 2) | 0;
+  let h = Math.imul(ix, 374761393) ^ Math.imul(iz, 668265263) ^ 0x9e3779b9;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  h = h ^ (h >>> 16);
+  const h0 = ((h & 0xff) / 255);
+  const h1 = (((h >>> 8) & 0xff) / 255);
+  const h2 = (h >>> 16) & 3;
+  return [h0, h1, h2];
+}
 
 interface InstancedBatch {
   layerId: number;
   subMeshIdx: number;
   lodKind: "near" | "far";
+  isFoliage: boolean;
   geometry: THREE.BufferGeometry;
   material: THREE.Material;
   mesh: THREE.InstancedMesh;
@@ -53,9 +73,18 @@ export class ChunkPropPool {
     castShadow: boolean,
     receiveShadow: boolean,
     renderOrder: number,
+    useInstanceColor: boolean,
   ): THREE.InstancedMesh {
     const mesh = new THREE.InstancedMesh(geometry, material, capacity);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
+    if (useInstanceColor) {
+      const colorAttr = new THREE.InstancedBufferAttribute(
+        new Float32Array(capacity * 3),
+        3,
+      );
+      colorAttr.setUsage(THREE.DynamicDrawUsage);
+      mesh.instanceColor = colorAttr;
+    }
     mesh.frustumCulled = false;
     mesh.matrixAutoUpdate = false;
     mesh.position.set(0, 0, 0);
@@ -109,6 +138,7 @@ export class ChunkPropPool {
     layerId: number,
     assets: PreparedLayerAssets,
     allowShadow: boolean,
+    allowFoliageShadow = false,
   ): void {
     const prev = this.layers.get(layerId);
     if (prev) {
@@ -116,8 +146,9 @@ export class ChunkPropPool {
     }
 
     const isRock = layerId === 0 || layerId === 1;
+    const isTree = layerId === 2 || layerId === 3 || layerId === 6;
     const isDetail = layerId === 4 || layerId === 5;
-    const castShadow = allowShadow && !isDetail;
+    const baseCastShadow = allowShadow && !isDetail;
     const receiveShadow = allowShadow && isRock;
     const renderOrder = isRock ? 1 : 3;
 
@@ -126,10 +157,12 @@ export class ChunkPropPool {
 
     for (let i = 0; i < assets.subMeshes.length; i++) {
       const sub = assets.subMeshes[i];
+      const castShadow = baseCastShadow && (!sub.isFoliage || allowFoliageShadow);
       near.push({
         layerId,
         subMeshIdx: i,
         lodKind: "near",
+        isFoliage: sub.isFoliage,
         geometry: sub.nearGeom,
         material: sub.material,
         mesh: this.createInstancedMesh(
@@ -139,6 +172,7 @@ export class ChunkPropPool {
           castShadow,
           receiveShadow,
           renderOrder,
+          isTree,
         ),
         capacity: INITIAL_BATCH_CAP,
         count: 0,
@@ -150,6 +184,7 @@ export class ChunkPropPool {
           layerId,
           subMeshIdx: i,
           lodKind: "far",
+          isFoliage: sub.isFoliage,
           geometry: sub.farGeom,
           material: farMat,
           mesh: this.createInstancedMesh(
@@ -159,6 +194,7 @@ export class ChunkPropPool {
             false,
             false,
             renderOrder,
+            isTree,
           ),
           capacity: INITIAL_BATCH_CAP,
           count: 0,
@@ -189,11 +225,17 @@ export class ChunkPropPool {
       oldMesh.castShadow,
       oldMesh.receiveShadow,
       oldMesh.renderOrder,
+      oldMesh.instanceColor !== null,
     );
     if (batch.count > 0) {
       const oldArr = oldMesh.instanceMatrix.array as Float32Array;
       const nextArr = nextMesh.instanceMatrix.array as Float32Array;
       nextArr.set(oldArr.subarray(0, batch.count * 16));
+      if (oldMesh.instanceColor && nextMesh.instanceColor) {
+        (nextMesh.instanceColor.array as Float32Array).set(
+          (oldMesh.instanceColor.array as Float32Array).subarray(0, batch.count * 3),
+        );
+      }
     }
     this.scene.remove(oldMesh);
     oldMesh.dispose();
@@ -256,6 +298,19 @@ export class ChunkPropPool {
     if (!group) return;
     const o = srcIndex * 16;
 
+    const isTree = layerId === 2 || layerId === 3 || layerId === 6;
+    const worldX = matrices[o + 12] + offsetX + floatingOrigin.originX;
+    const worldZ = matrices[o + 14] + offsetZ + floatingOrigin.originZ;
+    let wMult = 1;
+    let hMult = 1;
+    let tint: readonly [number, number, number] | null = null;
+    if (isTree) {
+      const [h0, h1, h2] = hashTreeCoord(worldX, worldZ);
+      wMult = 0.88 + h0 * 0.24;
+      hMult = 0.88 + h1 * 0.24;
+      tint = TREE_PALETTE[h2];
+    }
+
     if (lodKind === "far" && group.impostor) {
       const imp = group.impostor;
       const start = imp.count;
@@ -264,8 +319,8 @@ export class ChunkPropPool {
       const posArr = imp.posAttr.array as Float32Array;
       const fwdArr = imp.fwdAttr.array as Float32Array;
 
-      const sx = Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1;
-      const sy = Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1;
+      const sx = (Math.hypot(matrices[o], matrices[o + 1], matrices[o + 2]) || 1) * wMult;
+      const sy = (Math.hypot(matrices[o + 4], matrices[o + 5], matrices[o + 6]) || 1) * hMult;
       const fx = matrices[o + 8];
       const fz = matrices[o + 10];
       const fLen = Math.hypot(fx, fz) || 1;
@@ -293,6 +348,24 @@ export class ChunkPropPool {
       const doff = start * 16;
       for (let k = 0; k < 16; k++) {
         dst[doff + k] = matrices[o + k];
+      }
+      if (isTree) {
+        dst[doff] *= wMult;
+        dst[doff + 1] *= wMult;
+        dst[doff + 2] *= wMult;
+        dst[doff + 4] *= hMult;
+        dst[doff + 5] *= hMult;
+        dst[doff + 6] *= hMult;
+        dst[doff + 8] *= wMult;
+        dst[doff + 9] *= wMult;
+        dst[doff + 10] *= wMult;
+        if (tint && batch.mesh.instanceColor) {
+          const cArr = batch.mesh.instanceColor.array as Float32Array;
+          const c3 = start * 3;
+          cArr[c3] = tint[0];
+          cArr[c3 + 1] = tint[1];
+          cArr[c3 + 2] = tint[2];
+        }
       }
       dst[doff + 12] += offsetX;
       dst[doff + 14] += offsetZ;
@@ -358,14 +431,18 @@ export class ChunkPropPool {
     }
   }
 
-  public commitBatches(allowShadow: boolean, qualityChanged: boolean): void {
+  public commitBatches(
+    allowShadow: boolean,
+    qualityChanged: boolean,
+    allowFoliageShadow = false,
+  ): void {
     for (const group of this.layers.values()) {
       const isRock = group.layerId === 0 || group.layerId === 1;
       const isDetail = group.layerId === 4 || group.layerId === 5;
 
       for (const b of group.near) {
         if (qualityChanged) {
-          b.mesh.castShadow = allowShadow && !isDetail;
+          b.mesh.castShadow = allowShadow && !isDetail && (!b.isFoliage || allowFoliageShadow);
           b.mesh.receiveShadow = allowShadow && isRock;
         }
         b.mesh.count = b.count;
@@ -374,6 +451,11 @@ export class ChunkPropPool {
           b.mesh.instanceMatrix.clearUpdateRanges();
           b.mesh.instanceMatrix.addUpdateRange(0, b.count * 16);
           b.mesh.instanceMatrix.needsUpdate = true;
+          if (b.mesh.instanceColor) {
+            b.mesh.instanceColor.clearUpdateRanges();
+            b.mesh.instanceColor.addUpdateRange(0, b.count * 3);
+            b.mesh.instanceColor.needsUpdate = true;
+          }
         }
       }
 

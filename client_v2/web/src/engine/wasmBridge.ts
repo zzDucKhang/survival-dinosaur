@@ -100,6 +100,10 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
     (x, z) => inner.get_terrain_height(x, z),
     (x, z) => inner.sample_biome_id?.(x, z) ?? 0,
   );
+  const hasRustBroadleaf =
+    typeof (inner as unknown as { has_rust_broadleaf?: () => boolean }).has_rust_broadleaf ===
+      "function" &&
+    Boolean((inner as unknown as { has_rust_broadleaf: () => boolean }).has_rust_broadleaf());
   const treePushBuf = new Float64Array(2);
 
   const resolveWithTrees = (
@@ -118,7 +122,7 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         );
       }
     }
-    if (broadleafCollider.resolve(out[0], out[2], r, treePushBuf)) {
+    if (!hasRustBroadleaf && broadleafCollider.resolve(out[0], out[2], r, treePushBuf)) {
       reResolve(treePushBuf[0], treePushBuf[1]);
       if (broadleafCollider.resolve(out[0], out[2], r, treePushBuf)) {
         out[0] = treePushBuf[0];
@@ -244,6 +248,28 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
       hasGrassWrap && inner.wrap_grass_field
         ? inner.wrap_grass_field(cx, cz, originX, originZ, span, count, forceAll, bx, bz, posScale, meta)
         : false,
+    wrap_grass_field_compact: (() => {
+      const fn = (
+        inner as unknown as {
+          wrap_grass_field_compact?: (
+            cx: number,
+            cz: number,
+            originX: number,
+            originZ: number,
+            span: number,
+            count: number,
+            bx: Float32Array,
+            bz: Float32Array,
+            posScale: Float32Array,
+            meta: Float32Array,
+          ) => number;
+        }
+      ).wrap_grass_field_compact;
+      return typeof fn === "function"
+        ? (cx, cz, originX, originZ, span, count, bx, bz, posScale, meta) =>
+            fn.call(inner, cx, cz, originX, originZ, span, count, bx, bz, posScale, meta)
+        : undefined;
+    })(),
     calc_growth_visual_scale: (g) => inner.calc_growth_visual_scale(g),
     layer_capacity: (id) => inner.layer_capacity(id),
     write_all_layer_matrices: (id, dst) =>

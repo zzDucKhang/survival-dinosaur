@@ -27,7 +27,7 @@ pub struct WorldEngine {
     props: Option<WorldProps>,
     chunk_cache: ChunkCache,
     terrain_mesh: Option<TerrainMeshBuffers>,
-    staged_chunk_props: Option<[Vec<f32>; LAYER_COUNT]>,
+    staged_chunk_props: Option<[Vec<f32>; chunk_props::INFINITE_LAYER_COUNT]>,
     opt_mesh: Option<SimplifiedMeshBuffers>,
 }
 
@@ -145,6 +145,10 @@ impl WorldEngine {
     }
 
     pub fn has_multi_trunk_collision(&self) -> bool {
+        true
+    }
+
+    pub fn has_rust_broadleaf(&self) -> bool {
         true
     }
 
@@ -464,6 +468,76 @@ impl WorldEngine {
             meta[i * 3 + 2] = if (water_cut..=16.5).contains(&wy) { 1.0 } else { 0.0 };
         }
         changed
+    }
+
+    /// Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
+    /// và trả về số lượng `visibleCount` thực tế để GPU chỉ vẽ đúng số cụm cỏ hiển thị.
+    #[allow(clippy::too_many_arguments)]
+    pub fn wrap_grass_field_compact(
+        &self,
+        cx: f64,
+        cz: f64,
+        origin_x: f64,
+        origin_z: f64,
+        field_span: f64,
+        active_count: usize,
+        base_x: &[f32],
+        base_z: &[f32],
+        pos_scale: &mut [f32],
+        meta: &mut [f32],
+    ) -> u32 {
+        let count = active_count
+            .min(base_x.len())
+            .min(base_z.len())
+            .min(pos_scale.len() / 4)
+            .min(meta.len() / 3);
+        let inv_span = 1.0 / field_span.max(1.0);
+        let water_cut = self.cfg.water_level + 0.18;
+        let island_lim = self.cfg.island_limit - 6.0;
+        let infinite = self.cfg.infinite_world;
+        let mut write_idx: usize = 0;
+
+        for i in 0..count {
+            let bx = base_x[i] as f64;
+            let bz = base_z[i] as f64;
+            let wx = bx + ((cx - bx) * inv_span).round() * field_span;
+            let wz = bz + ((cz - bz) * inv_span).round() * field_span;
+
+            let under_water = if infinite {
+                biome::is_under_water(wx, wz, self.cfg.world_seed, self.cfg.water_level)
+            } else {
+                wx.abs() > island_lim
+                    || wz.abs() > island_lim
+                    || is_inside_lake(wx, wz, &self.cfg)
+            };
+            if under_water {
+                continue;
+            }
+            if infinite {
+                let b = biome::sample_biome(wx, wz, self.cfg.world_seed);
+                if b.id == biome::BiomeId::Desert || b.weights[2] > 0.45 {
+                    continue;
+                }
+            }
+            let wy = if infinite {
+                get_terrain_height(wx, wz, &self.cfg)
+            } else if let Some(hf) = &self.heightfield {
+                hf.sample_mesh_height(wx, wz)
+            } else {
+                get_terrain_height(wx, wz, &self.cfg)
+            };
+            if wy < water_cut || wy > 16.5 {
+                continue;
+            }
+
+            let po = write_idx * 4;
+            pos_scale[po] = (wx - origin_x) as f32;
+            pos_scale[po + 1] = (wy as f32) - 0.04;
+            pos_scale[po + 2] = (wz - origin_z) as f32;
+            meta[write_idx * 3 + 2] = 1.0;
+            write_idx += 1;
+        }
+        write_idx as u32
     }
 
     pub fn calc_growth_visual_scale(&self, growth: f32) -> f32 {

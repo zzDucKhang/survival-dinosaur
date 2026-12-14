@@ -78,6 +78,18 @@ export interface IWorldMathEngine {
     posScale: Float32Array,
     meta: Float32Array,
   ): boolean;
+  wrap_grass_field_compact?(
+    cx: number,
+    cz: number,
+    originX: number,
+    originZ: number,
+    fieldSpan: number,
+    activeCount: number,
+    baseX: Float32Array,
+    baseZ: Float32Array,
+    posScale: Float32Array,
+    meta: Float32Array,
+  ): number;
   calc_growth_visual_scale(growth: number): number;
   layer_capacity(layerId: number): number;
   write_all_layer_matrices(layerId: number, dst: Float32Array): number;
