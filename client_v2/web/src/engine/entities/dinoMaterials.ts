@@ -82,16 +82,26 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
       }
       clip.resetDuration();
     }
-    // Qishilong_fly2 dài ~36.6s gồm cả đoạn quay đầu/lượn vòng/hạ cánh; chỉ lấy 22% đầu (~8s) đang bay thẳng
-    if (clip.name === "Qishilong_fly2" && clip.duration > 10) {
-      const flyEndFrame = Math.max(1, Math.floor(clip.duration * 0.22 * 30));
-      gltf.animations[i] = THREE.AnimationUtils.subclip(
+    // Qishilong_fly2 dài ~36.6s là chuỗi bay điện ảnh có quay đầu/lượn vòng;
+    // chỉ giữ 1 chu kỳ vỗ cánh (~1.4s đầu) và loại bỏ track xoay/dịch chuyển gốc để không tự quay người.
+    if (clip.name === "Qishilong_fly2" && clip.duration > 3.0) {
+      const flapEndFrame = Math.max(15, Math.min(Math.floor(clip.duration * 30), 42));
+      const trimmed = THREE.AnimationUtils.subclip(
         clip,
         clip.name,
         0,
-        flyEndFrame,
+        flapEndFrame,
         30,
       );
+      trimmed.tracks = trimmed.tracks.filter((t) => {
+        const low = t.name.toLowerCase();
+        return (
+          !low.startsWith("_rootjoint.") &&
+          !low.startsWith("root_02.") &&
+          !low.startsWith("bip001_03.")
+        );
+      });
+      gltf.animations[i] = trimmed;
     }
   }
   return gltf;
