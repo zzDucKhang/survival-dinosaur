@@ -6,6 +6,7 @@ import { liveTuningMutable } from "../../store/liveTuning";
 import type { GraphicsQuality } from "../../types";
 import { registerGltfExtensions } from "../gltfExtensions";
 import { bindShadowMaterial } from "../world/shadowCascades";
+import { disposeProceduralSkinCache, resolveSpeciesSkinTexture } from "./dinoProceduralSkin";
 
 const sharedGltfCache = new Map<string, Promise<GLTF>>();
 let activeDinoCache: DinoAssetCache | null = null;
@@ -287,6 +288,7 @@ export class DinoAssetCache {
     }
     if (copy instanceof THREE.MeshStandardMaterial) {
       copy.metalness = Math.min(copy.metalness ?? 0, 0.06);
+      copy.map = resolveSpeciesSkinTexture(spKey, copy.map);
       if (copy.map) {
         copy.map.colorSpace = THREE.SRGBColorSpace;
       }
@@ -349,12 +351,13 @@ export class DinoAssetCache {
     if (resolvedTint) {
       color.multiply(new THREE.Color(resolvedTint));
     }
-    if (mat.map) {
-      mat.map.colorSpace = THREE.SRGBColorSpace;
+    const resolvedMap = resolveSpeciesSkinTexture(spKey, mat.map);
+    if (resolvedMap) {
+      resolvedMap.colorSpace = THREE.SRGBColorSpace;
     }
     const lambert = new THREE.MeshLambertMaterial({
       color,
-      map: mat.map,
+      map: resolvedMap,
       alphaTest: mat.alphaTest,
       transparent: mat.transparent,
       opacity: mat.opacity,
@@ -403,6 +406,7 @@ export class DinoAssetCache {
       mat.dispose();
     }
     this.farMatCache.clear();
+    disposeProceduralSkinCache();
   }
 }
 

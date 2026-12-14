@@ -22,6 +22,7 @@ import { MeshLambertNodeMaterial } from "three/webgpu";
 import { getDinoSpec } from "../../config/species";
 import type { AnimState } from "../../types";
 import { matchDinoClip } from "./dinoAnimMatcher";
+import { resolveSpeciesSkinTexture } from "./dinoProceduralSkin";
 
 export const VAT_CLIPS: readonly AnimState[] = ["idle", "walk", "run"];
 const FRAMES_PER_CLIP = 16;
@@ -54,6 +55,7 @@ function createVatMaterial(
   uTime: FloatUniformNode,
   tintColor?: string,
   isMythic?: boolean,
+  speciesId?: string,
 ): MeshLambertNodeMaterial {
   const std = srcMat as THREE.MeshStandardMaterial;
   const aVertIdx = attribute("aVertIdx", "float");
@@ -92,13 +94,14 @@ function createVatMaterial(
   if (!isMythic && tintColor) {
     baseColor.multiply(new THREE.Color(tintColor));
   }
-  if (std.map) {
-    std.map.colorSpace = THREE.SRGBColorSpace;
+  const resolvedMap = speciesId ? resolveSpeciesSkinTexture(speciesId, std.map ?? null) : (std.map ?? null);
+  if (resolvedMap) {
+    resolvedMap.colorSpace = THREE.SRGBColorSpace;
   }
 
   const mat = new MeshLambertNodeMaterial({
     color: baseColor,
-    map: std.map ?? null,
+    map: resolvedMap,
     alphaTest: std.alphaTest ?? 0,
     transparent: false,
     side: std.side ?? THREE.FrontSide,
@@ -238,6 +241,7 @@ export function bakeSpeciesVat(
       uTime,
       spec.tintColor,
       spec.isMythic,
+      speciesId,
     );
     parts.push({ baseGeom, material: mat, vatTexture: vatTex });
   }
