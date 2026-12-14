@@ -189,6 +189,14 @@ function wrapRustEngine(inner: RawRustEngine): IWorldMathEngine {
         : inner.is_inside_lake(x, z),
     is_inside_lake: (x, z) => inner.is_inside_lake(x, z),
     is_near_water: (x, z) => inner.is_near_water(x, z),
+    find_nearest_water_points: (() => {
+      const fn = (
+        inner as unknown as {
+          find_nearest_water_points?: (px: number, pz: number, maxPoints: number) => Float32Array;
+        }
+      ).find_nearest_water_points;
+      return typeof fn === "function" ? (px, pz, maxPoints) => fn.call(inner, px, pz, maxPoints) : undefined;
+    })(),
     resolve_player_pos: (x, z, r, out) => {
       inner.resolve_player_pos(x, z, r, out);
       resolveWithTrees(r, out, (px, pz) => inner.resolve_player_pos(px, pz, r, out));

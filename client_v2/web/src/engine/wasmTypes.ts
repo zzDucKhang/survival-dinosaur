@@ -37,6 +37,7 @@ export interface IWorldMathEngine {
   is_under_water(x: number, z: number): boolean;
   is_inside_lake(x: number, z: number): boolean;
   is_near_water(x: number, z: number): boolean;
+  find_nearest_water_points?(px: number, pz: number, maxPoints: number): Float32Array;
   resolve_player_pos(x: number, z: number, radius: number, outXyz: Float64Array): void;
   resolve_entity_pos_3d(
     x: number,

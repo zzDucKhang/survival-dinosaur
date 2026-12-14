@@ -320,6 +320,76 @@ impl WorldEngine {
         }
     }
 
+    /// Tính sẵn lưới độ sâu mặt nước `(segs+1)x(segs+1)` trong 1 lần gọi WASM (thay 289 lần gọi lẻ).
+    pub fn build_terrain_water_depths(&self, chunk_x: i32, chunk_z: i32, segs: usize) -> Vec<f32> {
+        let s = segs.max(1);
+        let chunk_size = if self.cfg.chunk_size > 0.0 { self.cfg.chunk_size } else { 64.0 };
+        let step = chunk_size / (s as f64);
+        let origin_x = (chunk_x as f64) * chunk_size;
+        let origin_z = (chunk_z as f64) * chunk_size;
+        let wl = self.cfg.water_level;
+        let mut out = Vec::with_capacity((s + 1) * (s + 1));
+        for iz in 0..=s {
+            let wz = origin_z + (iz as f64) * step;
+            for ix in 0..=s {
+                let wx = origin_x + (ix as f64) * step;
+                let h = if self.cfg.infinite_world {
+                    get_terrain_height(wx, wz, &self.cfg)
+                } else if let Some(hf) = &self.heightfield {
+                    hf.sample_mesh_height(wx, wz)
+                } else {
+                    get_terrain_height(wx, wz, &self.cfg)
+                };
+                out.push((wl - h) as f32);
+            }
+        }
+        out
+    }
+
+    /// Quét tối đa `max_points` điểm nước gần nhất cho hiệu ứng đánh hơi [Q] trong 1 lần gọi WASM.
+    pub fn find_nearest_water_points(&self, px: f64, pz: f64, max_points: usize) -> Vec<f32> {
+        const RADII: [f64; 6] = [18.0, 36.0, 56.0, 82.0, 112.0, 148.0];
+        const ANGLES: usize = 16;
+        const MIN_SEP_SQ: f64 = 28.0 * 28.0;
+
+        let cap = max_points.max(1);
+        let mut points: Vec<(f64, f64)> = Vec::with_capacity(cap);
+        for (r_idx, &r) in RADII.iter().enumerate() {
+            let angle_offset = ((r_idx % 2) as f64) * (std::f64::consts::PI / (ANGLES as f64));
+            for a in 0..ANGLES {
+                let ang = ((a as f64) / (ANGLES as f64)) * std::f64::consts::TAU + angle_offset;
+                let wx = px + ang.cos() * r;
+                let wz = pz + ang.sin() * r;
+                if !self.is_under_water(wx, wz) {
+                    continue;
+                }
+                let too_close = points.iter().any(|&(ex, ez)| {
+                    let dx = wx - ex;
+                    let dz = wz - ez;
+                    dx * dx + dz * dz < MIN_SEP_SQ
+                });
+                if too_close {
+                    continue;
+                }
+                points.push((wx, wz));
+                if points.len() >= cap {
+                    let mut out = Vec::with_capacity(points.len() * 2);
+                    for (x, z) in points {
+                        out.push(x as f32);
+                        out.push(z as f32);
+                    }
+                    return out;
+                }
+            }
+        }
+        let mut out = Vec::with_capacity(points.len() * 2);
+        for (x, z) in points {
+            out.push(x as f32);
+            out.push(z as f32);
+        }
+        out
+    }
+
     /// Cuộn tròn toàn bộ 4.800 cụm cỏ trong 1 lần gọi WASM duy nhất (thay thế 9.600 lần gọi xuyên cầu JS<->WASM).
     #[allow(clippy::too_many_arguments)]
     pub fn wrap_grass_field(

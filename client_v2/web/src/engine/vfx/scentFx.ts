@@ -180,6 +180,14 @@ export class ScentFxManager {
     this.lastWaterScanX = px;
     this.lastWaterScanZ = pz;
 
+    if (typeof this.math.find_nearest_water_points === "function") {
+      const packed = this.math.find_nearest_water_points(px, pz, MAX_WATER_BEACONS);
+      for (let i = 0; i + 1 < packed.length; i += 2) {
+        this.infiniteWaterPoints.push({ x: packed[i], z: packed[i + 1] });
+      }
+      return;
+    }
+
     for (let rIdx = 0; rIdx < WATER_SCAN_RADII.length; rIdx++) {
       const r = WATER_SCAN_RADII[rIdx];
       const angleOffset = (rIdx % 2) * (Math.PI / WATER_SCAN_ANGLES);

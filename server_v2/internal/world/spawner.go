@@ -134,18 +134,27 @@ func (w *World) MaintainDynamicPlants(
 		return dirty
 	}
 
+	const gridCell = 128.0
+	foodBuckets := make(map[int64][]*domain.WorldFood, len(foods)/2+8)
+	for _, f := range foods {
+		key := plantCellKey(f.X, f.Z, gridCell)
+		foodBuckets[key] = append(foodBuckets[key], f)
+	}
+
 	for _, h := range livingHumans {
 		if totalPlants >= dynPlantMaxServer {
 			break
 		}
 		target := plantTargetForBiome(w.SampleBiome(h.X, h.Z).ID)
-		nearCount := countPlantsNear(foods, h.X, h.Z, dynPlantLocalRadiusSq)
+		nearCount := countPlantsNearGrid(foodBuckets, gridCell, h.X, h.Z, dynPlantLocalRadiusSq)
 		for nearCount < target && totalPlants < dynPlantMaxServer {
-			plant := w.trySpawnDynamicPlantAround(h.X, h.Z, foods, plantSeq)
+			plant := w.trySpawnDynamicPlantAround(h.X, h.Z, foodBuckets, gridCell, plantSeq)
 			if plant == nil {
 				break
 			}
 			foods[plant.ID] = plant
+			key := plantCellKey(plant.X, plant.Z, gridCell)
+			foodBuckets[key] = append(foodBuckets[key], plant)
 			nearCount++
 			totalPlants++
 			dirty = true
@@ -153,6 +162,12 @@ func (w *World) MaintainDynamicPlants(
 	}
 
 	return dirty
+}
+
+func plantCellKey(x, z, cellSize float64) int64 {
+	cx := int64(math.Floor(x / cellSize))
+	cz := int64(math.Floor(z / cellSize))
+	return (cx << 32) | (cz & 0xffffffff)
 }
 
 func plantTargetForBiome(b BiomeId) int {
@@ -177,27 +192,41 @@ func biomePlantAcceptChance(b BiomeId) float64 {
 	}
 }
 
-func countPlantsNear(foods map[string]*domain.WorldFood, x, z, radiusSq float64) int {
+func countPlantsNearGrid(buckets map[int64][]*domain.WorldFood, cellSize, x, z, radiusSq float64) int {
 	count := 0
-	for _, f := range foods {
-		if f.Type != "plant" {
-			continue
-		}
-		dx := f.X - x
-		dz := f.Z - z
-		if dx*dx+dz*dz <= radiusSq {
-			count++
+	cx := int64(math.Floor(x / cellSize))
+	cz := int64(math.Floor(z / cellSize))
+	for dxCell := int64(-2); dxCell <= 2; dxCell++ {
+		for dzCell := int64(-2); dzCell <= 2; dzCell++ {
+			key := ((cx + dxCell) << 32) | ((cz + dzCell) & 0xffffffff)
+			for _, f := range buckets[key] {
+				if f.Type != "plant" {
+					continue
+				}
+				dx := f.X - x
+				dz := f.Z - z
+				if dx*dx+dz*dz <= radiusSq {
+					count++
+				}
+			}
 		}
 	}
 	return count
 }
 
-func hasNearbyFood(foods map[string]*domain.WorldFood, x, z, minSq float64) bool {
-	for _, f := range foods {
-		dx := f.X - x
-		dz := f.Z - z
-		if dx*dx+dz*dz < minSq {
-			return true
+func hasNearbyFoodGrid(buckets map[int64][]*domain.WorldFood, cellSize, x, z, minSq float64) bool {
+	cx := int64(math.Floor(x / cellSize))
+	cz := int64(math.Floor(z / cellSize))
+	for dxCell := int64(-1); dxCell <= 1; dxCell++ {
+		for dzCell := int64(-1); dzCell <= 1; dzCell++ {
+			key := ((cx + dxCell) << 32) | ((cz + dzCell) & 0xffffffff)
+			for _, f := range buckets[key] {
+				dx := f.X - x
+				dz := f.Z - z
+				if dx*dx+dz*dz < minSq {
+					return true
+				}
+			}
 		}
 	}
 	return false
@@ -205,7 +234,8 @@ func hasNearbyFood(foods map[string]*domain.WorldFood, x, z, minSq float64) bool
 
 func (w *World) trySpawnDynamicPlantAround(
 	px, pz float64,
-	foods map[string]*domain.WorldFood,
+	buckets map[int64][]*domain.WorldFood,
+	cellSize float64,
 	plantSeq *uint64,
 ) *domain.WorldFood {
 	var fallbackX, fallbackZ float64
@@ -224,7 +254,7 @@ func (w *World) trySpawnDynamicPlantAround(
 		if w.IsUnderWater(rx, rz) || w.GetTerrainHeight(rx, rz) >= dynPlantMaxHeight {
 			continue
 		}
-		if hasNearbyFood(foods, rx, rz, dynPlantMinSpacingSq) {
+		if hasNearbyFoodGrid(buckets, cellSize, rx, rz, dynPlantMinSpacingSq) {
 			continue
 		}
 
