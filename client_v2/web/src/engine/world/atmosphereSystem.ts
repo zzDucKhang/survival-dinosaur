@@ -28,6 +28,7 @@ export class AtmosphereSystem {
   private readonly scene: THREE.Scene;
   private readonly fog: THREE.Fog;
   private readonly hemiLight: THREE.HemisphereLight;
+  private readonly rimLight: THREE.DirectionalLight;
   private readonly nvLight: THREE.PointLight;
   private readonly skyDome: THREE.Mesh;
   private readonly skyMat: MeshBasicNodeMaterial;
@@ -65,6 +66,10 @@ export class AtmosphereSystem {
 
     this.hemiLight = new THREE.HemisphereLight(0xdceeff, 0x3b4d38, 0.95);
     scene.add(this.hemiLight);
+
+    this.rimLight = new THREE.DirectionalLight(0xaad4ff, 0.28);
+    this.rimLight.castShadow = false;
+    scene.add(this.rimLight, this.rimLight.target);
 
     this.nvLight = new THREE.PointLight(0xa6f5d1, 0, 55, 1.4);
     this.nvLight.visible = false;
@@ -310,6 +315,19 @@ export class AtmosphereSystem {
     }
     this.hemiLight.color.setRGB(hc[0], hc[1], hc[2]);
 
+    // Ánh sáng viền ngược nắng (Rim Light) nhẹ giúp tách khối 3D chủ thể & cây không cần GTAO
+    this.rimLight.position.set(
+      this.lightDirVec.x * 80,
+      Math.abs(this.lightDirVec.y) * 40 + 25,
+      this.lightDirVec.z * 80,
+    );
+    this.rimLight.intensity = (0.14 + 0.20 * day) * (1 - storm * 0.45);
+    this.rimLight.color.setRGB(
+      horizon[0] * 0.65 + sunCol[0] * 0.35,
+      horizon[1] * 0.65 + sunCol[1] * 0.35,
+      horizon[2] * 0.65 + sunCol[2] * 0.35,
+    );
+
     const sunW = sunInt * 0.36;
     const hemiW = hemiInt * 0.58;
     this.impostorLightTint.setRGB(
@@ -361,6 +379,8 @@ export class AtmosphereSystem {
   public dispose(): void {
     this.scene.remove(
       this.hemiLight,
+      this.rimLight,
+      this.rimLight.target,
       this.nvLight,
       this.skyDome,
       this.sunOrb,

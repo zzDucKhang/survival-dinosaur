@@ -9,6 +9,7 @@ import {
   normalLocal,
   positionLocal,
   sin,
+  smoothstep,
   texture,
   transformNormalToView,
   uniform,
@@ -126,6 +127,8 @@ function createPropMaterial(
   const worldNormal = normalLocal.transformDirection(modelWorldMatrix);
   const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.68));
   mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
+  // Fake AO tiếp xúc đất (tối nhẹ gốc cây/bụi cỏ ở y = 0..1.4m) giúp tăng chiều sâu không cần GTAO
+  const rootAo = smoothstep(0.0, 1.4, positionLocal.y).mul(0.28).add(0.72);
   const uTint = uniform(color.clone());
   if (map) {
     const texSample = texture(map);
@@ -138,8 +141,10 @@ function createPropMaterial(
       );
     }
     const colorSample = texSample.rgb.mul(uTint.rgb);
+    mat.colorNode = colorSample.mul(rootAo);
     mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.015, 0.018, 0.01)));
   } else {
+    mat.colorNode = uTint.rgb.mul(rootAo);
     mat.emissiveNode = uTint.rgb.mul(uFoliageNightLift.rgb.add(vec3(0.015, 0.018, 0.01)));
   }
   return mat;

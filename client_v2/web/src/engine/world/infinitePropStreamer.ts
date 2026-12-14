@@ -74,9 +74,10 @@ export class InfinitePropStreamer {
     hasActiveTerrainChunk?: (cx: number, cz: number) => boolean,
     webGpuRenderer?: GameRenderer | null,
     initialQuality: GraphicsQuality = "low",
+    math?: import("../wasmBridge").IWorldMathEngine | null,
   ) {
     if (webGpuRenderer) {
-      this.gpuPool = new InfiniteGpuPropPool(scene, webGpuRenderer, initialQuality);
+      this.gpuPool = new InfiniteGpuPropPool(scene, webGpuRenderer, initialQuality, math ?? null);
     } else {
       this.pool = new ChunkPropPool(scene);
     }

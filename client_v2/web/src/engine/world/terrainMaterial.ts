@@ -12,6 +12,7 @@ import {
   sin,
   smoothstep,
   texture,
+  uniform,
   varying,
   vec2,
   vec3,
@@ -27,6 +28,7 @@ import {
 export interface TerrainMaterialBundle {
   readonly material: MeshLambertNodeMaterial;
   setTexture: (tex: THREE.Texture) => void;
+  setWetness: (wetness: number) => void;
   dispose: () => void;
 }
 
@@ -72,7 +74,9 @@ export function createTslTerrainMaterial(
     texNode2.rgb,
     clamp(antiTileWave, 0.0, 1.0),
   );
-  const grainBoost = mix(vec3(0.80), texDetail.mul(1.26), float(0.88));
+  const macroDetail = sin(worldXZ.x.mul(0.022)).mul(cos(worldXZ.y.mul(0.022))).mul(0.08).add(0.98);
+  const grainBoost = mix(vec3(0.80), texDetail.mul(1.26), float(0.88)).mul(macroDetail);
+  const uRainWetness = uniform(0);
 
   // Giải mã đúng 4 kênh từ WASM biome.rs: [Plains/Grass, Forest/Swamp-Mud, Sand/Desert, Rock/Highlands]
   const bw = attribute("aBiomeWeights", "vec4");
@@ -109,7 +113,7 @@ export function createTslTerrainMaterial(
   // Bờ nước ẩm (Wet Shoreline): luôn truyền (low < high) vào smoothstep cho WGSL/GLSL
   const wl = float(WORLD_CONFIG.waterLevel);
   const wetBand = float(1.0).sub(
-    smoothstep(wl.sub(0.35), wl.add(0.75), positionWorld.y),
+    smoothstep(wl.sub(0.35), wl.add(0.45), positionWorld.y),
   );
   const sandZone = clamp(
     float(1.0).sub(abs(positionWorld.y.sub(wl.add(0.22))).div(0.62)),
@@ -123,6 +127,8 @@ export function createTslTerrainMaterial(
   const wetMud = vec3(0.27, 0.32, 0.24).mul(grainBoost);
   surface = mix(surface, shoreSand, sandZone.mul(0.68).mul(wetBand.mul(0.55).add(0.45)));
   surface = mix(surface, wetMud, deepWetZone.mul(0.78));
+  const totalWet = clamp(wetBand.mul(0.42).add(uRainWetness.mul(0.36)), 0.0, 0.58);
+  surface = mix(surface, surface.mul(vec3(0.68, 0.72, 0.68)), totalWet);
 
   // Đỉnh cao nguyên sáng / tuyết nhẹ trên 22m
   const peakT = smoothstep(22.0, 30.0, positionWorld.y);
@@ -166,6 +172,9 @@ export function createTslTerrainMaterial(
       texNode1.value = tex;
       texNode2.value = tex;
       material.needsUpdate = true;
+    },
+    setWetness: (wetness: number) => {
+      uRainWetness.value = wetness;
     },
     dispose: () => {
       material.dispose();

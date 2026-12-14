@@ -221,6 +221,10 @@ export class TerrainChunkSystem {
     this.needsRefresh = true;
   }
 
+  public setWeatherWetness(wetness: number): void {
+    this.tslMaterial?.setWetness(wetness);
+  }
+
   public resetForSeed(): void {
     this.epoch++;
     this.pendingQueue.length = 0;

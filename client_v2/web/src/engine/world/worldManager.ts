@@ -142,6 +142,7 @@ export class WorldManager {
     }
 
     this.terrain.update(worldFocusPos, quality, this.shadows.maxFar);
+    this.terrain.setWeatherWetness(this.atmosphere.stormBlend);
     this.renderFocusBuf.set(
       worldFocusPos.x - floatingOrigin.originX,
       worldFocusPos.y,

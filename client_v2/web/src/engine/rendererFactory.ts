@@ -72,7 +72,7 @@ export async function createGameRenderer(
   const forceWebGL = params?.get("webgl") === "1";
 
   const renderer = new WebGPURenderer({
-    antialias: false,
+    antialias: initialQuality !== "low",
     powerPreference: "high-performance",
     forceWebGL,
   });

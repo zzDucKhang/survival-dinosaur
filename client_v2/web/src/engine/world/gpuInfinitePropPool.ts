@@ -3,11 +3,15 @@ import {
   atomicAdd,
   atomicLoad,
   atomicStore,
+  clamp,
   dot,
+  float,
+  floor,
   Fn,
   If,
   instanceIndex,
   length,
+  mix,
   storage,
   uint,
   uniform,
@@ -20,6 +24,7 @@ import {
 import type { GraphicsQuality } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 import type { GameRenderer } from "../rendererFactory";
+import type { IWorldMathEngine } from "../wasmBridge";
 import {
   createGpuImpostorMaterial,
   createGpuPropLambertMaterial,
@@ -96,6 +101,7 @@ function createIndirectGeometry(
 export class InfiniteGpuPropPool {
   private readonly scene: THREE.Scene;
   private readonly renderer: GameRenderer;
+  private readonly math: IWorldMathEngine | null;
   private readonly layers = new Map<number, InfiniteGpuLayer>();
   private readonly frustum = new THREE.Frustum();
   private readonly projScreenMat = new THREE.Matrix4();
@@ -103,16 +109,25 @@ export class InfiniteGpuPropPool {
   private readonly uPlanes = Array.from({ length: 6 }, () =>
     uniform(new THREE.Vector4(0, 1, 0, 9999)),
   );
+  private readonly hgSize = 65;
+  private readonly hgStep = 14;
+  private readonly hgData = new Float32Array(65 * 65);
+  private readonly hgAttr = new StorageBufferAttribute(this.hgData, 1);
+  private readonly uHgOrigin = uniform(new THREE.Vector2(-99999, -99999));
+  private lastHgWorldX = 99999;
+  private lastHgWorldZ = 99999;
   private lastQuality: GraphicsQuality;
 
   constructor(
     scene: THREE.Scene,
     renderer: GameRenderer,
     initialQuality: GraphicsQuality,
+    math: IWorldMathEngine | null = null,
   ) {
     this.scene = scene;
     this.renderer = renderer;
     this.lastQuality = initialQuality;
+    this.math = math;
   }
 
   public registerLayer(
@@ -228,6 +243,10 @@ export class InfiniteGpuPropPool {
     const hasFar = farMeshes.length > 0;
 
     const boundsStore = storage(boundsAttr, "vec4", capacity).toReadOnly();
+    const hgStore = storage(this.hgAttr, "float", this.hgSize * this.hgSize).toReadOnly();
+    const hgInvCell = float(1 / this.hgStep);
+    const hgMaxIdx = float(this.hgSize - 1);
+    const hgRow = uint(this.hgSize);
     const nearIdxStore = storage(nearIdxAttr, "uint", capacity);
     const farIdxStore = storage(farIdxAttr, "uint", capacity);
     const nearCounters = nearMeshes.map((r) =>
@@ -260,6 +279,25 @@ export class InfiniteGpuPropPool {
             const side = dot(pl.xyz, b.xyz).add(pl.w);
             If(side.lessThan(b.w.negate()), () => {
               visible.assign(uint(0));
+            });
+          }
+
+          // Terrain Horizon Occlusion: kiểm tra 4 điểm dọc tia nhìn khi dist > 65m để ẩn cây/đá sau đồi núi
+          if (this.math) {
+            If(visible.equal(uint(1)).and(dist.greaterThan(65.0)), () => {
+              const topY = b.y.add(b.w.mul(1.15));
+              const steps = [0.25, 0.45, 0.65, 0.85];
+              for (const t of steps) {
+                const sx = mix(this.uCamPos.x, b.x, float(t));
+                const sz = mix(this.uCamPos.z, b.z, float(t));
+                const rayY = mix(this.uCamPos.y, topY, float(t));
+                const gx = uint(clamp(floor(sx.sub(this.uHgOrigin.x).mul(hgInvCell)), 0.0, hgMaxIdx));
+                const gz = uint(clamp(floor(sz.sub(this.uHgOrigin.y).mul(hgInvCell)), 0.0, hgMaxIdx));
+                const th = hgStore.element(gz.mul(hgRow).add(gx));
+                If(th.greaterThan(rayY.add(3.5)), () => {
+                  visible.assign(uint(0));
+                });
+              }
             });
           }
 
@@ -462,6 +500,32 @@ export class InfiniteGpuPropPool {
     for (let i = 0; i < 6; i++) {
       const pl = this.frustum.planes[i];
       this.uPlanes[i].value.set(pl.normal.x, pl.normal.y, pl.normal.z, pl.constant);
+    }
+
+    if (this.math) {
+      const camWorldX = camera.position.x + floatingOrigin.originX;
+      const camWorldZ = camera.position.z + floatingOrigin.originZ;
+      const dxHg = camWorldX - this.lastHgWorldX;
+      const dzHg = camWorldZ - this.lastHgWorldZ;
+      const halfSpan = ((this.hgSize - 1) * this.hgStep) * 0.5;
+      if (dxHg * dxHg + dzHg * dzHg > 48 * 48) {
+        this.lastHgWorldX = Math.round(camWorldX / this.hgStep) * this.hgStep;
+        this.lastHgWorldZ = Math.round(camWorldZ / this.hgStep) * this.hgStep;
+        const minWx = this.lastHgWorldX - halfSpan;
+        const minWz = this.lastHgWorldZ - halfSpan;
+        for (let gz = 0; gz < this.hgSize; gz++) {
+          const wz = minWz + gz * this.hgStep;
+          const rowOff = gz * this.hgSize;
+          for (let gx = 0; gx < this.hgSize; gx++) {
+            this.hgData[rowOff + gx] = this.math.get_terrain_height(minWx + gx * this.hgStep, wz);
+          }
+        }
+        this.hgAttr.needsUpdate = true;
+      }
+      this.uHgOrigin.value.set(
+        this.lastHgWorldX - halfSpan - floatingOrigin.originX,
+        this.lastHgWorldZ - halfSpan - floatingOrigin.originZ,
+      );
     }
 
     const qs = QUALITY_LOD_SETTINGS[quality];

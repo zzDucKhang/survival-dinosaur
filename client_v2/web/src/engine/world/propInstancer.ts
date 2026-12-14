@@ -59,6 +59,7 @@ export class PropInstancer {
         hasActiveTerrainChunk,
         isWebGpu ? renderer : null,
         initialQuality,
+        math,
       );
       if (isWebGpu) {
         console.log("[Props] Bật GPU StorageBuffer Slot-Ring Compute Culling cho InfiniteWorld (WebGPU).");
