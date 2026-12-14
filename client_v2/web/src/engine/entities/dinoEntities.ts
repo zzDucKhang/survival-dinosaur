@@ -140,6 +140,13 @@ export class DinoEntityManager {
     this.vat = new DinoVatManager(scene, this.cache);
   }
 
+  public setRenderContext(
+    renderer: Parameters<DinoAssetCache["setRenderContext"]>[0],
+    camera: THREE.Camera,
+  ): void {
+    this.cache.setRenderContext(renderer, this.scene, camera);
+  }
+
   public syncLiveTuning(quality: GraphicsQuality): void {
     this.cache.syncLiveTuning(quality);
   }

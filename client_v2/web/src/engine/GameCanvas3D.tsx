@@ -74,6 +74,7 @@ export const GameCanvas3D: React.FC = () => {
         appliedQuality,
       );
       const dinoEntities = new DinoEntityManager(scene, math, loader);
+      dinoEntities.setRenderContext(renderer, camera);
       const worldItems = new WorldItemsManager(scene, math, loader);
       const weatherFx = new WeatherFxManager(scene);
       const scentFx = new ScentFxManager(scene, math);
@@ -127,6 +128,7 @@ export const GameCanvas3D: React.FC = () => {
       let avgFrameMs = 16.67;
       let drsIntegralErr = 0;
       let lastDrsAdjustMs = prevTime;
+      let lowDrsOverloadStartMs = 0;
       let prevWallMs = prevTime;
       const worldFocusPos = new THREE.Vector3();
       const renderFocusPos = new THREE.Vector3();
@@ -332,6 +334,16 @@ export const GameCanvas3D: React.FC = () => {
             } else {
               drsIntegralErr *= 0.85;
             }
+          }
+          if (dprScale <= 0.7 && avgFrameMs > 22.0) {
+            if (lowDrsOverloadStartMs === 0) {
+              lowDrsOverloadStartMs = now;
+            } else if (now - lowDrsOverloadStartMs >= 5000) {
+              postPipeline.disableGtao();
+              lowDrsOverloadStartMs = 0;
+            }
+          } else {
+            lowDrsOverloadStartMs = 0;
           }
         }
 

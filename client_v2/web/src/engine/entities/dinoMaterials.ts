@@ -5,6 +5,7 @@ import { getDinoSpec } from "../../config/species";
 import { liveTuningMutable } from "../../store/liveTuning";
 import type { GraphicsQuality } from "../../types";
 import { registerGltfExtensions } from "../gltfExtensions";
+import type { GameRenderer } from "../rendererFactory";
 import { bindShadowMaterial } from "../world/shadowCascades";
 import { disposeProceduralSkinCache, resolveSpeciesSkinTexture } from "./dinoProceduralSkin";
 
@@ -163,8 +164,12 @@ function normalizeClipStartTimes(gltf: GLTF): GLTF {
 
 export class DinoAssetCache {
   private readonly loader: GLTFLoader;
-  private readonly maxConcurrent = 2;
+  private readonly maxConcurrent = 4;
   private activeLoads = 0;
+  private renderer: GameRenderer | null = null;
+  private scene: THREE.Scene | null = null;
+  private camera: THREE.Camera | null = null;
+  private readonly precompiledKeys = new Set<string>();
   private readonly queue: Array<{
     key: string;
     fileName: string;
@@ -238,6 +243,35 @@ export class DinoAssetCache {
     this.carriedEggMat = new THREE.MeshLambertMaterial({ color: 0xfde047 });
     this.carriedMeatGeom = new THREE.BoxGeometry(0.36, 0.22, 0.28);
     this.carriedMeatMat = new THREE.MeshLambertMaterial({ color: 0x991b1b });
+  }
+
+  public setRenderContext(
+    renderer: GameRenderer,
+    scene: THREE.Scene,
+    camera: THREE.Camera,
+  ): void {
+    this.renderer = renderer;
+    this.scene = scene;
+    this.camera = camera;
+  }
+
+  public precompileSpeciesModel(speciesKey: string, root: THREE.Object3D): void {
+    if (this.precompiledKeys.has(speciesKey)) return;
+    this.precompiledKeys.add(speciesKey);
+    const r = this.renderer as unknown as {
+      compileAsync?: (o: THREE.Object3D, c: THREE.Camera, s?: THREE.Scene) => Promise<unknown>;
+      compile?: (o: THREE.Object3D, c: THREE.Camera, s?: THREE.Scene) => void;
+    } | null;
+    if (!r || !this.camera) return;
+    if (typeof r.compileAsync === "function") {
+      void r.compileAsync(root, this.camera, this.scene ?? undefined).catch(() => {});
+    } else if (typeof r.compile === "function") {
+      try {
+        r.compile(root, this.camera, this.scene ?? undefined);
+      } catch {
+        // ignore
+      }
+    }
   }
 
   public preloadSpecies(speciesId: string): Promise<GLTF> {

@@ -236,6 +236,7 @@ export class DinoRig {
 
     this.holder.add(cloned);
     this.holder.visible = true;
+    this.cache.precompileSpeciesModel(this.speciesId, cloned);
     this.slopePivot.updateMatrixWorld(true);
     this.boneRig = new DinoBoneRig(cloned, this.slopePivot);
 

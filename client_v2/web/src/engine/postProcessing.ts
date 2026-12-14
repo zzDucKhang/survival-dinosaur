@@ -22,6 +22,7 @@ export class HighQualityPostPipeline {
   private pipeline: RenderPipeline | null = null;
   private failed = false;
   private active = false;
+  private gtaoDisabled = false;
 
   constructor(
     renderer: GameRenderer,
@@ -37,40 +38,50 @@ export class HighQualityPostPipeline {
     return this.active;
   }
 
+  public disableGtao(): void {
+    if (this.gtaoDisabled) return;
+    this.gtaoDisabled = true;
+    this.dispose();
+    console.warn("[PostFX] GPU quá tải (DRS <= 0.70 > 5s), tự động tắt GTAO để giữ FPS ổn định.");
+  }
+
   private ensureInitialized(): boolean {
     if (this.pipeline) return true;
     if (this.failed) return false;
 
     try {
       const scenePass = pass(this.scene, this.camera);
-      scenePass.setMRT(
-        mrt({
-          output,
-          normal: directionToColor(normalView),
-        }),
-      );
+      if (!this.gtaoDisabled) {
+        scenePass.setMRT(
+          mrt({
+            output,
+            normal: directionToColor(normalView),
+          }),
+        );
 
-      const normalTex = scenePass.getTexture("normal");
-      if (normalTex) {
-        normalTex.type = THREE.UnsignedByteType;
+        const normalTex = scenePass.getTexture("normal");
+        if (normalTex) {
+          normalTex.type = THREE.UnsignedByteType;
+        }
       }
 
       const scenePassColor = scenePass.getTextureNode("output");
-      const scenePassDepth = scenePass.getTextureNode("depth");
-      const scenePassNormal = scenePass.getTextureNode("normal");
-
-      // GTAO 0.35x độ phân giải: cân bằng bóng tiếp xúc & 60 FPS trên GPU tích hợp
-      const aoPass = ao(scenePassDepth, scenePassNormal, this.camera);
-      aoPass.resolutionScale = 0.35;
-      aoPass.radius.value = 0.48;
-      aoPass.scale.value = 1.15;
-
       // Selective Bloom ngưỡng cao (0.92): chạy ở 0.5x độ phân giải để giảm băng thông iGPU
       const bloomPass = bloom(scenePassColor, 0.22, 0.35, 0.92);
       (bloomPass as unknown as { resolutionScale?: number }).resolutionScale = 0.5;
 
-      const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, float(0.58));
-      const finalRgb = scenePassColor.rgb.mul(aoFactor).add(bloomPass.rgb);
+      let finalRgb = scenePassColor.rgb.add(bloomPass.rgb);
+      if (!this.gtaoDisabled) {
+        const scenePassDepth = scenePass.getTextureNode("depth");
+        const scenePassNormal = scenePass.getTextureNode("normal");
+        // GTAO 0.35x độ phân giải: cân bằng bóng tiếp xúc & 60 FPS trên GPU tích hợp
+        const aoPass = ao(scenePassDepth, scenePassNormal, this.camera);
+        aoPass.resolutionScale = 0.35;
+        aoPass.radius.value = 0.48;
+        aoPass.scale.value = 1.15;
+        const aoFactor = mix(float(1.0), aoPass.getTextureNode().r, float(0.58));
+        finalRgb = scenePassColor.rgb.mul(aoFactor).add(bloomPass.rgb);
+      }
 
       const pipeline = new RenderPipeline(this.renderer);
       pipeline.outputNode = vec4(finalRgb, float(1.0));

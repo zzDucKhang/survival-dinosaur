@@ -1,4 +1,6 @@
 import { create } from "zustand";
+
+let lastHudSlowSyncMs = 0;
 import { scheduleTerrainPrewarm } from "../features/map/mapRenderer";
 import type {
   BloodTrail,
@@ -297,21 +299,28 @@ export const useGameStore = create<GameStore>()((...a) => {
               ? me.respawnSeq
               : state.respawnSeq;
 
+          const nowMs = performance.now();
+          const allowSlowHud = nowMs - lastHudSlowSyncMs >= 200;
+
           if (nextHp !== state.health) patch.health = nextHp;
           if (nextMaxHp !== state.maxHealth) patch.maxHealth = nextMaxHp;
-          if (nextHunger !== state.hunger) patch.hunger = nextHunger;
-          if (nextThirst !== state.thirst) patch.thirst = nextThirst;
           const nextHoldingMat = Boolean(me.holdingBuildMat);
           if (nextHoldingMat !== state.holdingBuildMat) {
             patch.holdingBuildMat = nextHoldingMat;
           }
-          if (nextGrowth !== state.growth) patch.growth = nextGrowth;
-          if (nextLevel !== state.level) patch.level = nextLevel;
-          if (nextXpPct !== state.xpPct) patch.xpPct = nextXpPct;
-          if (nextAgePct !== state.agePct) patch.agePct = nextAgePct;
-          if (nextGen !== state.generation) patch.generation = nextGen;
-          if (nextGenePoints !== state.genePoints) patch.genePoints = nextGenePoints;
-          if (nextSafeLog !== state.safeLogProgress) patch.safeLogProgress = nextSafeLog;
+          if (allowSlowHud) {
+            lastHudSlowSyncMs = nowMs;
+            if (nextHunger !== state.hunger) patch.hunger = nextHunger;
+            if (nextThirst !== state.thirst) patch.thirst = nextThirst;
+            if (nextGrowth !== state.growth) patch.growth = nextGrowth;
+            if (nextLevel !== state.level) patch.level = nextLevel;
+            if (nextXpPct !== state.xpPct) patch.xpPct = nextXpPct;
+            if (nextAgePct !== state.agePct) patch.agePct = nextAgePct;
+            if (nextGen !== state.generation) patch.generation = nextGen;
+            if (nextGenePoints !== state.genePoints) patch.genePoints = nextGenePoints;
+            if (nextSafeLog !== state.safeLogProgress) patch.safeLogProgress = nextSafeLog;
+            if (nextRegenRate !== state.regenRate) patch.regenRate = nextRegenRate;
+          }
           if (!arraysEqual(nextMutations, state.mutations)) patch.mutations = nextMutations;
           if (!arraysEqual(nextDualMods, state.dualMods)) patch.dualMods = nextDualMods;
           if (JSON.stringify(nextTraits) !== JSON.stringify(state.traits)) patch.traits = nextTraits;
@@ -329,8 +338,6 @@ export const useGameStore = create<GameStore>()((...a) => {
             patch.restUnlockLeft = nextRestUnlock;
           if (nextCombatTimer !== state.combatTimerLeft)
             patch.combatTimerLeft = nextCombatTimer;
-          if (nextRegenRate !== state.regenRate)
-            patch.regenRate = nextRegenRate;
           if (nextCrouching !== state.isCrouching)
             patch.isCrouching = nextCrouching;
           if (nextPackId !== state.packId) patch.packId = nextPackId;

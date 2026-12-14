@@ -59,10 +59,16 @@ type Controller struct {
 	foodGridReady bool
 	speciesCache  map[string]domain.SpeciesSpec
 	groundCache   map[int64]float64
+	tickSeq       uint64
+	lodAccumDt    map[string]float64
+	lodBotX       float64
+	lodBotZ       float64
+	lodNearHuman  bool
+	lodHumanCheck func(*domain.Entity)
 }
 
 func NewController(reg *config.Registry, wld *world.World) *Controller {
-	return &Controller{
+	c := &Controller{
 		reg:          reg,
 		world:        wld,
 		entityGrid:   store.NewSpatialGrid[*domain.Entity](64.0, 128),
@@ -70,12 +76,29 @@ func NewController(reg *config.Registry, wld *world.World) *Controller {
 		foodGrid:     store.NewSpatialGrid[*domain.WorldFood](128.0, 128),
 		speciesCache: make(map[string]domain.SpeciesSpec, 16),
 		groundCache:  make(map[int64]float64, 1024),
+		lodAccumDt:   make(map[string]float64, 64),
 		tuning: AITuningConfig{
 			BotVsBot:        true,
 			AggroScale:      1.0,
 			FleeHpRatio:     0.25,
 			SeparationForce: 1.4,
 		},
+	}
+	c.initLodCheck()
+	return c
+}
+
+func (c *Controller) initLodCheck() {
+	const lodDistSq = 90.0 * 90.0
+	c.lodHumanCheck = func(h *domain.Entity) {
+		if c.lodNearHuman || h.IsDead {
+			return
+		}
+		dx := h.X - c.lodBotX
+		dz := h.Z - c.lodBotZ
+		if dx*dx+dz*dz <= lodDistSq {
+			c.lodNearHuman = true
+		}
 	}
 }
 
@@ -196,6 +219,21 @@ func (c *Controller) Step(
 		}
 	}
 	tuning := c.getTuning()
+	c.tickSeq++
+	if c.lodAccumDt == nil {
+		c.lodAccumDt = make(map[string]float64, 64)
+	} else if len(c.lodAccumDt) > 0 && (c.tickSeq&63 == 0 || len(c.lodAccumDt) > len(entities)*2) {
+		for id := range c.lodAccumDt {
+			if e, ok := entities[id]; !ok || e.IsDead || !e.IsAI {
+				delete(c.lodAccumDt, id)
+			}
+		}
+	}
+	hasHumans := len(humans) > 0
+	if c.lodHumanCheck == nil {
+		c.initLodCheck()
+	}
+
 	for _, bot := range entities {
 		if !bot.IsAI {
 			continue
@@ -208,10 +246,32 @@ func (c *Controller) Step(
 			bot.MaxHP = 120
 			bot.HP = 120
 		}
+
+		// AI Distance LOD: step passive, unprovoked, non-boss bots >90m from any human at 5Hz (every 4 ticks).
+		isPassive := bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateEat
+		if isPassive && bot.AI.ProvokedTimer <= 0 && !bot.IsBoss {
+			c.lodNearHuman = false
+			if hasHumans {
+				c.lodBotX = bot.X
+				c.lodBotZ = bot.Z
+				c.humanGrid.QueryRadius(bot.X, bot.Z, 90.0, c.lodHumanCheck)
+			}
+			if !c.lodNearHuman && (botLodSlot(bot.ID)+c.tickSeq)&3 != 0 {
+				c.lodAccumDt[bot.ID] += dt
+				continue
+			}
+		}
+
+		stepDt := dt
+		if prevDt, ok := c.lodAccumDt[bot.ID]; ok {
+			stepDt += prevDt
+			delete(c.lodAccumDt, bot.ID)
+		}
+
 		spec := c.getSpeciesCached(bot.Model)
-		bot.AI.StateTimer -= dt
+		bot.AI.StateTimer -= stepDt
 		if bot.AI.ProvokedTimer > 0 {
-			bot.AI.ProvokedTimer -= dt
+			bot.AI.ProvokedTimer -= stepDt
 			if bot.AI.ProvokedTimer <= 0 {
 				bot.AI.ProvokedByID = ""
 			}
@@ -221,7 +281,7 @@ func (c *Controller) Step(
 		if roarEvt := c.evaluateTransitions(bot, spec, entities, targetEntity, targetDist, tuning, now); roarEvt != nil {
 			events = append(events, *roarEvt)
 		}
-		if evt := c.executeState(bot, spec, entities, foods, targetEntity, tuning, dt, now, onDeath); evt != nil {
+		if evt := c.executeState(bot, spec, entities, foods, targetEntity, tuning, stepDt, now, onDeath); evt != nil {
 			events = append(events, *evt)
 		}
 		if bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateEat {
@@ -231,7 +291,7 @@ func (c *Controller) Step(
 		if (bot.AI.State == StateIdle || bot.AI.State == StateWander || bot.AI.State == StateGraze || bot.AI.State == StateEat) &&
 			bot.HP < bot.MaxHP &&
 			(bot.Timers.LastCombat.IsZero() || now.Sub(bot.Timers.LastCombat).Seconds() >= engine.OutOfCombatSeconds) {
-			bot.Timers.RegenTickAccum += dt
+			bot.Timers.RegenTickAccum += stepDt
 			if bot.Timers.RegenTickAccum >= 1.0 {
 				bot.Timers.RegenTickAccum -= 1.0
 				bot.HP = int(math.Min(float64(bot.MaxHP), float64(bot.HP+engine.OutOfCombatHealPS)))
@@ -241,6 +301,15 @@ func (c *Controller) Step(
 		}
 	}
 	return events
+}
+
+func botLodSlot(id string) uint64 {
+	var h uint64 = 2166136261
+	for i := 0; i < len(id); i++ {
+		h ^= uint64(id[i])
+		h *= 16777619
+	}
+	return h & 3
 }
 
 func (c *Controller) evaluateTransitions(
