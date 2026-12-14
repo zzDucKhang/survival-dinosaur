@@ -183,6 +183,36 @@ function collectMainThreadProps(
   return layers;
 }
 
+/** Tái chế ArrayBuffer địa hình đã upload lên GPU về Worker Pool (Ping-Pong Transferables). */
+export function recycleChunkBuffers(data: InfiniteChunkBuildResult): void {
+  if (workers.length === 0) return;
+  const views: ArrayBufferView[] = [
+    data.positions,
+    data.normals,
+    data.uvs,
+    data.colors,
+    data.biomeWeights,
+    data.indices,
+  ];
+  const seen = new Set<ArrayBuffer>();
+  const buffers: ArrayBuffer[] = [];
+  for (const v of views) {
+    const b = v.buffer;
+    if (v.byteLength > 0 && b instanceof ArrayBuffer && !seen.has(b)) {
+      seen.add(b);
+      buffers.push(b);
+    }
+  }
+  if (buffers.length === 0) return;
+  const w = workers[rrIndex % workers.length];
+  rrIndex = (rrIndex + 1) % workers.length;
+  try {
+    w.postMessage({ id: 0, type: "recycleBuffers", buffers }, buffers);
+  } catch {
+    // ignore
+  }
+}
+
 /** Đồng bộ worldSeed cho Web Worker (tự lưu để áp lại nếu Worker khởi tạo sau). */
 export async function setWorkerWorldSeed(seed: number): Promise<boolean> {
   if (!Number.isFinite(seed)) return false;

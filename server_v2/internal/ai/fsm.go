@@ -1,10 +1,11 @@
 package ai
 
 import (
-	"fmt"
 	"math"
 	"math/rand"
+	"strconv"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"dino-server-v2/internal/config"
@@ -23,6 +24,18 @@ const (
 	StateAttack = "ATTACK"
 	StateFlee   = "FLEE"
 )
+
+var aiEventSeq atomic.Uint64
+
+func nextAIEventID(prefix, botID string) string {
+	seq := aiEventSeq.Add(1)
+	var stack [64]byte
+	b := append(stack[:0], prefix...)
+	b = strconv.AppendUint(b, seq, 10)
+	b = append(b, '-')
+	b = append(b, botID...)
+	return string(b)
+}
 
 type AITuningConfig struct {
 	BotVsBot        bool
@@ -349,7 +362,7 @@ func (c *Controller) evaluateTransitions(
 			bot.Timers.LastRoar = now
 			bot.AnimState = "roar"
 			return &domain.CombatEvent{
-				ID:         fmt.Sprintf("ai-roar-%d-%s", now.UnixNano(), bot.ID),
+				ID:         nextAIEventID("ai-roar-", bot.ID),
 				AttackerID: bot.ID,
 				TargetID:   bot.ID,
 				Damage:     1,
@@ -633,7 +646,7 @@ func (c *Controller) executeState(
 				c.pickRandomWaypoint(bot)
 			}
 			return &domain.CombatEvent{
-				ID:         fmt.Sprintf("evt-%d-%s", now.UnixNano(), bot.ID),
+				ID:         nextAIEventID("evt-", bot.ID),
 				AttackerID: bot.ID,
 				TargetID:   target.ID,
 				Damage:     dmg,

@@ -96,7 +96,28 @@ type WorkerRequest =
       targetTris: number;
       alphaMask: boolean;
     }
-  | { id: number; type: "minimap"; pxSize: number };
+  | { id: number; type: "minimap"; pxSize: number }
+  | { id: number; type: "recycleBuffers"; buffers: ArrayBuffer[] };
+
+const recycledFloat32 = new Map<number, Float32Array[]>();
+const MAX_RECYCLED_PER_LEN = 24;
+
+function allocFloat32(len: number): Float32Array {
+  if (len <= 0) return new Float32Array(0);
+  const bucket = recycledFloat32.get(len);
+  const reused = bucket?.pop();
+  return reused ?? new Float32Array(len);
+}
+
+function allocUint32(len: number): Uint32Array {
+  if (len <= 0) return new Uint32Array(0);
+  const bucket = recycledFloat32.get(len);
+  const reused = bucket?.pop();
+  if (reused && reused.buffer.byteLength === len * 4) {
+    return new Uint32Array(reused.buffer);
+  }
+  return new Uint32Array(len);
+}
 
 const WASM_LAYER_COUNT = 6;
 const WATER_SEGS = 16;
@@ -205,6 +226,23 @@ function getWorkerEngine(): Promise<RawWorkerRust | null> {
 
 self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
   const req = event.data;
+  if (req.type === "recycleBuffers") {
+    for (const buf of req.buffers) {
+      if (!(buf instanceof ArrayBuffer) || buf.byteLength === 0 || (buf.byteLength & 3) !== 0) {
+        continue;
+      }
+      const len = buf.byteLength >>> 2;
+      let bucket = recycledFloat32.get(len);
+      if (!bucket) {
+        bucket = [];
+        recycledFloat32.set(len, bucket);
+      }
+      if (bucket.length < MAX_RECYCLED_PER_LEN) {
+        bucket.push(new Float32Array(buf));
+      }
+    }
+    return;
+  }
   if (req.type === "setSeed") {
     pendingWorldSeed = req.worldSeed;
   }
@@ -262,23 +300,23 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
 
       if (useZeroCopyTerrain) {
         const pLen = eng.terrain_positions_len!();
-        positions = new Float32Array(pLen);
+        positions = allocFloat32(pLen);
         if (pLen > 0) eng.copy_terrain_positions_to!(positions);
 
         const nLen = eng.terrain_normals_len!();
-        normals = new Float32Array(nLen);
+        normals = allocFloat32(nLen);
         if (nLen > 0) eng.copy_terrain_normals_to!(normals);
 
         const uLen = eng.terrain_uvs_len!();
-        uvs = new Float32Array(uLen);
+        uvs = allocFloat32(uLen);
         if (uLen > 0) eng.copy_terrain_uvs_to!(uvs);
 
         const cLen = eng.terrain_colors_len!();
-        colors = new Float32Array(cLen);
+        colors = allocFloat32(cLen);
         if (cLen > 0) eng.copy_terrain_colors_to!(colors);
 
         const bwLen = eng.terrain_biome_weights_len?.() ?? 0;
-        biomeWeights = new Float32Array(bwLen);
+        biomeWeights = allocFloat32(bwLen);
         if (bwLen > 0) eng.copy_terrain_biome_weights_to?.(biomeWeights);
 
         if (minHeight < WORLD_CONFIG.waterLevel + 0.15) {
@@ -292,7 +330,7 @@ self.onmessage = async (event: MessageEvent<WorkerRequest>) => {
         }
 
         const iLen = eng.terrain_indices_len!();
-        indices = new Uint32Array(iLen);
+        indices = allocUint32(iLen);
         if (iLen > 0) eng.copy_terrain_indices_to!(indices);
       } else {
         positions = eng.take_terrain_positions();

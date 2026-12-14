@@ -3,6 +3,7 @@ package store
 import (
 	"bytes"
 	"encoding/json"
+	"strconv"
 	"strings"
 	"sync"
 
@@ -39,6 +40,7 @@ type ViewerSyncState struct {
 	BloodInitialized       bool
 	NestInitialized        bool
 	RosterInitialized      bool
+	LastSelfMetaSig        string
 	KnownEntities          map[string]string
 }
 
@@ -371,6 +373,35 @@ func entitySignature(e *domain.Entity) string {
 	return b.String()
 }
 
+func selfMetaSignature(e *domain.Entity) string {
+	var stack [128]byte
+	b := stack[:0]
+	b = append(b, e.PackID...)
+	b = append(b, '|')
+	b = append(b, e.PackInviteFrom...)
+	b = append(b, '|')
+	b = append(b, e.PackInviteName...)
+	b = append(b, '|')
+	b = append(b, e.LastKilledBy...)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(e.RespawnSeq), 10)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(len(e.Traits)), 10)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(len(e.DualMods)), 10)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(len(e.PendingDualChoices)), 10)
+	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(len(e.Mutations)), 10)
+	b = append(b, '|')
+	b = append(b, e.SkinID...)
+	b = append(b, '|')
+	b = append(b, e.Model...)
+	b = append(b, '|')
+	b = append(b, e.Name...)
+	return string(b)
+}
+
 // PrepareClientSyncLocked chuẩn bị SpatialGrid, Roster, ShortID và ViewerSync trước khi hạ khóa xuống RLock() để dựng SYNC song song.
 func (s *MemoryStore) PrepareClientSyncLocked(viewerIDs []string, forceAux bool) {
 	if s.entityGrid == nil || s.spatialTick != s.TickSeq || s.TickSeq == 0 || s.FoodsDirty {
@@ -491,10 +522,18 @@ func (s *MemoryStore) BuildClientSyncBinary(buf *bytes.Buffer, viewerID string, 
 	}
 
 	var selfMap map[string]json.RawMessage
+	var selfForBin *domain.Entity
 	if hasViewer {
-		dto := protocol.EntityToDTO(viewer)
-		if raw, err := json.Marshal(dto); err == nil {
-			selfMap = map[string]json.RawMessage{viewerID: raw}
+		selfForBin = viewer
+		selfSig := selfMetaSignature(viewer)
+		if forceAux || vs == nil || vs.LastSelfMetaSig != selfSig {
+			dto := protocol.EntityToDTO(viewer)
+			if raw, err := json.Marshal(dto); err == nil {
+				selfMap = map[string]json.RawMessage{viewerID: raw}
+			}
+			if vs != nil {
+				vs.LastSelfMetaSig = selfSig
+			}
 		}
 	}
 
@@ -677,7 +716,7 @@ func (s *MemoryStore) BuildClientSyncBinary(buf *bytes.Buffer, viewerID string, 
 		}
 	}
 
-	return protocol.EncodeBinarySync(buf, s.WorldTime, s.Weather, entities, newMeta, auxPtr)
+	return protocol.EncodeBinarySync(buf, s.WorldTime, s.Weather, entities, newMeta, selfForBin, auxPtr)
 }
 
 // BuildClientSyncLocked tạo bản tin SYNC đã lọc AOI riêng cho một viewer mà không xóa Pending buffers dùng chung.

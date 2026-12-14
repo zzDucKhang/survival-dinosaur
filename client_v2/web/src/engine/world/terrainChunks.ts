@@ -7,6 +7,7 @@ import { floatingOrigin } from "../floatingOrigin";
 import type { IWorldMathEngine } from "../wasmBridge";
 import {
   buildInfiniteChunkInWorker,
+  recycleChunkBuffers,
   type InfiniteChunkBuildResult,
 } from "../workers/wasmWorkerClient";
 import type { CloudShadowUniforms } from "./cloudShadows";
@@ -420,6 +421,7 @@ export class TerrainChunkSystem {
         item.cz,
         this.chunkSize,
       );
+      recycleChunkBuffers(item.data);
       this.activeChunks.set(item.key, {
         cx: item.cx,
         cz: item.cz,

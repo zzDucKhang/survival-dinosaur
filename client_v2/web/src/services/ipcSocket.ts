@@ -29,6 +29,7 @@ const BIN_ANIM_TO_ID: Record<string, number> = Object.fromEntries(
 );
 const BIN_WEATHER_LIST = ["clear", "rain", "fog", "storm"] as const;
 const BIN_DIET_LIST = ["herbivore", "carnivore"] as const;
+const BIN_CARRY_LIST = ["", "meat", "egg", "skull"] as const;
 const TWO_PI = Math.PI * 2;
 
 interface ShortEntityMeta {
@@ -73,6 +74,7 @@ class DirectGameSocket {
   private readonly moveBuf = new ArrayBuffer(26);
   private readonly moveView = new DataView(this.moveBuf);
   private readonly textDecoder = new TextDecoder();
+  private cachedSelfMeta: PlayerData | null = null;
 
   constructor() {
     this.url = resolveWebSocketUrl();
@@ -192,6 +194,35 @@ class DirectGameSocket {
     let offset = 9;
     const bytes = new Uint8Array(buf);
 
+    let selfShortId = 0;
+    let selfVitals: Partial<PlayerData> | null = null;
+    if ((flags & 0x04) !== 0) {
+      if (offset + 58 > buf.byteLength) return;
+      selfShortId = view.getUint32(offset, true);
+      const carryId = view.getUint8(offset + 56);
+      const selfFlags = view.getUint8(offset + 57);
+      selfVitals = {
+        hunger: view.getFloat32(offset + 4, true),
+        thirst: view.getFloat32(offset + 8, true),
+        xpPct: view.getFloat32(offset + 12, true),
+        agePct: view.getFloat32(offset + 16, true),
+        bleed: view.getFloat32(offset + 20, true),
+        boneBreak: view.getFloat32(offset + 24, true),
+        specialCd: view.getFloat32(offset + 28, true),
+        restUnlockLeft: view.getFloat32(offset + 32, true),
+        combatTimerLeft: view.getFloat32(offset + 36, true),
+        safeLogProgress: view.getFloat32(offset + 40, true),
+        genePoints: view.getInt32(offset + 44, true),
+        kills: view.getUint16(offset + 48, true),
+        level: view.getUint16(offset + 50, true),
+        generation: view.getUint16(offset + 52, true),
+        regenRate: view.getInt16(offset + 54, true),
+        carryingKind: BIN_CARRY_LIST[carryId] ?? "",
+        canFly: (selfFlags & 0x01) !== 0,
+      };
+      offset += 58;
+    }
+
     if ((flags & 0x02) !== 0) {
       if (offset + 2 > buf.byteLength) return;
       const metaCount = view.getUint16(offset, true);
@@ -239,7 +270,7 @@ class DirectGameSocket {
 
       const meta = this.shortIdMeta.get(shortId);
       if (!meta) continue;
-      players[meta.id] = {
+      const dto: PlayerData = {
         id: meta.id,
         name: meta.name,
         model: meta.model,
@@ -261,6 +292,14 @@ class DirectGameSocket {
         isCrouching: (ef & (1 << 4)) !== 0,
         holdingBuildMat: (ef & (1 << 5)) !== 0,
       };
+      if (selfVitals && shortId === selfShortId) {
+        if (this.cachedSelfMeta && this.cachedSelfMeta.id === meta.id) {
+          Object.assign(dto, this.cachedSelfMeta, dto, selfVitals);
+        } else {
+          Object.assign(dto, selfVitals);
+        }
+      }
+      players[meta.id] = dto;
     }
 
     let msg: ServerInboundMsg = {
@@ -279,8 +318,12 @@ class DirectGameSocket {
             this.textDecoder.decode(bytes.subarray(offset, offset + jsonLen)),
           ) as ServerInboundMsg;
           if (aux.players) {
+            const myId = useGameStore.getState().myId;
             for (const [id, dto] of Object.entries(aux.players)) {
               players[id] = dto;
+              if (myId && id === myId) {
+                this.cachedSelfMeta = dto;
+              }
             }
           }
           msg = {

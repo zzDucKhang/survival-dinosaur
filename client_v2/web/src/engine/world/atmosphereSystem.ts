@@ -9,16 +9,19 @@ import type { GraphicsQuality, WeatherType } from "../../types";
 import type { GameRenderer } from "../rendererFactory";
 import type { ShadowCascadeSystem } from "./shadowCascades";
 
-function lerp3(
-  a: [number, number, number],
-  b: [number, number, number],
+function lerp3Into(
+  out: [number, number, number],
+  ar: number,
+  ag: number,
+  ab: number,
+  br: number,
+  bg: number,
+  bb: number,
   t: number,
-): [number, number, number] {
-  return [
-    a[0] + (b[0] - a[0]) * t,
-    a[1] + (b[1] - a[1]) * t,
-    a[2] + (b[2] - a[2]) * t,
-  ];
+): void {
+  out[0] = ar + (br - ar) * t;
+  out[1] = ag + (bg - ag) * t;
+  out[2] = ab + (bb - ab) * t;
 }
 
 export class AtmosphereSystem {
@@ -35,6 +38,10 @@ export class AtmosphereSystem {
   private readonly starField: THREE.Points;
   private readonly starMat: THREE.PointsMaterial;
   private readonly lightDirVec = new THREE.Vector3();
+  private readonly horizonBuf: [number, number, number] = [0, 0, 0];
+  private readonly zenithBuf: [number, number, number] = [0, 0, 0];
+  private readonly sunColBuf: [number, number, number] = [1, 1, 1];
+  private readonly hemiColBuf: [number, number, number] = [1, 1, 1];
 
   private fogBlend = 0;
   private lightningFlash = 0;
@@ -200,31 +207,34 @@ export class AtmosphereSystem {
     const flash = this.lightningFlash;
     const storm = this.stormBlend;
 
-    let horizon = lerp3([0.045, 0.09, 0.18], [0.56, 0.72, 0.8], day);
-    let zenith = lerp3([0.015, 0.035, 0.09], [0.18, 0.42, 0.72], day);
+    const horizon = this.horizonBuf;
+    const zenith = this.zenithBuf;
+    lerp3Into(horizon, 0.045, 0.09, 0.18, 0.56, 0.72, 0.8, day);
+    lerp3Into(zenith, 0.015, 0.035, 0.09, 0.18, 0.42, 0.72, day);
     if (twilight > 0.08) {
-      horizon = lerp3(horizon, [0.85, 0.46, 0.29], twilight * 0.56);
-      zenith = lerp3(zenith, [0.24, 0.22, 0.44], twilight * 0.4);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.85, 0.46, 0.29, twilight * 0.56);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.24, 0.22, 0.44, twilight * 0.4);
     }
     if (storm > 0.01) {
-      horizon = lerp3(horizon, [0.34, 0.4, 0.47], storm * (0.45 + day * 0.35));
-      zenith = lerp3(zenith, [0.2, 0.26, 0.34], storm * (0.45 + day * 0.35));
+      const st = storm * (0.45 + day * 0.35);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.34, 0.4, 0.47, st);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.2, 0.26, 0.34, st);
     }
     if (nv > 0.01) {
-      horizon = lerp3(horizon, [0.02, 0.08, 0.05], nv * 0.85);
-      zenith = lerp3(zenith, [0.01, 0.04, 0.03], nv * 0.85);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.02, 0.08, 0.05, nv * 0.85);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.01, 0.04, 0.03, nv * 0.85);
     }
     if (flash > 0.01) {
-      horizon = lerp3(horizon, [0.88, 0.94, 1.0], flash * 0.55);
-      zenith = lerp3(zenith, [0.75, 0.86, 1.0], flash * 0.45);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.88, 0.94, 1.0, flash * 0.55);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.75, 0.86, 1.0, flash * 0.45);
     }
     const bloodMoon = worldEventsMutable.bloodMoonActive && night > 0.05;
     if (bloodMoon) {
-      horizon = lerp3(horizon, [0.32, 0.07, 0.09], night * 0.52);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.32, 0.07, 0.09, night * 0.52);
       horizon[0] = Math.max(horizon[0], 0.11);
       horizon[1] = Math.max(horizon[1], 0.035);
       horizon[2] = Math.max(horizon[2], 0.045);
-      zenith = lerp3(zenith, [0.16, 0.03, 0.05], night * 0.5);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.16, 0.03, 0.05, night * 0.5);
     }
 
     this.fog.color.setRGB(horizon[0], horizon[1], horizon[2]);
@@ -246,25 +256,28 @@ export class AtmosphereSystem {
       Math.min(2.4, brightness * (1 + nv * 0.25 + flash * 0.55)),
     );
 
-    let sunCol: [number, number, number];
+    const sunCol = this.sunColBuf;
     let sunInt: number;
     if (day >= 0.22) {
       this.lightDirVec.set(-sunDirX * 0.5, -Math.max(36, sunDirY), -30).normalize();
       sunInt = (1.0 + day * 1.6) * (1 - storm * 0.55) + flash * 2.4;
-      sunCol =
-        flash > 0.2
-          ? [0.88, 0.95, 1.0]
-          : twilight > 0.18
-            ? lerp3([1.0, 0.94, 0.85], [1.0, 0.72, 0.48], twilight * 0.7)
-            : [1.0, 0.94, 0.85];
+      if (flash > 0.2) {
+        sunCol[0] = 0.88; sunCol[1] = 0.95; sunCol[2] = 1.0;
+      } else if (twilight > 0.18) {
+        lerp3Into(sunCol, 1.0, 0.94, 0.85, 1.0, 0.72, 0.48, twilight * 0.7);
+      } else {
+        sunCol[0] = 1.0; sunCol[1] = 0.94; sunCol[2] = 0.85;
+      }
     } else {
       this.lightDirVec.set(sunDirX * 0.5, -Math.max(42, Math.abs(sunDirY)), 27.5).normalize();
       sunInt =
         0.5 * (0.75 + night * 0.25) * (1 - nv * 0.35) * (1 - storm * 0.4) + flash * 2.5;
       if (bloodMoon) {
         sunInt = Math.max(0.48, sunInt);
+        lerp3Into(sunCol, 0.72, 0.83, 1.0, 0.98, 0.32, 0.32, night * 0.68);
+      } else {
+        sunCol[0] = 0.72; sunCol[1] = 0.83; sunCol[2] = 1.0;
       }
-      sunCol = bloodMoon ? lerp3([0.72, 0.83, 1.0], [0.98, 0.32, 0.32], night * 0.68) : [0.72, 0.83, 1.0];
     }
 
     this.sunLightColor.setRGB(sunCol[0], sunCol[1], sunCol[2]);
@@ -287,10 +300,12 @@ export class AtmosphereSystem {
       (0.4 + 0.65 * day) * (1 - storm * 0.28) + nv * 0.35 + flash * 0.7,
     );
     this.hemiLight.intensity = hemiInt;
-    const hc: [number, number, number] =
-      nv > 0.25
-        ? [0.65, 0.95, 0.82]
-        : lerp3([0.32, 0.45, 0.68], [0.88, 0.93, 0.98], day);
+    const hc = this.hemiColBuf;
+    if (nv > 0.25) {
+      hc[0] = 0.65; hc[1] = 0.95; hc[2] = 0.82;
+    } else {
+      lerp3Into(hc, 0.32, 0.45, 0.68, 0.88, 0.93, 0.98, day);
+    }
     this.hemiLight.color.setRGB(hc[0], hc[1], hc[2]);
 
     const sunW = sunInt * 0.36;

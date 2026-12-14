@@ -30,6 +30,9 @@ func decodeSyncPacketForTest(t *testing.T, raw []byte) protocol.OutboundMessage 
 	flags := raw[1]
 	entityCount := int(binary.LittleEndian.Uint16(raw[7:9]))
 	off := 9
+	if flags&protocol.BinSyncFlagHasSelfVitals != 0 {
+		off += 58
+	}
 	shortMap := make(map[uint32]string)
 	if flags&protocol.BinSyncFlagHasMappings != 0 {
 		metaCount := int(binary.LittleEndian.Uint16(raw[off : off+2]))

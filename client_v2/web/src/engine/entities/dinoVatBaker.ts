@@ -122,7 +122,7 @@ interface PendingVatPart {
   texW: number;
   rowsPerFrame: number;
   texH: number;
-  data: Float32Array;
+  data: Uint16Array;
 }
 
 export interface VatBakeSession {
@@ -195,7 +195,7 @@ export function createVatBakeSession(
       texW,
       rowsPerFrame,
       texH,
-      data: new Float32Array(texW * texH * 4),
+      data: new Uint16Array(texW * texH * 4),
     });
   }
   if (parts.length === 0) return null;
@@ -250,10 +250,12 @@ export function stepVatBakeSession(session: VatBakeSession): BakedSpeciesVat | n
           const px = v % p.texW;
           const py = frameRowStart + Math.floor(v / p.texW);
           const off = (py * p.texW + px) * 4;
-          p.data[off] = tmpVec.x * session.baseScale;
-          p.data[off + 1] = tmpVec.y * session.baseScale + session.baseOffsetY;
-          p.data[off + 2] = tmpVec.z * session.baseScale;
-          p.data[off + 3] = 1;
+          p.data[off] = THREE.DataUtils.toHalfFloat(tmpVec.x * session.baseScale);
+          p.data[off + 1] = THREE.DataUtils.toHalfFloat(
+            tmpVec.y * session.baseScale + session.baseOffsetY,
+          );
+          p.data[off + 2] = THREE.DataUtils.toHalfFloat(tmpVec.z * session.baseScale);
+          p.data[off + 3] = THREE.DataUtils.toHalfFloat(1);
         }
       }
     }
@@ -271,7 +273,7 @@ export function stepVatBakeSession(session: VatBakeSession): BakedSpeciesVat | n
       p.texW,
       p.texH,
       THREE.RGBAFormat,
-      THREE.FloatType,
+      THREE.HalfFloatType,
     );
     vatTex.minFilter = THREE.NearestFilter;
     vatTex.magFilter = THREE.NearestFilter;

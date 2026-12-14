@@ -731,7 +731,7 @@ impl WorldEngine {
             .map_or(0, |v| v.len() as u32)
     }
 
-    /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling.
+    /// Ghi toàn bộ ma trận 4x4 của 1 lớp vật thể cho GPU-Driven Compute Culling (không cấp phát Vec trung gian).
     pub fn write_all_layer_matrices(&self, layer_id: usize, dst: &Float32Array) -> u32 {
         let Some(items) = self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else {
             return 0;
@@ -740,18 +740,16 @@ impl WorldEngine {
         if count == 0 || (dst.length() as usize) < count * 16 {
             return 0;
         }
-        let mut flat = Vec::with_capacity(count * 16);
-        for item in items {
-            flat.extend_from_slice(&item.matrix);
-        }
         unsafe {
-            let view = Float32Array::view(&flat);
-            dst.set(&view, 0);
+            for (i, item) in items.iter().enumerate() {
+                let view = Float32Array::view(&item.matrix);
+                dst.set(&view, (i * 16) as u32);
+            }
         }
         count as u32
     }
 
-    /// Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader.
+    /// Ghi tâm & bán kính bao [x, y, z, cull_radius] của toàn bộ lớp vật thể cho GPU Compute Shader (không cấp phát Vec trung gian).
     pub fn write_all_layer_bounds(&self, layer_id: usize, dst: &Float32Array) -> u32 {
         let Some(items) = self.props.as_ref().and_then(|p| p.layers.get(layer_id)) else {
             return 0;
@@ -760,13 +758,12 @@ impl WorldEngine {
         if count == 0 || (dst.length() as usize) < count * 4 {
             return 0;
         }
-        let mut flat = Vec::with_capacity(count * 4);
-        for item in items {
-            flat.extend_from_slice(&[item.x, item.y, item.z, item.cull_radius]);
-        }
         unsafe {
-            let view = Float32Array::view(&flat);
-            dst.set(&view, 0);
+            for (i, item) in items.iter().enumerate() {
+                let b = [item.x, item.y, item.z, item.cull_radius];
+                let view = Float32Array::view(&b);
+                dst.set(&view, (i * 4) as u32);
+            }
         }
         count as u32
     }

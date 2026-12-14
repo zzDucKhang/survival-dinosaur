@@ -13,8 +13,9 @@ const (
 	BinOpcodeMove byte = 0x01
 	BinOpcodeSync byte = 0x02
 
-	BinSyncFlagHasAux      byte = 1 << 0
-	BinSyncFlagHasMappings byte = 1 << 1
+	BinSyncFlagHasAux        byte = 1 << 0
+	BinSyncFlagHasMappings   byte = 1 << 1
+	BinSyncFlagHasSelfVitals byte = 1 << 2
 )
 
 var animToIDMap = map[string]uint8{
@@ -125,13 +126,14 @@ func clampUint16(v int) uint16 {
 	return uint16(v)
 }
 
-// EncodeBinarySync đóng gói bản tin SYNC nhị phân Little-Endian vào buf (header + mappings + 26B/entity + optional aux JSON).
+// EncodeBinarySync đóng gói bản tin SYNC nhị phân Little-Endian vào buf (header + optional 58B selfVitals + mappings + 26B/entity + optional aux JSON).
 func EncodeBinarySync(
 	buf *bytes.Buffer,
 	worldTime float64,
 	weather string,
 	entities []*domain.Entity,
 	newMeta []*domain.Entity,
+	self *domain.Entity,
 	aux *OutboundMessage,
 ) error {
 	var flags byte
@@ -140,6 +142,9 @@ func EncodeBinarySync(
 	}
 	if len(newMeta) > 0 {
 		flags |= BinSyncFlagHasMappings
+	}
+	if self != nil {
+		flags |= BinSyncFlagHasSelfVitals
 	}
 
 	var hdr [9]byte
@@ -153,6 +158,42 @@ func EncodeBinarySync(
 	}
 	binary.LittleEndian.PutUint16(hdr[7:9], uint16(entCount))
 	buf.Write(hdr[:])
+
+	if self != nil {
+		var sv [58]byte
+		binary.LittleEndian.PutUint32(sv[0:4], self.ShortID)
+		binary.LittleEndian.PutUint32(sv[4:8], math.Float32bits(float32(self.Hunger)))
+		binary.LittleEndian.PutUint32(sv[8:12], math.Float32bits(float32(self.Thirst)))
+		binary.LittleEndian.PutUint32(sv[12:16], math.Float32bits(float32(self.XpPct)))
+		binary.LittleEndian.PutUint32(sv[16:20], math.Float32bits(float32(self.AgePct)))
+		binary.LittleEndian.PutUint32(sv[20:24], math.Float32bits(float32(self.BleedTimer)))
+		binary.LittleEndian.PutUint32(sv[24:28], math.Float32bits(float32(self.BoneBreakTimer)))
+		binary.LittleEndian.PutUint32(sv[28:32], math.Float32bits(float32(self.SpecialCDLeft)))
+		binary.LittleEndian.PutUint32(sv[32:36], math.Float32bits(float32(self.RestUnlockLeft)))
+		binary.LittleEndian.PutUint32(sv[36:40], math.Float32bits(float32(self.CombatTimerLeft)))
+		binary.LittleEndian.PutUint32(sv[40:44], math.Float32bits(float32(self.SafeLogProgress)))
+		binary.LittleEndian.PutUint32(sv[44:48], uint32(int32(self.GenePoints)))
+		binary.LittleEndian.PutUint16(sv[48:50], clampUint16(self.Kills))
+		binary.LittleEndian.PutUint16(sv[50:52], clampUint16(self.Level))
+		binary.LittleEndian.PutUint16(sv[52:54], clampUint16(self.Generation))
+		binary.LittleEndian.PutUint16(sv[54:56], uint16(int16(self.RegenRate)))
+		var carryingKindID uint8
+		switch self.CarryingKind {
+		case "meat":
+			carryingKindID = 1
+		case "egg":
+			carryingKindID = 2
+		case "skull":
+			carryingKindID = 3
+		}
+		sv[56] = carryingKindID
+		var selfFlags uint8
+		if self.CanFly {
+			selfFlags |= 1 << 0
+		}
+		sv[57] = selfFlags
+		buf.Write(sv[:])
+	}
 
 	if flags&BinSyncFlagHasMappings != 0 {
 		metaCount := len(newMeta)

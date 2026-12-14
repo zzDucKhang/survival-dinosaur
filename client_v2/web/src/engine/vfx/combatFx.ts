@@ -6,39 +6,6 @@ import { localEngineMutable } from "../../store/mutableCache";
 import type { CombatEvent } from "../../types";
 import { floatingOrigin } from "../floatingOrigin";
 
-interface FxPuff {
-  x: number;
-  y: number;
-  z: number;
-  vx: number;
-  vy: number;
-  vz: number;
-  gravity: number;
-  drag: number;
-  life: number;
-  maxLife: number;
-  startScale: number;
-  endScale: number;
-  baseAlpha: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
-interface FxRing {
-  x: number;
-  y: number;
-  z: number;
-  life: number;
-  maxLife: number;
-  startScale: number;
-  endScale: number;
-  baseAlpha: number;
-  r: number;
-  g: number;
-  b: number;
-}
-
 interface FxBreathEmitter {
   attackerId: string;
   x: number;
@@ -47,6 +14,9 @@ interface FxBreathEmitter {
   remaining: number;
   emitAccum: number;
 }
+
+const PUFF_STRIDE = 16; // x, y, z, vx, vy, vz, gravity, drag, life, maxLife, startScale, endScale, baseAlpha, r, g, b
+const RING_STRIDE = 11; // x, y, z, life, maxLife, startScale, endScale, baseAlpha, r, g, b
 
 export type MouthPoseResolver = (
   entityId: string,
@@ -152,8 +122,10 @@ export class CombatFxManager {
   private readonly ringMat: MeshBasicNodeMaterial;
   private readonly ringMesh: THREE.Mesh;
 
-  private readonly puffs: FxPuff[] = [];
-  private readonly rings: FxRing[] = [];
+  private readonly puffSoa = new Float32Array(MAX_PUFFS * PUFF_STRIDE);
+  private puffCount = 0;
+  private readonly ringSoa = new Float32Array(MAX_RINGS * RING_STRIDE);
+  private ringCount = 0;
   private readonly breathEmitters: FxBreathEmitter[] = [];
   private readonly tmpMouth = new THREE.Vector3();
   private mouthResolver: MouthPoseResolver | null = null;
@@ -475,13 +447,15 @@ export class CombatFxManager {
   }
 
   public shiftOrigin(dx: number, dz: number): void {
-    for (let i = 0; i < this.puffs.length; i++) {
-      this.puffs[i].x -= dx;
-      this.puffs[i].z -= dz;
+    for (let i = 0; i < this.puffCount; i++) {
+      const o = i * PUFF_STRIDE;
+      this.puffSoa[o] -= dx;
+      this.puffSoa[o + 2] -= dz;
     }
-    for (let i = 0; i < this.rings.length; i++) {
-      this.rings[i].x -= dx;
-      this.rings[i].z -= dz;
+    for (let i = 0; i < this.ringCount; i++) {
+      const o = i * RING_STRIDE;
+      this.ringSoa[o] -= dx;
+      this.ringSoa[o + 2] -= dz;
     }
     for (let i = 0; i < this.breathEmitters.length; i++) {
       this.breathEmitters[i].x -= dx;
@@ -583,25 +557,26 @@ export class CombatFxManager {
     baseAlpha: number,
     color: THREE.Color,
   ): void {
-    if (this.puffs.length >= MAX_PUFFS) return;
-    this.puffs.push({
-      x,
-      y,
-      z,
-      vx,
-      vy,
-      vz,
-      gravity,
-      drag,
-      life,
-      maxLife: life,
-      startScale,
-      endScale,
-      baseAlpha,
-      r: color.r,
-      g: color.g,
-      b: color.b,
-    });
+    if (this.puffCount >= MAX_PUFFS) return;
+    const o = this.puffCount * PUFF_STRIDE;
+    this.puffCount++;
+    const d = this.puffSoa;
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = z;
+    d[o + 3] = vx;
+    d[o + 4] = vy;
+    d[o + 5] = vz;
+    d[o + 6] = gravity;
+    d[o + 7] = drag;
+    d[o + 8] = life;
+    d[o + 9] = life;
+    d[o + 10] = startScale;
+    d[o + 11] = endScale;
+    d[o + 12] = baseAlpha;
+    d[o + 13] = color.r;
+    d[o + 14] = color.g;
+    d[o + 15] = color.b;
   }
 
   private spawnRing(
@@ -614,20 +589,21 @@ export class CombatFxManager {
     baseAlpha: number,
     color: THREE.Color,
   ): void {
-    if (this.rings.length >= MAX_RINGS) return;
-    this.rings.push({
-      x,
-      y,
-      z,
-      life,
-      maxLife: life,
-      startScale,
-      endScale,
-      baseAlpha,
-      r: color.r,
-      g: color.g,
-      b: color.b,
-    });
+    if (this.ringCount >= MAX_RINGS) return;
+    const o = this.ringCount * RING_STRIDE;
+    this.ringCount++;
+    const d = this.ringSoa;
+    d[o] = x;
+    d[o + 1] = y;
+    d[o + 2] = z;
+    d[o + 3] = life;
+    d[o + 4] = life;
+    d[o + 5] = startScale;
+    d[o + 6] = endScale;
+    d[o + 7] = baseAlpha;
+    d[o + 8] = color.r;
+    d[o + 9] = color.g;
+    d[o + 10] = color.b;
   }
 
   public update(dt: number, camera?: THREE.Camera): void {
@@ -664,37 +640,43 @@ export class CombatFxManager {
       }
     }
 
-    // 1. Billboard Puffs
-    for (let i = this.puffs.length - 1; i >= 0; i--) {
-      const p = this.puffs[i];
-      p.life -= dt;
-      if (p.life <= 0) {
-        this.puffs.splice(i, 1);
+    // 1. Billboard Puffs (SoA + O(1) swap-remove)
+    const pd = this.puffSoa;
+    for (let i = this.puffCount - 1; i >= 0; i--) {
+      const o = i * PUFF_STRIDE;
+      const life = pd[o + 8] - dt;
+      if (life <= 0) {
+        const last = this.puffCount - 1;
+        if (i !== last) {
+          pd.copyWithin(o, last * PUFF_STRIDE, (last + 1) * PUFF_STRIDE);
+        }
+        this.puffCount = last;
         continue;
       }
-      const damp = Math.max(0, 1 - p.drag * dt);
-      p.vx *= damp;
-      p.vz *= damp;
-      p.vy -= p.gravity * dt;
-      p.x += p.vx * dt;
-      p.y += p.vy * dt;
-      p.z += p.vz * dt;
+      pd[o + 8] = life;
+      const damp = Math.max(0, 1 - pd[o + 7] * dt);
+      pd[o + 3] *= damp;
+      pd[o + 5] *= damp;
+      pd[o + 4] -= pd[o + 6] * dt;
+      pd[o] += pd[o + 3] * dt;
+      pd[o + 1] += pd[o + 4] * dt;
+      pd[o + 2] += pd[o + 5] * dt;
     }
-    const puffCount = this.puffs.length;
+    const puffCount = this.puffCount;
     if (puffCount > 0) {
       for (let i = 0; i < puffCount; i++) {
-        const p = this.puffs[i];
-        const progress = 1 - Math.max(0, Math.min(1, p.life / p.maxLife));
-        const s = p.startScale + (p.endScale - p.startScale) * progress;
-        const alpha = p.baseAlpha * (1 - progress * progress);
+        const sOff = i * PUFF_STRIDE;
+        const progress = 1 - Math.max(0, Math.min(1, pd[sOff + 8] / pd[sOff + 9]));
+        const s = pd[sOff + 10] + (pd[sOff + 11] - pd[sOff + 10]) * progress;
+        const alpha = pd[sOff + 12] * (1 - progress * progress);
         const o = i * 4;
-        this.puffPoseData[o] = p.x;
-        this.puffPoseData[o + 1] = p.y;
-        this.puffPoseData[o + 2] = p.z;
+        this.puffPoseData[o] = pd[sOff];
+        this.puffPoseData[o + 1] = pd[sOff + 1];
+        this.puffPoseData[o + 2] = pd[sOff + 2];
         this.puffPoseData[o + 3] = s;
-        this.puffColorData[o] = p.r;
-        this.puffColorData[o + 1] = p.g;
-        this.puffColorData[o + 2] = p.b;
+        this.puffColorData[o] = pd[sOff + 13];
+        this.puffColorData[o + 1] = pd[sOff + 14];
+        this.puffColorData[o + 2] = pd[sOff + 15];
         this.puffColorData[o + 3] = alpha;
       }
       this.puffGeom.instanceCount = puffCount;
@@ -710,29 +692,36 @@ export class CombatFxManager {
       this.puffMesh.visible = false;
     }
 
-    // 2. Ground Rings
-    for (let i = this.rings.length - 1; i >= 0; i--) {
-      const r = this.rings[i];
-      r.life -= dt;
-      if (r.life <= 0) {
-        this.rings.splice(i, 1);
+    // 2. Ground Rings (SoA + O(1) swap-remove)
+    const rd = this.ringSoa;
+    for (let i = this.ringCount - 1; i >= 0; i--) {
+      const o = i * RING_STRIDE;
+      const life = rd[o + 3] - dt;
+      if (life <= 0) {
+        const last = this.ringCount - 1;
+        if (i !== last) {
+          rd.copyWithin(o, last * RING_STRIDE, (last + 1) * RING_STRIDE);
+        }
+        this.ringCount = last;
+        continue;
       }
+      rd[o + 3] = life;
     }
-    const ringCount = this.rings.length;
+    const ringCount = this.ringCount;
     if (ringCount > 0) {
       for (let i = 0; i < ringCount; i++) {
-        const r = this.rings[i];
-        const progress = 1 - Math.max(0, Math.min(1, r.life / r.maxLife));
-        const s = r.startScale + (r.endScale - r.startScale) * progress;
-        const alpha = r.baseAlpha * (1 - progress);
+        const sOff = i * RING_STRIDE;
+        const progress = 1 - Math.max(0, Math.min(1, rd[sOff + 3] / rd[sOff + 4]));
+        const s = rd[sOff + 5] + (rd[sOff + 6] - rd[sOff + 5]) * progress;
+        const alpha = rd[sOff + 7] * (1 - progress);
         const o = i * 4;
-        this.ringPoseData[o] = r.x;
-        this.ringPoseData[o + 1] = r.y;
-        this.ringPoseData[o + 2] = r.z;
+        this.ringPoseData[o] = rd[sOff];
+        this.ringPoseData[o + 1] = rd[sOff + 1];
+        this.ringPoseData[o + 2] = rd[sOff + 2];
         this.ringPoseData[o + 3] = s;
-        this.ringColorData[o] = r.r;
-        this.ringColorData[o + 1] = r.g;
-        this.ringColorData[o + 2] = r.b;
+        this.ringColorData[o] = rd[sOff + 8];
+        this.ringColorData[o + 1] = rd[sOff + 9];
+        this.ringColorData[o + 2] = rd[sOff + 10];
         this.ringColorData[o + 3] = alpha;
       }
       this.ringGeom.instanceCount = ringCount;
@@ -751,8 +740,9 @@ export class CombatFxManager {
 
   public dispose(): void {
     this.scene.remove(this.puffMesh, this.ringMesh);
-    this.puffs.length = 0;
-    this.rings.length = 0;
+    this.puffCount = 0;
+    this.ringCount = 0;
+    this.breathEmitters.length = 0;
     this.puffGeom.dispose();
     this.puffMat.dispose();
     this.ringGeom.dispose();

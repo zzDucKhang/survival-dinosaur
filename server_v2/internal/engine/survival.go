@@ -1,12 +1,25 @@
 package engine
 
 import (
-	"fmt"
 	"math"
+	"strconv"
+	"sync/atomic"
 	"time"
 
 	"dino-server-v2/internal/domain"
 )
+
+var survivalEventSeq atomic.Uint64
+
+func nextSurvivalEventID(prefix, entityID string) string {
+	seq := survivalEventSeq.Add(1)
+	var stack [64]byte
+	b := append(stack[:0], prefix...)
+	b = strconv.AppendUint(b, seq, 10)
+	b = append(b, '-')
+	b = append(b, entityID...)
+	return string(b)
+}
 
 const (
 	OutOfCombatSeconds = 30.0
@@ -120,7 +133,7 @@ func (e *GameEngine) stepSurvivalLocked(dt float64) {
 			if p.Timers.BloodTrailAccum >= 2.2 {
 				p.Timers.BloodTrailAccum = 0
 				e.store.AddBloodTrailLocked(domain.BloodTrail{
-					ID:        fmt.Sprintf("bld-%d-%s", now.UnixNano(), p.ID),
+					ID:        nextSurvivalEventID("bld-", p.ID),
 					X:         math.Round(p.X*100) / 100,
 					Z:         math.Round(p.Z*100) / 100,
 					ExpiresAt: nowUnix + 45,
@@ -288,7 +301,7 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 				e.HandleDeathLocked(p, nil, "Mất máu", now)
 			}
 			e.store.AppendCombatEventLocked(domain.CombatEvent{
-				ID:         fmt.Sprintf("bleed-%d-%s", now.UnixNano(), p.ID),
+				ID:         nextSurvivalEventID("bleed-", p.ID),
 				AttackerID: "bleed",
 				TargetID:   p.ID,
 				Damage:     bleedDmg,
@@ -352,7 +365,7 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 			p.HP += actualHeal
 			if actualHeal > 0 {
 				e.store.AppendCombatEventLocked(domain.CombatEvent{
-					ID:         fmt.Sprintf("heal-%d-%s", now.UnixNano(), p.ID),
+					ID:         nextSurvivalEventID("heal-", p.ID),
 					AttackerID: p.ID,
 					TargetID:   p.ID,
 					Damage:     actualHeal,
