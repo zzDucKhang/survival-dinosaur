@@ -62,6 +62,7 @@ export class WorldEngine {
     take_terrain_normals(): Float32Array;
     take_terrain_positions(): Float32Array;
     take_terrain_uvs(): Float32Array;
+    take_terrain_water_depths(): Float32Array;
     /**
      * Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
      * và trả về số lượng `visibleCount` thực tế để GPU chỉ vẽ đúng số cụm cỏ hiển thị.
@@ -133,6 +134,7 @@ export interface InitOutput {
     readonly worldengine_take_terrain_normals: (a: number) => [number, number];
     readonly worldengine_take_terrain_positions: (a: number) => [number, number];
     readonly worldengine_take_terrain_uvs: (a: number) => [number, number];
+    readonly worldengine_take_terrain_water_depths: (a: number) => [number, number];
     readonly worldengine_wrap_grass_field: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: number, o: any, p: number, q: number, r: any) => number;
     readonly worldengine_wrap_grass_field_compact: (a: number, b: number, c: number, d: number, e: number, f: number, g: number, h: number, i: number, j: number, k: number, l: number, m: number, n: any, o: number, p: number, q: any) => number;
     readonly worldengine_write_all_layer_bounds: (a: number, b: number, c: any) => number;

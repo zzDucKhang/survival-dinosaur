@@ -491,6 +491,15 @@ export class WorldEngine {
         return v1;
     }
     /**
+     * @returns {Float32Array}
+     */
+    take_terrain_water_depths() {
+        const ret = wasm.worldengine_take_terrain_water_depths(this.__wbg_ptr);
+        var v1 = getArrayF32FromWasm0(ret[0], ret[1]).slice();
+        wasm.__wbindgen_free(ret[0], ret[1] * 4, 4);
+        return v1;
+    }
+    /**
      * Dồn toàn bộ cụm cỏ hợp lệ (không nằm dưới nước/sa mạc/đỉnh đá) liên tiếp lên đầu mảng
      * và trả về số lượng `visibleCount` thực tế để GPU chỉ vẽ đúng số cụm cỏ hiển thị.
      * @param {number} cx
