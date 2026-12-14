@@ -219,8 +219,8 @@ export const ActionBar: React.FC = () => {
         <SquareActionBtn
           icon="🦷"
           label="Cắn"
-          hotkey="LMB"
-          title="Cắn (Chuột trái / Space / F)"
+          hotkey="J"
+          title="Cắn (Phím J / Chuột trái)"
           disabled={isResting}
           onClick={wrapClick(() => {
             if (!isResting) ipcSocket.sendAttack("bite");

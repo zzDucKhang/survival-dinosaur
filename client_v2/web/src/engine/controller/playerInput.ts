@@ -319,10 +319,8 @@ export class PlayerInputController {
             this.pendingTakeoff = true;
           }
         }
-      } else {
-        this.tryTriggerOrQueue("bite");
       }
-    } else if (e.code === "KeyF") {
+    } else if (e.code === "KeyJ" || e.code === "KeyF") {
       e.preventDefault();
       this.tryTriggerOrQueue("bite");
     } else if (e.code === "KeyE") {

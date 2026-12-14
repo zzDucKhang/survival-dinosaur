@@ -21,7 +21,7 @@ const CONTROL_GROUPS: Array<{ title: string; items: ShortcutItem[] }> = [
   {
     title: "Chiến đấu & Giao tiếp",
     items: [
-      { keys: "LMB / Space", desc: "Cắn tấn công mục tiêu" },
+      { keys: "J / LMB", desc: "Cắn tấn công mục tiêu" },
       { keys: "E / V", desc: "Quất đuôi / Kỹ năng đặc trưng" },
       { keys: "X", desc: "Mang / Thả chiến lợi phẩm" },
       { keys: "1 2 3 4 / R", desc: "4 kiểu tiếng gầm bầy đàn" },
