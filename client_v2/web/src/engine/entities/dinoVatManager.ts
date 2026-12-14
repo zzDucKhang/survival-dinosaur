@@ -1,7 +1,12 @@
 import * as THREE from "three";
 import type { AnimState } from "../../types";
 import type { DinoAssetCache } from "./dinoMaterials";
-import { type BakedSpeciesVat, bakeSpeciesVat } from "./dinoVatBaker";
+import {
+  type BakedSpeciesVat,
+  createVatBakeSession,
+  stepVatBakeSession,
+  type VatBakeSession,
+} from "./dinoVatBaker";
 
 const MAX_VAT_PER_SPECIES = 128;
 
@@ -42,6 +47,7 @@ export class DinoVatManager {
     key: string;
     pool: SpeciesVatPool;
     gltf: Awaited<ReturnType<DinoAssetCache["loadSpecies"]>>;
+    session: VatBakeSession | null;
   }> = [];
   private bakeScheduled = false;
   private bakeTimerId: number | null = null;
@@ -84,18 +90,18 @@ export class DinoVatManager {
       .loadSpecies(key)
       .then((gltf) => {
         if (this.disposed) return;
-        let totalVerts = 0;
+        let maxVerts = 0;
         gltf.scene.traverse((obj) => {
           if (obj instanceof THREE.SkinnedMesh && obj.geometry) {
             const pos = obj.geometry.getAttribute("position");
-            if (pos) totalVerts += pos.count;
+            if (pos && pos.count > maxVerts) maxVerts = pos.count;
           }
         });
-        if (totalVerts === 0 || totalVerts > 10000) {
+        if (maxVerts === 0 || maxVerts > 32768) {
           pool.status = "unsupported";
           return;
         }
-        this.bakeQueue.push({ key, pool, gltf });
+        this.bakeQueue.push({ key, pool, gltf, session: null });
         this.scheduleNextBake();
       })
       .catch(() => {
@@ -114,9 +120,21 @@ export class DinoVatManager {
       this.bakeTimerId = null;
       this.bakeIdleId = null;
       if (this.disposed) return;
-      const item = this.bakeQueue.shift();
+      const item = this.bakeQueue[0];
       if (item) {
-        this.finalizeSpeciesBake(item.key, item.pool, item.gltf);
+        if (!item.session) {
+          item.session = createVatBakeSession(item.key, item.gltf);
+        }
+        if (!item.session) {
+          this.bakeQueue.shift();
+          item.pool.status = "unsupported";
+        } else {
+          const baked = stepVatBakeSession(item.session);
+          if (baked) {
+            this.bakeQueue.shift();
+            this.finalizeSpeciesBake(item.pool, baked);
+          }
+        }
       }
       if (this.bakeQueue.length > 0) {
         this.scheduleNextBake();
@@ -134,12 +152,10 @@ export class DinoVatManager {
   }
 
   private finalizeSpeciesBake(
-    key: string,
     pool: SpeciesVatPool,
-    gltf: Awaited<ReturnType<DinoAssetCache["loadSpecies"]>>,
+    baked: BakedSpeciesVat,
   ): void {
-    const baked = bakeSpeciesVat(key, gltf);
-    if (!baked || this.disposed) {
+    if (this.disposed) {
       pool.status = "unsupported";
       return;
     }

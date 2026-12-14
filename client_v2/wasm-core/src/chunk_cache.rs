@@ -6,18 +6,20 @@ use crate::biome::get_terrain_height;
 use crate::chunk_props::{generate_chunk_props, RockObstacle};
 use crate::terrain::WorldConfig;
 
-const DEFAULT_RUST_CHUNK_CACHE_CAP: usize = 128;
+const DEFAULT_RUST_CHUNK_CACHE_CAP: usize = 512;
 const INFINITE_WORLD_CLAMP: f64 = 1_000_000.0;
 
-struct CacheSlot {
-    last_used: u64,
+struct ClockSlot {
+    key: (i32, i32),
+    referenced: bool,
     obstacles: Rc<Vec<RockObstacle>>,
 }
 
 struct ChunkCacheInner {
     cap: usize,
-    tick: u64,
-    slots: HashMap<(i32, i32), CacheSlot>,
+    hand: usize,
+    index: HashMap<(i32, i32), usize>,
+    slots: Vec<ClockSlot>,
 }
 
 pub struct ChunkCache {
@@ -30,8 +32,9 @@ impl ChunkCache {
         Self {
             inner: RefCell::new(ChunkCacheInner {
                 cap,
-                tick: 0,
-                slots: HashMap::with_capacity(cap),
+                hand: 0,
+                index: HashMap::with_capacity(cap),
+                slots: Vec::with_capacity(cap),
             }),
         }
     }
@@ -42,49 +45,57 @@ impl ChunkCache {
 
     pub fn clear(&self) {
         let mut inner = self.inner.borrow_mut();
+        inner.index.clear();
         inner.slots.clear();
-        inner.tick = 0;
+        inner.hand = 0;
     }
 
     pub fn get_or_build(&self, cx: i32, cz: i32, cfg: &WorldConfig) -> Rc<Vec<RockObstacle>> {
         {
             let mut inner = self.inner.borrow_mut();
-            inner.tick = inner.tick.wrapping_add(1);
-            let now = inner.tick;
-            if let Some(slot) = inner.slots.get_mut(&(cx, cz)) {
-                slot.last_used = now;
-                return Rc::clone(&slot.obstacles);
+            if let Some(&idx) = inner.index.get(&(cx, cz)) {
+                inner.slots[idx].referenced = true;
+                return Rc::clone(&inner.slots[idx].obstacles);
             }
         }
 
         let built = Rc::new(generate_chunk_props(cx, cz, cfg, false).obstacles);
         let mut inner = self.inner.borrow_mut();
-        inner.tick = inner.tick.wrapping_add(1);
-        let now = inner.tick;
 
-        if let Some(slot) = inner.slots.get_mut(&(cx, cz)) {
-            slot.last_used = now;
-            return Rc::clone(&slot.obstacles);
+        if let Some(&idx) = inner.index.get(&(cx, cz)) {
+            inner.slots[idx].referenced = true;
+            return Rc::clone(&inner.slots[idx].obstacles);
         }
 
-        if inner.slots.len() >= inner.cap {
-            if let Some(evict_key) = inner
-                .slots
-                .iter()
-                .min_by_key(|(_, s)| s.last_used)
-                .map(|(k, _)| *k)
-            {
-                inner.slots.remove(&evict_key);
-            }
-        }
-
-        inner.slots.insert(
-            (cx, cz),
-            CacheSlot {
-                last_used: now,
+        if inner.slots.len() < inner.cap {
+            let idx = inner.slots.len();
+            inner.slots.push(ClockSlot {
+                key: (cx, cz),
+                referenced: true,
                 obstacles: Rc::clone(&built),
-            },
-        );
+            });
+            inner.index.insert((cx, cz), idx);
+            return built;
+        }
+
+        let cap = inner.cap;
+        loop {
+            let hand = inner.hand;
+            inner.hand = (hand + 1) % cap;
+            if inner.slots[hand].referenced {
+                inner.slots[hand].referenced = false;
+                continue;
+            }
+            let old_key = inner.slots[hand].key;
+            inner.index.remove(&old_key);
+            inner.slots[hand] = ClockSlot {
+                key: (cx, cz),
+                referenced: true,
+                obstacles: Rc::clone(&built),
+            };
+            inner.index.insert((cx, cz), hand);
+            break;
+        }
         built
     }
 
@@ -181,7 +192,12 @@ impl ChunkCache {
         };
         let rx = x.clamp(-limit, limit);
         let rz = z.clamp(-limit, limit);
-        let final_y = Self::sample_entity_ground(rx, rz, cfg).max(support_y);
+        let ground_y = if (rx - x_in).abs() < 1e-9 && (rz - z_in).abs() < 1e-9 {
+            base_ground
+        } else {
+            Self::sample_entity_ground(rx, rz, cfg)
+        };
+        let final_y = ground_y.max(support_y);
         (rx, rz, final_y)
     }
 
