@@ -11,6 +11,7 @@ import {
 } from "three/tsl";
 import { RenderPipeline } from "three/webgpu";
 import { bloom } from "three/examples/jsm/tsl/display/BloomNode.js";
+import { fxaa } from "three/examples/jsm/tsl/display/FXAANode.js";
 import { ao } from "three/examples/jsm/tsl/display/GTAONode.js";
 import type { GraphicsQuality } from "../types";
 import type { GameRenderer } from "./rendererFactory";
@@ -84,9 +85,9 @@ export class HighQualityPostPipeline {
       }
 
       const pipeline = new RenderPipeline(this.renderer);
-      pipeline.outputNode = vec4(finalRgb, float(1.0));
+      pipeline.outputNode = fxaa(vec4(finalRgb, float(1.0)));
       this.pipeline = pipeline;
-      console.log("[PostFX] Đã bật TSL RenderPipeline (GTAO 0.5x + Selective Bloom) cho mức HIGH.");
+      console.log("[PostFX] Đã bật TSL RenderPipeline (GTAO 0.35x + Bloom 0.5x + FXAA) cho mức HIGH.");
       return true;
     } catch (err) {
       this.failed = true;

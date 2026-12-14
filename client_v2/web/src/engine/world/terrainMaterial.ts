@@ -52,11 +52,11 @@ export function createTslTerrainMaterial(
 
   const worldXZ = positionWorld.xz.add(cloudUniforms.uOriginOffset);
 
-  // 2-tap Stochastic UV xoay lệch 0° và ~37° ở tỷ lệ khác nhau để xóa lặp ô vuông
-  const uv1 = worldXZ.mul(0.085);
+  // 2-tap Stochastic UV xoay lệch 0° và ~37° ở tỷ lệ cao hơn để tăng độ sắc nét mặt đất
+  const uv1 = worldXZ.mul(0.14);
   const rotX = worldXZ.x.mul(0.7986355).sub(worldXZ.y.mul(0.601815));
   const rotZ = worldXZ.x.mul(0.601815).add(worldXZ.y.mul(0.7986355));
-  const uv2 = vec2(rotX, rotZ).mul(0.055).add(vec2(0.37, 0.61));
+  const uv2 = vec2(rotX, rotZ).mul(0.095).add(vec2(0.37, 0.61));
 
   const texNode1 = texture(fallbackTex, uv1);
   const texNode2 = texture(fallbackTex, uv2);
@@ -72,7 +72,7 @@ export function createTslTerrainMaterial(
     texNode2.rgb,
     clamp(antiTileWave, 0.0, 1.0),
   );
-  const grainBoost = mix(vec3(0.84), texDetail.mul(1.30), float(0.84));
+  const grainBoost = mix(vec3(0.80), texDetail.mul(1.26), float(0.88));
 
   // Giải mã đúng 4 kênh từ WASM biome.rs: [Plains/Grass, Forest/Swamp-Mud, Sand/Desert, Rock/Highlands]
   const bw = attribute("aBiomeWeights", "vec4");

@@ -209,11 +209,11 @@ export class AtmosphereSystem {
 
     const horizon = this.horizonBuf;
     const zenith = this.zenithBuf;
-    lerp3Into(horizon, 0.045, 0.09, 0.18, 0.56, 0.72, 0.8, day);
-    lerp3Into(zenith, 0.015, 0.035, 0.09, 0.18, 0.42, 0.72, day);
+    lerp3Into(horizon, 0.03, 0.07, 0.15, 0.56, 0.72, 0.8, day);
+    lerp3Into(zenith, 0.01, 0.03, 0.08, 0.18, 0.42, 0.72, day);
     if (twilight > 0.08) {
-      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.85, 0.46, 0.29, twilight * 0.56);
-      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.24, 0.22, 0.44, twilight * 0.4);
+      lerp3Into(horizon, horizon[0], horizon[1], horizon[2], 0.72, 0.44, 0.28, twilight * 0.45);
+      lerp3Into(zenith, zenith[0], zenith[1], zenith[2], 0.20, 0.24, 0.42, twilight * 0.35);
     }
     if (storm > 0.01) {
       const st = storm * (0.45 + day * 0.35);
@@ -244,16 +244,18 @@ export class AtmosphereSystem {
       this.scene.background.setRGB(horizon[0], horizon[1], horizon[2]);
     }
 
-    const fogCap = quality === "low" ? 340 : quality === "medium" ? 410 : 490;
-    const normalStart = (45 + 65 * day) * (1 - this.fogBlend * 0.55);
-    const normalEnd = Math.min(fogCap, (195 + 225 * day) * (1 - this.fogBlend * 0.5));
-    this.fog.near = Math.max(12, normalStart + (nvRadius * 0.45 - normalStart) * nv);
-    this.fog.far = Math.max(55, normalEnd + (nvRadius * 1.15 - normalEnd) * nv);
+    const fogCap = quality === "low" ? 320 : quality === "medium" ? 400 : 490;
+    const minClearFar = quality === "low" ? 220 : quality === "medium" ? 280 : 360;
+    const normalStart = (65 + 75 * day) * (1 - this.fogBlend * 0.52);
+    const baseEnd = Math.min(fogCap, (245 + 220 * day) * (1 - this.fogBlend * 0.48));
+    const normalEnd = weather === "clear" ? Math.max(minClearFar, baseEnd) : baseEnd;
+    this.fog.near = Math.max(16, normalStart + (nvRadius * 0.45 - normalStart) * nv);
+    this.fog.far = Math.max(65, normalEnd + (nvRadius * 1.15 - normalEnd) * nv);
     this.effectiveFogEnd = this.fog.far;
 
     renderer.toneMappingExposure = Math.max(
       0.65,
-      Math.min(2.4, brightness * (1 + nv * 0.25 + flash * 0.55)),
+      Math.min(2.1, brightness * 0.90 * (1 + nv * 0.22 + flash * 0.5)),
     );
 
     const sunCol = this.sunColBuf;

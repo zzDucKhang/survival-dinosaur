@@ -129,7 +129,7 @@ export class InfiniteGpuPropPool {
     if (assets.subMeshes.length === 0) return;
 
     const isDetail = layerId === 4 || layerId === 5;
-    const capacity = isDetail ? 8192 : 4096;
+    const capacity = isDetail ? 16384 : 12288;
     const matrixVec4Count = capacity * 4;
     const matricesData = new Float32Array(capacity * 16);
     const boundsData = new Float32Array(capacity * 4);
@@ -465,7 +465,7 @@ export class InfiniteGpuPropPool {
     }
 
     const qs = QUALITY_LOD_SETTINGS[quality];
-    const fogCap = Math.max(70, effectiveFogEnd + 22);
+    const fogCap = Math.max(90, effectiveFogEnd + 45);
     const treeFar = Math.min(qs.treeFar, fogCap);
     const rockFar = Math.min(qs.rockFar, fogCap);
     const treeNear = Math.min(qs.treeNear, treeFar);

@@ -130,7 +130,7 @@ function createBakePartMaterial(
     const tex = texture(srcMat.map);
     mat.colorNode = max(tex.rgb.mul(uTint).mul(shade), vec3(0.03, 0.03, 0.03));
     if (isLeaf) {
-      mat.alphaTest = srcMat.alphaTest;
+      mat.alphaTest = Math.min(srcMat.alphaTest, 0.26);
       mat.opacityNode = tex.a;
     }
   } else {
@@ -279,7 +279,7 @@ export function bakeTreeImpostor(
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
-    alphaTest: 0.42,
+    alphaTest: 0.25,
     fog: true,
     toneMapped: true,
   });

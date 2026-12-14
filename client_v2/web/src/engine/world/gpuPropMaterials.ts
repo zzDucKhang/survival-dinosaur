@@ -7,6 +7,7 @@ import {
   float,
   floor,
   fract,
+  fwidth,
   instanceIndex,
   length,
   max,
@@ -65,15 +66,20 @@ export function createGpuPropLambertMaterial(
     .add(c2.xyz.mul(normalLocal.z.div(sz2)))
     .normalize();
 
+  const leafCutoff = srcMat.alphaTest > 0 ? Math.min(srcMat.alphaTest, 0.27) : 0;
   const mat = new MeshLambertNodeMaterial({
     color: srcMat.color.clone(),
     map: srcMat.map,
     side: srcMat.side,
-    alphaTest: srcMat.alphaTest,
+    alphaTest: leafCutoff,
     transparent: false,
     fog: true,
     toneMapped: true,
   });
+  if (srcMat.map && leafCutoff > 0) {
+    const texA = texture(srcMat.map).a;
+    mat.opacityNode = clamp(texA.add(fwidth(texA).mul(0.55)), 0.0, 1.0);
+  }
   mat.positionNode = worldPos;
   mat.normalNode = transformNormalToView(varying(worldNormal)).normalize();
   return mat;
@@ -135,7 +141,7 @@ export function createGpuImpostorMaterial(
 
   const material = new MeshBasicNodeMaterial({
     side: THREE.DoubleSide,
-    alphaTest: 0.42,
+    alphaTest: 0.25,
     fog: true,
     toneMapped: true,
   });

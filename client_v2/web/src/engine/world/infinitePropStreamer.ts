@@ -380,7 +380,7 @@ export class InfinitePropStreamer {
     this.frustum.setFromProjectionMatrix(this.projScreenMat);
 
     const qs = QUALITY_LOD_SETTINGS[quality];
-    const fogCap = Math.max(70, effectiveFogEnd + 22);
+    const fogCap = Math.max(90, effectiveFogEnd + 45);
     const treeFar = Math.min(qs.treeFar, fogCap);
     const rockFar = Math.min(qs.rockFar, fogCap);
     const treeNear = Math.min(qs.treeNear, treeFar);

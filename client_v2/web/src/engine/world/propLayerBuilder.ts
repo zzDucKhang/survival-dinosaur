@@ -1,6 +1,8 @@
 import * as THREE from "three";
 import {
+  clamp,
   float,
+  fwidth,
   max,
   mix,
   modelWorldMatrix,
@@ -125,8 +127,21 @@ function createPropMaterial(
   const foliageNormal = mix(worldNormal, vec3(0.0, 1.0, 0.0), float(0.68));
   mat.normalNode = transformNormalToView(varying(foliageNormal)).normalize();
   const uTint = uniform(color.clone());
-  const colorSample = map ? texture(map).rgb.mul(uTint.rgb) : uTint.rgb;
-  mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.03, 0.035, 0.02)));
+  if (map) {
+    const texSample = texture(map);
+    if (useLeafMask) {
+      // Mipmap coverage boost: chống rụng/mất lá khi thu nhỏ mipmap ở tầm trung & xa
+      mat.opacityNode = clamp(
+        texSample.a.add(fwidth(texSample.a).mul(0.55)),
+        0.0,
+        1.0,
+      );
+    }
+    const colorSample = texSample.rgb.mul(uTint.rgb);
+    mat.emissiveNode = colorSample.mul(uFoliageNightLift.rgb.add(vec3(0.015, 0.018, 0.01)));
+  } else {
+    mat.emissiveNode = uTint.rgb.mul(uFoliageNightLift.rgb.add(vec3(0.015, 0.018, 0.01)));
+  }
   return mat;
 }
 
@@ -273,7 +288,7 @@ export async function prepareLayerSubMeshes(
     const useLeafMask = cfg.alphaMask && (std.alphaTest > 0 || std.transparent);
     const effectiveCutoff =
       useLeafMask && std.alphaTest > 0
-        ? Math.max(0.18, Math.min(cfg.alphaCutoff, std.alphaTest + 0.06))
+        ? Math.max(0.18, Math.min(cfg.alphaCutoff, std.alphaTest))
         : cfg.alphaCutoff;
 
     const nearGeom = await simplifyGeometryCached(

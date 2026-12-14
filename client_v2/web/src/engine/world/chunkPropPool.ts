@@ -5,10 +5,10 @@ import type { BakedTreeImpostor } from "./treeImpostorBaker";
 
 const INITIAL_BATCH_CAP = 512;
 const TREE_PALETTE: ReadonlyArray<readonly [number, number, number]> = [
-  [0.86, 0.96, 0.78], // Xanh rêu tươi
-  [0.74, 0.88, 0.72], // Xanh thông đậm
-  [0.98, 0.95, 0.74], // Xanh vàng nắng
-  [0.82, 0.92, 0.82], // Xanh lá tự nhiên
+  [0.84, 0.90, 0.80], // Xanh rêu dịu
+  [0.76, 0.84, 0.76], // Xanh thông trầm
+  [0.90, 0.89, 0.78], // Xanh ô-liu ấm
+  [0.82, 0.88, 0.82], // Xanh lá tự nhiên
 ];
 
 function hashTreeCoord(wx: number, wz: number): [number, number, number] {

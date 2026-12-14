@@ -81,7 +81,7 @@ export async function createGameRenderer(
 
   renderer.outputColorSpace = THREE.SRGBColorSpace;
   renderer.toneMapping = THREE.ACESFilmicToneMapping;
-  renderer.toneMappingExposure = 1.25;
+  renderer.toneMappingExposure = 1.1;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = shadowTypeForQuality(initialQuality);
   renderer.setPixelRatio(targetPixelRatio(initialQuality));
