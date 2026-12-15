@@ -149,6 +149,9 @@ export const RadarMinimap: React.FC = () => {
         if (worldEventsMutable.bossId && worldEventsMutable.bossX !== undefined && worldEventsMutable.bossZ !== undefined) {
           drawEdgeOrPoint(worldEventsMutable.bossX, worldEventsMutable.bossZ, "#ef4444", "👑");
         }
+        if (worldEventsMutable.relicActive && worldEventsMutable.relicX !== undefined && worldEventsMutable.relicZ !== undefined) {
+          drawEdgeOrPoint(worldEventsMutable.relicX, worldEventsMutable.relicZ, "#38bdf8", "☄️");
+        }
 
         for (const id in playersMutable) {
           if (id === myId) continue;
@@ -156,7 +159,10 @@ export const RadarMinimap: React.FC = () => {
           if (!p) continue;
           const dx = p.x - meX;
           const dz = p.z - meZ;
-          if (dx * dx + dz * dz > RADAR_MAX_DIST_SQ) continue;
+          const distSq = dx * dx + dz * dz;
+          if (distSq > RADAR_MAX_DIST_SQ) continue;
+          const myPackId = myId ? playersMutable[myId]?.packId : undefined;
+          if (p.isStealthed && distSq > 36 && (!myPackId || p.packId !== myPackId)) continue;
           const px = cx + dx * mapScale;
           const pz = cy + dz * mapScale;
           const isPackmate = Boolean(

@@ -1,6 +1,7 @@
 import React from "react";
 import { MUTATION_LABELS } from "../../config/genetics";
 import { getDinoSpec } from "../../config/species";
+import { playersMutable } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
 import { PackInviteToast } from "./PackInviteToast";
 
@@ -27,6 +28,12 @@ export const VitalsPanel: React.FC = () => {
   const isCrouching = useGameStore((s) => s.isCrouching);
   const combatTimerLeft = useGameStore((s) => s.combatTimerLeft);
   const actionHint = useGameStore((s) => s.actionHint);
+  const myId = useGameStore((s) => s.myId);
+  const myEntity = myId ? playersMutable[myId] : undefined;
+  const isStealthed = Boolean(myEntity?.isStealthed);
+  const ambushReady = Boolean(myEntity?.ambushReady);
+  const relicBuffLeft = myEntity?.relicBuffLeft ?? 0;
+  const bountyDna = myEntity?.bountyDna ?? 0;
 
   const dino = getDinoSpec(selectedModel);
   const hpPercent = Math.max(
@@ -258,7 +265,7 @@ export const VitalsPanel: React.FC = () => {
           </div>
         </div>
 
-        {(bleed > 0 || boneBreak > 0 || isResting || isCrouching) && (
+        {(bleed > 0 || boneBreak > 0 || isResting || isCrouching || isStealthed || ambushReady || relicBuffLeft > 0 || bountyDna > 0) && (
           <div
             style={{
               display: "flex",
@@ -270,7 +277,19 @@ export const VitalsPanel: React.FC = () => {
             {isResting && (
               <MiniTag bg="rgba(14, 165, 233, 0.25)" color="#7dd3fc" text="💤 Nghỉ" />
             )}
-            {isCrouching && !isResting && (
+            {isStealthed && !isResting && (
+              <MiniTag bg="rgba(16, 185, 129, 0.28)" color="#6ee7b7" text="🌿 Ẩn thân" />
+            )}
+            {ambushReady && (
+              <MiniTag bg="rgba(245, 158, 11, 0.34)" color="#fde68a" text="🗡️ Phục kích +25%" />
+            )}
+            {relicBuffLeft > 0 && (
+              <MiniTag bg="rgba(56, 189, 248, 0.30)" color="#bae6fd" text={`☄️ Cổ thạch ${Math.ceil(relicBuffLeft)}s`} />
+            )}
+            {bountyDna > 0 && (
+              <MiniTag bg="rgba(225, 29, 72, 0.35)" color="#fda4af" text={`💀 Truy nã +${bountyDna}`} />
+            )}
+            {isCrouching && !isResting && !isStealthed && (
               <MiniTag bg="rgba(234, 179, 8, 0.24)" color="#fde047" text="🐾 Ẩn nấp" />
             )}
             {boneBreak > 0 && (

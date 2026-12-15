@@ -301,7 +301,7 @@ export class PlayerMovementController {
     const prevZ = this.pos.z;
 
     const isSwimming = !this.isFlying && this.pos.y < WORLD_CONFIG.waterLevel - 0.3;
-    const swimMult = isSwimming ? 0.72 : 1.0;
+    const swimMult = isSwimming ? 0.72 * (spec.waterSpeedMult ?? 1.0) : 1.0;
 
     if (!isResting && !blocked) {
       const boneMult = hasBoneBreak ? 0.45 : 1.0;
@@ -325,8 +325,9 @@ export class PlayerMovementController {
         const flySpeedMult = this.isFlying ? (isSprinting ? 1.45 : 1.15) : 1.0;
         const bmCarnivoreMult =
           worldEventsMutable.bloodMoonActive && spec.diet === "carnivore" ? 1.06 : 1.0;
+        const relicMult = (me?.relicBuffLeft ?? 0) > 0 ? 1.2 : 1.0;
         const speedMult =
-          liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult * flySpeedMult;
+          liveTuningMutable.speedMult * mods.speedMult * bmCarnivoreMult * flySpeedMult * relicMult;
         if (movingFwd) {
           targetSpeed =
             (isSprinting ? spec.client.sprintSpeed : spec.client.walkSpeed) *
@@ -452,11 +453,12 @@ export class PlayerMovementController {
     const nearWater = this.math.is_near_water(rx, rz);
     const regenRate = isResting ? 40 : nearWater ? 28 : 16;
     const staminaCapacityMult = 100 / Math.max(100, spec.maxStamina ?? 100);
+    const relicStamMult = (me?.relicBuffLeft ?? 0) > 0 ? 0.65 : 1.0;
     if (this.isFlying) {
       const flyDrain = isSprinting ? 5.5 : 1.8;
       this.stamina = Math.max(
         0,
-        this.stamina - dt * flyDrain * mods.staminaDrainMult * staminaCapacityMult,
+        this.stamina - dt * flyDrain * mods.staminaDrainMult * staminaCapacityMult * relicStamMult,
       );
       if (this.stamina <= 1) {
         this.isFlying = false;
@@ -464,7 +466,7 @@ export class PlayerMovementController {
     } else if (isSprinting && !isHeadOnStuck) {
       this.stamina = Math.max(
         0,
-        this.stamina - dt * 8.0 * mods.staminaDrainMult * staminaCapacityMult,
+        this.stamina - dt * 8.0 * mods.staminaDrainMult * staminaCapacityMult * relicStamMult,
       );
     } else if (!isSprinting) {
       this.stamina = Math.min(100, this.stamina + dt * regenRate);

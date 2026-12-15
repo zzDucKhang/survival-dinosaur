@@ -147,6 +147,11 @@ type WorldEventState struct {
 	BossZ           float64 `json:"bossZ,omitempty"`
 	BossHP          int     `json:"bossHp,omitempty"`
 	BossMaxHP       int     `json:"bossMaxHp,omitempty"`
+	RelicActive     bool    `json:"relicActive,omitempty"`
+	RelicX          float64 `json:"relicX,omitempty"`
+	RelicZ          float64 `json:"relicZ,omitempty"`
+	RelicLeft       float64 `json:"relicLeft,omitempty"`
+	RelicBiome      string  `json:"relicBiome,omitempty"`
 }
 
 type PlayerQuest struct {

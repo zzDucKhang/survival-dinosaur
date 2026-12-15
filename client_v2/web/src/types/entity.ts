@@ -91,6 +91,7 @@ export interface DinoSpec {
   canFly?: boolean;
   unlockCostDna?: number;
   mythicElement?: string;
+  waterSpeedMult?: number;
   baseMaxHp: number;
   biteDamage: number;
   bleedSec: number;
@@ -174,6 +175,12 @@ export interface PlayerData {
   boneBreak?: number;
   specialCd?: number;
   kills?: number;
+  killStreak?: number;
+  bountyDna?: number;
+  isStealthed?: boolean;
+  ambushReady?: boolean;
+  ambushCd?: number;
+  relicBuffLeft?: number;
   isResting?: boolean;
   restUnlockLeft?: number;
   combatTimerLeft?: number;

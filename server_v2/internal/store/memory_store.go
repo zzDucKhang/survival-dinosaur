@@ -398,6 +398,17 @@ func selfMetaSignature(e *domain.Entity) string {
 	b = append(b, '|')
 	b = append(b, e.Model...)
 	b = append(b, '|')
+	b = strconv.AppendInt(b, int64(e.BountyDNA), 10)
+	if e.IsStealthed {
+		b = append(b, '|', 'S')
+	}
+	if e.AmbushReady {
+		b = append(b, '|', 'A')
+	}
+	if e.RelicBuffLeft > 0 {
+		b = append(b, '|', 'R')
+	}
+	b = append(b, '|')
 	b = append(b, e.Name...)
 	return string(b)
 }

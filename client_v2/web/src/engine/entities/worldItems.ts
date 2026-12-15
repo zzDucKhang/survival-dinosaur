@@ -8,6 +8,7 @@ import {
   nestMaterialsMutable,
   nestsMutable,
   wildNestsMutable,
+  worldEventsMutable,
   worldTrophiesMutable,
 } from "../../store/mutableCache";
 import type { MapWaypoint } from "../../types";
@@ -78,6 +79,24 @@ export class WorldItemsManager {
     depthWrite: false,
   });
 
+  private readonly relicRoot = new THREE.Group();
+  private readonly relicCrystal: THREE.Mesh;
+  private readonly relicBeamGeom = new THREE.CylinderGeometry(0.45, 0.9, 64, 12);
+  private readonly relicBeamMat = new THREE.MeshBasicMaterial({
+    color: 0x38bdf8,
+    transparent: true,
+    opacity: 0.26,
+    depthWrite: false,
+  });
+  private readonly relicCrystalGeom = new THREE.OctahedronGeometry(1.15, 0);
+  private readonly relicCrystalMat = new THREE.MeshBasicMaterial({
+    color: 0x7dd3fc,
+    wireframe: false,
+  });
+  private relicLastX = Number.NaN;
+  private relicLastZ = Number.NaN;
+  private relicGroundY = 0;
+
   private disposed = false;
   private lastRenderedFoodsVer = -1;
   private lastRenderedNestsVer = -1;
@@ -124,6 +143,14 @@ export class WorldItemsManager {
     this.wpRoot.add(pillar, this.wpRing);
     this.wpRoot.visible = false;
     this.scene.add(this.wpRoot);
+
+    const relicBeam = new THREE.Mesh(this.relicBeamGeom, this.relicBeamMat);
+    relicBeam.position.y = 32;
+    this.relicCrystal = new THREE.Mesh(this.relicCrystalGeom, this.relicCrystalMat);
+    this.relicCrystal.position.y = 1.65;
+    this.relicRoot.add(relicBeam, this.relicCrystal);
+    this.relicRoot.visible = false;
+    this.scene.add(this.relicRoot);
 
     void this.loadFernModel(loader);
   }
@@ -529,6 +556,26 @@ export class WorldItemsManager {
     } else {
       this.wpRoot.visible = false;
     }
+
+    if (
+      worldEventsMutable.relicActive &&
+      worldEventsMutable.relicX !== undefined &&
+      worldEventsMutable.relicZ !== undefined
+    ) {
+      const rx = worldEventsMutable.relicX;
+      const rz = worldEventsMutable.relicZ;
+      if (rx !== this.relicLastX || rz !== this.relicLastZ) {
+        this.relicLastX = rx;
+        this.relicLastZ = rz;
+        this.relicGroundY = this.math.get_mesh_terrain_height(rx, rz);
+      }
+      this.relicRoot.position.set(rx - ox, this.relicGroundY, rz - oz);
+      this.relicRoot.visible = true;
+      this.relicCrystal.rotation.y += dt * 2.2;
+      this.relicCrystal.position.y = 1.65 + Math.sin(performance.now() * 0.004) * 0.35;
+    } else {
+      this.relicRoot.visible = false;
+    }
   }
 
   public sweepStaleCaches(): void {
@@ -573,12 +620,16 @@ export class WorldItemsManager {
     }
     this.bushInsts.length = 0;
 
-    this.scene.remove(this.bloodInst, this.wpRoot);
+    this.scene.remove(this.bloodInst, this.wpRoot, this.relicRoot);
     this.bloodInst.geometry.dispose();
     (this.bloodInst.material as THREE.Material).dispose();
     this.wpPillarGeom.dispose();
     this.wpPillarMat.dispose();
     this.wpRingGeom.dispose();
     this.wpRingMat.dispose();
+    this.relicBeamGeom.dispose();
+    this.relicBeamMat.dispose();
+    this.relicCrystalGeom.dispose();
+    this.relicCrystalMat.dispose();
   }
 }

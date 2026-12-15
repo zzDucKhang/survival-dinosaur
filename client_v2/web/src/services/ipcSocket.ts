@@ -294,6 +294,7 @@ class DirectGameSocket {
         isResting: (ef & (1 << 3)) !== 0,
         isCrouching: (ef & (1 << 4)) !== 0,
         holdingBuildMat: (ef & (1 << 5)) !== 0,
+        isStealthed: (ef & (1 << 7)) !== 0,
       };
       if (selfVitals && shortId === selfShortId) {
         if (this.cachedSelfMeta && this.cachedSelfMeta.id === meta.id) {

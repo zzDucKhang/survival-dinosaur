@@ -157,6 +157,11 @@ export interface WorldEventState {
   bossZ?: number;
   bossHp?: number;
   bossMaxHp?: number;
+  relicActive?: boolean;
+  relicX?: number;
+  relicZ?: number;
+  relicLeft?: number;
+  relicBiome?: string;
 }
 
 export interface PlayerQuest {

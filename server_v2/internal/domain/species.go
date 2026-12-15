@@ -45,11 +45,12 @@ type SpeciesSpec struct {
 	Name          string           `json:"name"`
 	Species       string           `json:"species"`
 	Diet          string           `json:"diet"`
-	IsMythic      bool             `json:"isMythic"`
-	CanFly        bool             `json:"canFly"`
-	UnlockCostDNA int              `json:"unlockCostDna"`
-	MythicElement string           `json:"mythicElement"`
-	BaseMaxHP     int              `json:"baseMaxHp"`
+	IsMythic       bool             `json:"isMythic"`
+	CanFly         bool             `json:"canFly"`
+	UnlockCostDNA  int              `json:"unlockCostDna"`
+	MythicElement  string           `json:"mythicElement"`
+	WaterSpeedMult float64          `json:"waterSpeedMult"`
+	BaseMaxHP      int              `json:"baseMaxHp"`
 	BiteDamage    int              `json:"biteDamage"`
 	BleedSec      float64          `json:"bleedSec"`
 	TailMult      float64          `json:"tailMult"`

@@ -6,6 +6,7 @@ import {
   nestsMutable,
   playersMutable,
   wildNestsMutable,
+  worldEventsMutable,
   worldTrophiesMutable,
 } from "../../store/mutableCache";
 import { useGameStore } from "../../store/useGameStore";
@@ -33,6 +34,15 @@ export function computeActionHint(
     return me.carryingKind === "meat_chunk"
       ? "🥩 Mang Thịt về Tổ để dự trữ cho Con Non! ([X] để thả)"
       : "👑 Mang về Tổ của bạn để đổi Điểm Gen! ([X] để thả)";
+  }
+
+  if (
+    worldEventsMutable.relicActive &&
+    worldEventsMutable.relicX !== undefined &&
+    worldEventsMutable.relicZ !== undefined &&
+    (worldEventsMutable.relicX - rx) ** 2 + (worldEventsMutable.relicZ - rz) ** 2 < 25
+  ) {
+    return "☄️ Bấm [G] để Thu thập Thiên Thạch Cổ Đại (+60 DNA, +12% Tuổi)";
   }
 
   for (const id in worldTrophiesMutable) {

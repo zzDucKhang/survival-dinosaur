@@ -102,6 +102,14 @@ type Entity struct {
 	BoneBreakTimer  float64
 	SpecialCDLeft   float64
 	Kills           int
+	KillStreak      int
+	BountyDNA       int
+	IsStealthed     bool
+	AmbushReady     bool
+	StealthHoldSec  float64
+	AmbushGraceLeft float64
+	AmbushCDLeft    float64
+	RelicBuffLeft   float64
 	RestUnlockLeft  float64
 	CombatTimerLeft float64
 	RegenRate       int
@@ -127,6 +135,14 @@ func (e *Entity) ResetCombatAndStatus() {
 	e.BleedTimer = 0
 	e.BoneBreakTimer = 0
 	e.SpecialCDLeft = 0
+	e.KillStreak = 0
+	e.BountyDNA = 0
+	e.IsStealthed = false
+	e.AmbushReady = false
+	e.StealthHoldSec = 0
+	e.AmbushGraceLeft = 0
+	e.AmbushCDLeft = 0
+	e.RelicBuffLeft = 0
 	e.AnimState = "idle"
 
 	e.Timers.LastCombat = time.Time{}

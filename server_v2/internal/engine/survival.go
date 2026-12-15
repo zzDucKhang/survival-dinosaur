@@ -161,6 +161,44 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 	}
 	spec := e.reg.GetSpecies(p.Model)
 	mods := CalcEffectiveModifiers(p)
+	if p.AmbushCDLeft > 0 {
+		p.AmbushCDLeft = math.Max(0, p.AmbushCDLeft-dt)
+	}
+	if p.RelicBuffLeft > 0 {
+		p.RelicBuffLeft = math.Max(0, p.RelicBuffLeft-dt)
+	}
+
+	// Ẩn thân phục kích khi ngồi (crouch) gần bụi cây/dương xỉ
+	inCover := false
+	if p.IsCrouching && !p.IsFlying && !p.IsResting {
+		e.store.QueryFoodsInRadius(p.X, p.Z, 3.0, func(f *domain.WorldFood) {
+			if !inCover && f.Type == "plant" {
+				dx, dz := f.X-p.X, f.Z-p.Z
+				if dx*dx+dz*dz <= 9.0 {
+					inCover = true
+				}
+			}
+		})
+	}
+	if inCover {
+		p.IsStealthed = true
+		p.StealthHoldSec += dt
+		if p.StealthHoldSec >= 1.5 && p.AmbushCDLeft <= 0 {
+			p.AmbushReady = true
+			p.AmbushGraceLeft = 2.5
+		}
+	} else {
+		p.IsStealthed = false
+		p.StealthHoldSec = 0
+		if p.AmbushReady {
+			p.AmbushGraceLeft -= dt
+			if p.AmbushGraceLeft <= 0 {
+				p.AmbushReady = false
+				p.AmbushGraceLeft = 0
+			}
+		}
+	}
+
 	// Đồng bộ trạng thái bay 3D & tiêu hao thể lực khi bay
 	if p.IsFlying {
 		if !p.CanFly || p.IsResting {
@@ -172,7 +210,11 @@ func (e *GameEngine) stepPlayerSurvivalLocked(p *domain.Entity, dt float64, now 
 				flyDrain = 5.5
 			}
 			capMult := 100.0 / math.Max(100.0, spec.MaxStamina)
-			p.Stamina = math.Max(0, p.Stamina-dt*flyDrain*mods.StaminaDrainMult*capMult)
+			relicStamMult := 1.0
+			if p.RelicBuffLeft > 0 {
+				relicStamMult = 0.65
+			}
+			p.Stamina = math.Max(0, p.Stamina-dt*flyDrain*mods.StaminaDrainMult*capMult*relicStamMult)
 			if p.Stamina <= 0 {
 				p.IsFlying = false
 				p.Y = e.world.GetEntityGroundHeight(p.X, p.Z)

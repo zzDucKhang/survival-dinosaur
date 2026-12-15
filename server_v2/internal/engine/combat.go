@@ -85,6 +85,12 @@ func (e *GameEngine) ProcessPlayerAttack(attackerID, attackType string) {
 		if target.IsResting {
 			dmgFloat *= 1.4
 		}
+		if attacker.AmbushReady {
+			dmgFloat *= 1.25
+			attacker.AmbushReady = false
+			attacker.AmbushGraceLeft = 0
+			attacker.AmbushCDLeft = 15.0
+		}
 		finalDamage := int(math.Round(dmgFloat))
 		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)
 		hitX, hitY, hitZ := target.X, target.Y+math.Max(0.7, tStepH*1.15), target.Z
@@ -260,6 +266,12 @@ func (e *GameEngine) ProcessPlayerSpecial(attackerID string) {
 		dmgFloat := baseFinalDamage
 		if target.IsResting {
 			dmgFloat *= 1.4
+		}
+		if attacker.AmbushReady {
+			dmgFloat *= 1.25
+			attacker.AmbushReady = false
+			attacker.AmbushGraceLeft = 0
+			attacker.AmbushCDLeft = 15.0
 		}
 		finalDamage := int(math.Round(dmgFloat))
 		_, tStepH := domain.CalcEntityBody(targetSpec.Client.TargetSize, target.Growth)

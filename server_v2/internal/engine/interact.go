@@ -82,6 +82,45 @@ func (e *GameEngine) ProcessInteract(playerID string) {
 		return
 	}
 
+	// Thu thập Thiên Thạch Cổ Đại khi đứng gần trên mặt đất (<= 5m)
+	if e.store.WorldEvents.RelicActive && !p.IsFlying {
+		rdx := e.store.WorldEvents.RelicX - p.X
+		rdz := e.store.WorldEvents.RelicZ - p.Z
+		if rdx*rdx+rdz*rdz <= 25.0 {
+			p.Timers.LastEat = now
+			p.AnimState = "eat"
+			p.GenePoints += 60
+			if p.AccountKey != "" && e.profiles != nil {
+				e.profiles.AddGenePoints(p.AccountKey, 60)
+			}
+			p.RelicBuffLeft = 60.0
+			if p.AgePct < 100.0 {
+				p.AgePct = math.Min(100.0, p.AgePct+12.0)
+				p.Level, p.XpPct = domain.AgePctToLevelAndXP(p.AgePct)
+				p.Growth = domain.AgePctToGrowth(p.AgePct)
+				mods := CalcEffectiveModifiers(p)
+				newMax := int(math.Round(float64(domain.ScaleMaxHP(p.BaseMaxHP, p.Growth)) * mods.MaxHPMult))
+				if newMax > p.MaxHP {
+					p.HP += newMax - p.MaxHP
+					p.MaxHP = newMax
+				}
+				e.checkEvolutionMilestonesLocked(p)
+			}
+			e.store.WorldEvents.RelicActive = false
+			e.store.WorldEvents.RelicLeft = 0
+			e.store.WorldEventsDirty = true
+			e.relicTimerLeft = RelicCycleSec
+			e.store.AppendChatLocked(domain.ChatMessage{
+				ID:        fmt.Sprintf("relic-claim-%d-%s", now.UnixNano(), p.ID),
+				Sender:    "ISLE",
+				Text:      fmt.Sprintf("✨ %s đã thu thập Thiên Thạch Cổ Đại (+60 DNA, +12%% Tăng trưởng, +20%% Tốc độ)!", p.Name),
+				IsSystem:  true,
+				Timestamp: now.UnixMilli(),
+			})
+			return
+		}
+	}
+
 	// Con non (< 50%) ăn thịt dự trữ trong Tổ của mình/bầy
 	if p.AgePct < 50.0 {
 		for _, n := range e.store.Nests {

@@ -351,6 +351,45 @@ func (e *GameEngine) HandleDeathLocked(target, attacker *domain.Entity, cause st
 			if attacker.AccountKey != "" && e.profiles != nil {
 				e.profiles.AddGenePoints(attacker.AccountKey, 15)
 			}
+			if !target.IsAI && attacker.ID != target.ID && !IsSamePack(attacker, target) {
+				if target.BountyDNA > 0 {
+					attacker.GenePoints += target.BountyDNA
+					if attacker.AccountKey != "" && e.profiles != nil {
+						e.profiles.AddGenePoints(attacker.AccountKey, target.BountyDNA)
+					}
+					e.store.AppendChatLocked(domain.ChatMessage{
+						ID:        fmt.Sprintf("bounty-pay-%d-%s", now.UnixNano(), attacker.ID),
+						Sender:    "ISLE",
+						Text:      fmt.Sprintf("🏆 %s đã hạ gục %s và nhận thưởng Truy Nã +%d DNA!", attacker.Name, target.Name, target.BountyDNA),
+						IsSystem:  true,
+						Timestamp: now.UnixMilli(),
+					})
+				}
+				attacker.KillStreak++
+				newBounty := 0
+				tierTitle := ""
+				switch {
+				case attacker.KillStreak >= 8:
+					newBounty = 90
+					tierTitle = "👑 Đế Vương Khát Máu"
+				case attacker.KillStreak >= 5:
+					newBounty = 50
+					tierTitle = "🔥 Truy Nã Cấp II"
+				case attacker.KillStreak >= 3:
+					newBounty = 25
+					tierTitle = "💀 Truy Nã Cấp I"
+				}
+				if newBounty > attacker.BountyDNA {
+					attacker.BountyDNA = newBounty
+					e.store.AppendChatLocked(domain.ChatMessage{
+						ID:        fmt.Sprintf("bounty-up-%d-%s", now.UnixNano(), attacker.ID),
+						Sender:    "ISLE",
+						Text:      fmt.Sprintf("%s %s đạt chuỗi %d hạ gục! Lệnh Truy Nã: +%d DNA!", tierTitle, attacker.Name, attacker.KillStreak, newBounty),
+						IsSystem:  true,
+						Timestamp: now.UnixMilli(),
+					})
+				}
+			}
 		}
 		killerName = attacker.Name
 		prefix := "⚔️"

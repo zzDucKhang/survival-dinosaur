@@ -511,7 +511,8 @@ export class DinoEntityManager {
       const visualMult = body.visualScale * dinoScaleMultiplier;
       const extraYaw = localEngineMutable.modelYawOffsets[entry.speciesId] || 0;
       const anim: AnimState = p.isResting ? "rest" : parseAnimState(p.anim);
-      const showHp = now < entry.combatShowUntil && curHp > 0;
+      const hiddenStealth = Boolean(p.isStealthed) && !isPackmate && distSq > 36;
+      const showHp = !hiddenStealth && now < entry.combatShowUntil && curHp > 0;
 
       if (dt > 1e-4 && !wasCulled && !teleported) {
         const vRaw = Math.hypot(entry.x - entry.prevX, entry.z - entry.prevZ) / dt;

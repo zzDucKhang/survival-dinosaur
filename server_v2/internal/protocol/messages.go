@@ -26,6 +26,12 @@ type PlayerDTO struct {
 	BoneBreakTimer  float64 `json:"boneBreak,omitempty"`
 	SpecialCDLeft   float64 `json:"specialCd,omitempty"`
 	Kills           int     `json:"kills,omitempty"`
+	KillStreak      int     `json:"killStreak,omitempty"`
+	BountyDNA       int     `json:"bountyDna,omitempty"`
+	IsStealthed     bool    `json:"isStealthed,omitempty"`
+	AmbushReady     bool    `json:"ambushReady,omitempty"`
+	AmbushCDLeft    float64 `json:"ambushCd,omitempty"`
+	RelicBuffLeft   float64 `json:"relicBuffLeft,omitempty"`
 	IsResting       bool    `json:"isResting,omitempty"`
 	RestUnlockLeft  float64 `json:"restUnlockLeft,omitempty"`
 	CombatTimerLeft float64 `json:"combatTimerLeft,omitempty"`

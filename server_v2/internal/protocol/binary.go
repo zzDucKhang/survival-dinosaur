@@ -270,6 +270,9 @@ func EncodeBinarySync(
 		if e.IsBoss {
 			ef |= 1 << 6
 		}
+		if e.IsStealthed {
+			ef |= 1 << 7
+		}
 		rec[25] = ef
 		buf.Write(rec[:])
 	}

@@ -15,6 +15,8 @@ const (
 	MigrationRadius   = 75.0
 	BossCycleSec      = 1080.0 // 18 phút
 	BossLifetimeSec   = 600.0  // 10 phút
+	RelicCycleSec     = 540.0  // 9 phút
+	RelicLifetimeSec  = 240.0  // 4 phút
 )
 
 var biomeDisplayNames = map[world.BiomeId]string{
@@ -123,6 +125,88 @@ func (e *GameEngine) stepWorldEventsLocked(dt float64) {
 			}
 		}
 	}
+
+	// 4. Thiên Thạch Cổ Đại (chu kỳ 9 phút, tồn tại 4 phút)
+	if e.store.WorldEvents.RelicActive {
+		if e.relicDespawnAt > 0 && nowUnix >= e.relicDespawnAt {
+			e.store.WorldEvents.RelicActive = false
+			e.store.WorldEvents.RelicLeft = 0
+			e.store.WorldEventsDirty = true
+			e.relicTimerLeft = RelicCycleSec
+			e.store.AppendChatLocked(domain.ChatMessage{
+				ID:        fmt.Sprintf("relic-exp-%d", now.UnixNano()),
+				Sender:    "ISLE",
+				Text:      "☄️ Thiên Thạch Cổ Đại đã tan biến vào lòng đất.",
+				IsSystem:  true,
+				Timestamp: now.UnixMilli(),
+			})
+		} else if e.relicDespawnAt > 0 {
+			e.store.WorldEvents.RelicLeft = math.Max(0, float64(e.relicDespawnAt-nowUnix))
+		}
+	} else {
+		hasHuman := false
+		for _, ent := range e.store.Entities {
+			if !ent.IsAI {
+				hasHuman = true
+				break
+			}
+		}
+		if hasHuman {
+			if e.relicTimerLeft <= 0 {
+				e.relicTimerLeft = 90.0
+			}
+			e.relicTimerLeft -= dt
+			if e.relicTimerLeft <= 0 {
+				e.spawnAncientRelicLocked(now)
+			}
+		}
+	}
+}
+
+func (e *GameEngine) spawnAncientRelicLocked(now time.Time) {
+	cx, cz := 0.0, 0.0
+	humanCount := 0
+	for _, ent := range e.store.Entities {
+		if !ent.IsAI && !ent.IsDead {
+			cx += ent.X
+			cz += ent.Z
+			humanCount++
+		}
+	}
+	if humanCount > 0 {
+		cx /= float64(humanCount)
+		cz /= float64(humanCount)
+	}
+	rx, rz := cx+190.0, cz-140.0
+	for attempt := 0; attempt < 12; attempt++ {
+		ang := rand.Float64() * 2.0 * math.Pi
+		dist := 160.0 + rand.Float64()*150.0
+		tx := cx + math.Cos(ang)*dist
+		tz := cz + math.Sin(ang)*dist
+		if !e.world.IsUnderWater(tx, tz) {
+			rx, rz = tx, tz
+			break
+		}
+	}
+	biome := e.world.SampleBiome(rx, rz)
+	bName := biomeDisplayNames[biome.ID]
+	if bName == "" {
+		bName = "Vùng Hoang Dã"
+	}
+	e.relicDespawnAt = now.Unix() + int64(RelicLifetimeSec)
+	e.store.WorldEvents.RelicActive = true
+	e.store.WorldEvents.RelicX = math.Round(rx*100) / 100
+	e.store.WorldEvents.RelicZ = math.Round(rz*100) / 100
+	e.store.WorldEvents.RelicLeft = RelicLifetimeSec
+	e.store.WorldEvents.RelicBiome = bName
+	e.store.WorldEventsDirty = true
+	e.store.AppendChatLocked(domain.ChatMessage{
+		ID:        fmt.Sprintf("relic-sp-%d", now.UnixNano()),
+		Sender:    "ISLE",
+		Text:      fmt.Sprintf("☄️ THIÊN THẠCH CỔ ĐẠI vừa rơi xuống [%s]! Thu thập [G] để nhận +60 DNA & +12%% Tăng trưởng!", bName),
+		IsSystem:  true,
+		Timestamp: now.UnixMilli(),
+	})
 }
 
 func (e *GameEngine) rotateMigrationZoneLocked(now time.Time) {

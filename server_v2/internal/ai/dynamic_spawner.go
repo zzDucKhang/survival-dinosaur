@@ -32,21 +32,27 @@ const (
 )
 
 var biomeSpeciesPools = map[world.BiomeId][]string{
-	world.BiomePlains:     {"tricera", "stego", "tyranno", "t-rex"},
-	world.BiomePineForest: {"stego", "trex", "tyranno", "dino_hunter_deadly_shores_vicious"},
-	world.BiomeSwamp:      {"dino_hunter_deadly_shores_vicious", "tyranno", "stego"},
-	world.BiomeDesert:     {"t-rex", "dino_hunter_deadly_shores_vicious", "tricera"},
-	world.BiomeHighlands:  {"mammoth", "trex", "tricera"},
+	world.BiomePlains:     {"tricera", "stego", "tyranno", "t-rex", "velociraptor", "parasaurolophus", "brachiosaurus"},
+	world.BiomePineForest: {"stego", "trex", "tyranno", "dino_hunter_deadly_shores_vicious", "ankylosaurus", "brachiosaurus"},
+	world.BiomeSwamp:      {"dino_hunter_deadly_shores_vicious", "tyranno", "stego", "spinosaurus", "parasaurolophus"},
+	world.BiomeDesert:     {"t-rex", "dino_hunter_deadly_shores_vicious", "tricera", "velociraptor", "pteranodon"},
+	world.BiomeHighlands:  {"mammoth", "trex", "tricera", "ankylosaurus", "pteranodon"},
 }
 
 var shortSpeciesNames = map[string]string{
-	"trex":                             "Rex",
-	"t-rex":                            "Rex",
-	"tyranno":                          "Tyranno",
+	"trex":                              "Rex",
+	"t-rex":                             "Rex",
+	"tyranno":                           "Tyranno",
 	"dino_hunter_deadly_shores_vicious": "Stalker",
-	"tricera":                          "Tricera",
-	"stego":                            "Stego",
-	"mammoth":                          "Mammoth",
+	"tricera":                           "Tricera",
+	"stego":                             "Stego",
+	"mammoth":                           "Mammoth",
+	"velociraptor":                      "Raptor",
+	"spinosaurus":                       "Spino",
+	"ankylosaurus":                      "Ankylo",
+	"brachiosaurus":                     "Brachio",
+	"parasaurolophus":                   "Para",
+	"pteranodon":                        "Ptera",
 }
 
 func (c *Controller) stepDynamicSpawner(

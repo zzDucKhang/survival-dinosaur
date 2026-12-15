@@ -107,7 +107,9 @@ type GameEngine struct {
 	nestMatAccum    float64
 	bossTimerLeft   float64
 	bossDespawnAt   int64
-	bossDamagers             map[string]int64
+	bossDamagers    map[string]int64
+	relicTimerLeft  float64
+	relicDespawnAt  int64
 	wasNightTime             bool
 	bloodMoonRolledThisNight bool
 	plantSeq                 uint64
